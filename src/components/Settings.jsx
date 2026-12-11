@@ -3,6 +3,7 @@ import { getConfig, setConfig, startAuth, disconnect, redirectUri, setManualRefr
 import { downloadFile, load } from '../lib/storage'
 import { DAYS, KIND, fmtMin, DEFAULT_FCS } from '../data/plan'
 import { km, localDate } from '../lib/stats'
+import { getFuelPrefs, setFuelPrefs, fuelPlan, fmtClock, itemsLabel } from '../lib/fuel'
 
 function exportCSV(activities) {
   const cols = ['date', 'nom', 'type', 'home_trainer', 'km', 'temps_mouvement_min', 'denivele_m', 'vitesse_kmh', 'fc_moy', 'fc_max', 'watts_moy', 'watts_norm', 'cadence', 'kj', 'strava_id']
@@ -22,9 +23,26 @@ function exportICS() {
     const de = next.toISOString().slice(0, 10).replace(/-/g, '')
     return ['BEGIN:VEVENT', `UID:velonoevpt-${ds}@velonoevpt`, `DTSTAMP:20261210T000000Z`, `DTSTART;VALUE=DATE:${ds}`, `DTEND;VALUE=DATE:${de}`,
       `SUMMARY:${esc(`${KIND[d.type].icon} S${d.week} · ${d.title} (${fmtMin(d.min)})`)}`,
-      `DESCRIPTION:${esc(`Durée : ${fmtMin(d.min)}\\nCible FC : ${d.target}\\nGlucides : ${d.carbs}`)}`, 'END:VEVENT'].join('\r\n')
+      `DESCRIPTION:${esc(`Durée : ${fmtMin(d.min)}\\nCible FC : ${d.target}${(() => { const f = fuelPlan(d); return f ? `\\nRavito (${f.total} g) : ${f.bottles.map((b) => b.content === 'iso' ? `${b.ml} ml iso ${b.g} g` : `${b.ml} ml eau`).join(' + ')}${f.intakes.map((x) => `\\n${fmtClock(x.t)} ${itemsLabel(x.items)}`).join('')}` : '' })()}`)}`, 'END:VEVENT'].join('\r\n')
   })
   downloadFile('plan-velo-12-semaines.ics', ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//VeloNoeVpt//FR', 'CALSCALE:GREGORIAN', ...ev, 'END:VCALENDAR'].join('\r\n'), 'text/calendar')
+}
+
+function FuelSettings() {
+  const [p, setP] = useState(getFuelPrefs())
+  const upd = (k, v) => { const n = { ...p, [k]: v }; setP(n); setFuelPrefs(n) }
+  return (
+    <section className="card">
+      <h2>Mon ravito</h2>
+      <p className="muted small">Produits : iso, gels de 30 g et 45 g, barres de 20 g. Bidons de 550 ml uniquement.</p>
+      <div className="test-grid">
+        <label>Iso max par bidon de 550 ml (g)<input inputMode="numeric" value={p.isoMax} onChange={(e) => upd('isoMax', Math.min(120, +e.target.value || 0))} /></label>
+        <label>Bidons sur le vélo<input inputMode="numeric" value={p.nBottles} onChange={(e) => upd('nBottles', Math.min(3, Math.max(1, +e.target.value || 2)))} /></label>
+        <label>Je mange toutes les (min)<input inputMode="numeric" value={p.every} onChange={(e) => upd('every', Math.max(15, +e.target.value || 45))} /></label>
+      </div>
+      <p className="muted small">Les glucides visés sont ceux du plan pour chaque séance. La dose d'iso est calculée séance par séance, sans dépasser le maximum ; au-delà des bidons, on remplit à une pause.</p>
+    </section>
+  )
 }
 
 export default function Settings({ connected, athlete, activities, onSync, syncing, lastSync, installPrompt, onInstall, settings, setSettings }) {
@@ -93,6 +111,8 @@ export default function Settings({ connected, athlete, activities, onSync, synci
         </div>
         <p className="muted small">FCS provisoire 182 bpm (90 % de 202). Après le test A de S1, mets la FC moyenne des 20 dernières minutes : toutes les zones se recalculent, y compris sur les sorties passées.</p>
       </section>
+
+      <FuelSettings />
 
       <section className="card">
         <h2>Installer l'app</h2>

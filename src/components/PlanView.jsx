@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { KIND, SESSIONS, PHASE_COLORS, fmtMin } from '../data/plan'
 import { dayLabel, ddmm, fmtKm, km, fmtDur, fmtH } from '../lib/stats'
 import { ZoneBar } from './Charts'
+import Fuel from './Fuel'
 
 export const STATUS = {
   done: ['✅', 'Fait'],
@@ -29,9 +30,9 @@ export function DayDetail({ day, open: forceOpen }) {
         <div className="facts">
           <div><span>Durée</span><b>{fmtMin(day.min)}</b></div>
           <div><span>Cible FC</span><b>{day.target}</b></div>
-          {day.type !== 'run' && <div className="wide"><span>Glucides</span><b>{day.carbs}</b></div>}
         </div>
       )}
+      <Fuel day={day} />
       {keys.length > 0 && !forceOpen && (
         <button className="link" onClick={() => setOpen(!open)}>{open ? 'Masquer le détail' : 'Voir le détail de la séance'}</button>
       )}

@@ -33,7 +33,7 @@ export default function Guide({ zones, fcs }) {
             <tbody>{CARB_TABLE.map((r) => <tr key={r[0]}>{r.map((c, i) => <td key={i} className={i === 3 ? 'muted small' : ''}>{c}</td>)}</tr>)}</tbody>
           </table>
         </div>
-        <p className="muted small">Iso 500 ml ≈ 30 g · gel ≈ 25 g · barre ≈ 30 g</p>
+        <p className="muted small">Repères du plan (iso 500 ml ≈ 30 g · gel ≈ 25 g · barre ≈ 30 g). Le ravito de chaque séance est recalculé avec tes produits : iso jusqu'à 90 g par bidon de 550 ml, gels 30/45 g, barres 20 g, une prise toutes les 45 min.</p>
       </section>
 
       {sections.map((g) => (

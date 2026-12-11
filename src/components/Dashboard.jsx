@@ -4,6 +4,7 @@ import { DayDetail } from './PlanView'
 import { KIND, PHASE_COLORS, fmtMin, PLAN_START } from '../data/plan'
 import { fmtKm, dayLong, fmtDur, fmtH, km, localDate, addDays, diffDays, ddmm } from '../lib/stats'
 import { load, save } from '../lib/storage'
+import { fuelPlan, packLabel } from '../lib/fuel'
 
 function CheckIn({ today, restHr }) {
   const [all, setAll] = useState(() => load('checkins', {}))
@@ -98,7 +99,7 @@ export default function Dashboard({ stats, onOpenActivity, goTo, settings }) {
         <section className="card compact">
           <div className="eyebrow">{started ? 'Prochaine séance' : 'Première séance'} · {dayLong(next.date)}</div>
           <div className="next"><span>{KIND[next.type].icon} {next.title}</span><b>{fmtMin(next.min)}</b></div>
-          {next.type !== 'run' && <div className="muted small">🍌 {next.carbs}</div>}
+          {(() => { const f = fuelPlan(next); return f ? <div className="muted small">🍌 {f.bottles.map((b) => b.content === 'iso' ? `${b.g} g d'iso` : 'eau').join(' + ')}{packLabel(f.pack) ? ` · ${packLabel(f.pack)}` : ''}</div> : null })()}
         </section>
       )}
 
