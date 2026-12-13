@@ -1,6 +1,8 @@
 import { useMemo, useState } from 'react'
 import { GOALS, JOBS, GYM_TYPES, setGymDay, getGymDays, getProfile, setProfile, getWeights, setWeights, dayNeeds, slotPlan, pickMeal, fmtItem, weightTrend, projection } from '../lib/nutrition'
 import { SLOTS } from '../data/meals'
+import { parseMeal, solvePortions, qtyLabel, rawHint, portionAdvice } from '../lib/portion'
+import { load, save } from '../lib/storage'
 import { KIND, fmtMin, PLAN_END } from '../data/plan'
 import { addDays, dayLong, ddmm } from '../lib/stats'
 
@@ -96,6 +98,69 @@ function GymPicker({ n, p, date, onChange }) {
       )}
       {o && <button className="link small" onClick={() => set(undefined)}>Revenir au réglage habituel</button>}
     </div>
+  )
+}
+
+function MealCalc({ n, shares, carbsForMeals }) {
+  const slots = Object.keys(shares)
+  const h = new Date().getHours()
+  const guess = h < 10 ? 'pdj' : h < 15 ? 'dej' : h < 18 ? 'col' : h < 22 ? 'din' : 'soir'
+  const [slot, setSlot] = useState(slots.includes(guess) ? guess : 'dej')
+  const [text, setText] = useState(() => load('nutri.calc', {})[slots.includes(guess) ? guess : 'dej'] || '')
+  const [favs, setFavs] = useState(() => load('nutri.favs', []))
+  const sh = shares[slot] || 0
+  const target = { kcal: (n.kcal - (n.bikeCarbs || 0) * 4) * sh, P: n.P * sh, C: carbsForMeals * sh, F: n.F * sh }
+  const parsed = useMemo(() => parseMeal(text), [text])
+  const res = useMemo(() => (parsed.items.length ? solvePortions(parsed.items, target) : null), [parsed, slot, n])
+  const advice = res ? portionAdvice(parsed.items, res, target, slot) : []
+  const changeText = (v) => { setText(v); const all = load('nutri.calc', {}); all[slot] = v; save('nutri.calc', all) }
+  const pickSlot = (k) => { setSlot(k); setText(load('nutri.calc', {})[k] || '') }
+  const fav = () => { const t = text.trim(); if (!t) return; const f = [t, ...favs.filter((x) => x !== t)].slice(0, 8); setFavs(f); save('nutri.favs', f) }
+  const delFav = (t) => { const f = favs.filter((x) => x !== t); setFavs(f); save('nutri.favs', f) }
+  const pctOf = (v, t) => (t ? Math.round((v / t) * 100) : 0)
+
+  return (
+    <section className="card">
+      <h2>🧮 Combien en mettre dans mon assiette ?</h2>
+      <p className="muted small">Écris ce que tu manges : l'app calcule les quantités pour coller à ton objectif du repas.</p>
+      <div className="filters">
+        {slots.map((k) => <button key={k} className={'chip ' + (slot === k ? 'on' : '')} onClick={() => pickSlot(k)}>{SLOTS[k]}</button>)}
+      </div>
+      <div className="calc-target">Objectif {SLOTS[slot].toLowerCase()} : <b>{nf(target.kcal)} kcal</b> · P {nf(target.P)} g · G {nf(target.C)} g · L {nf(target.F)} g</div>
+      <div className="calc-input">
+        <input value={text} onChange={(e) => changeText(e.target.value)} placeholder="ex. riz poulet brocolis" />
+        {text && <button className="icon-btn" title="Garder dans mes repas" onClick={fav}>⭐</button>}
+      </div>
+      {favs.length > 0 && (
+        <div className="filters">
+          {favs.map((f) => <span key={f} className="chip fav"><button onClick={() => changeText(f)}>{f}</button><button className="x" onClick={() => delFav(f)} aria-label="Retirer">×</button></span>)}
+        </div>
+      )}
+      {parsed.unknown.length > 0 && <p className="muted small">Pas reconnu (ignoré) : {parsed.unknown.join(', ')}</p>}
+      {res && (
+        <>
+          <table className="calc-table">
+            <tbody>
+              {res.rows.map((r) => (
+                <tr key={r.food.id}>
+                  <td>{r.food.name}{r.fixed && r.food.cat !== 'x' ? <span className="muted small"> (fixé)</span> : ''}</td>
+                  <td><b>{qtyLabel(r)}</b>{rawHint(r) && <div className="muted small">{rawHint(r)}</div>}</td>
+                  <td className="muted small">{nf(r.kcal)} kcal</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <div className="calc-tot">
+            {[['kcal', res.tot.kcal, target.kcal, ''], ['Protéines', res.tot.P, target.P, ' g'], ['Glucides', res.tot.C, target.C, ' g'], ['Lipides', res.tot.F, target.F, ' g']].map(([l, v, t, u]) => {
+              const pc = pctOf(v, t)
+              return <div key={l} className={pc >= 85 && pc <= 115 ? 'ok' : 'off'}><span>{l}</span><b>{nf(v)}{u}</b><small>{pc} % de l'objectif</small></div>
+            })}
+          </div>
+          {advice.map((a, i) => <p key={i} className="tip">{a}</p>)}
+        </>
+      )}
+      {!text && <p className="muted small">Astuce : tu peux imposer une quantité, par ex. « 2 oeufs pain avocat » ou « 150 g poulet riz ». Les féculents et viandes sont en poids cuit, avec l'équivalent cru.</p>}
+    </section>
   )
 }
 
@@ -197,6 +262,8 @@ export default function Nutrition({ stats, activities, excluded }) {
           {n.bigTomorrow && <li><b>Ce soir</b> : dîner riche en glucides, demain c'est {n.tomorrow.title.toLowerCase()}.</li>}
         </ul>
       </section>
+
+      <MealCalc n={n} shares={shares} carbsForMeals={Math.max(0, n.C - (n.bikeCarbs || 0))} />
 
       <section className="card">
         <h2>🍳 Idées de repas</h2>

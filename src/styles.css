@@ -319,3 +319,19 @@ input[type=number], input[type=text], input[type=password], input:not([type]) { 
 .tabs button { min-width: 0; }
 
 .gym-pick { background: var(--card2); border-radius: 12px; padding: 10px 12px; margin: 10px 0; display: flex; flex-direction: column; gap: 8px; }
+
+/* Calculateur de portions */
+.calc-target { font-size: 14px; margin: 10px 0 8px; }
+.calc-target b { color: var(--accent); }
+.calc-input { display: flex; gap: 8px; align-items: center; }
+.chip.fav { display: inline-flex; align-items: center; gap: 4px; padding: 0 4px 0 0; }
+.chip.fav button { background: none; border: 0; padding: 6px 4px 6px 12px; font-size: 14px; }
+.chip.fav .x { padding: 6px 6px; color: var(--muted); }
+.calc-table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 14px; }
+.calc-table td { padding: 8px 4px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.calc-table td:nth-child(2) { white-space: nowrap; }
+.calc-table td:last-child { text-align: right; white-space: nowrap; }
+.calc-tot { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 10px; }
+.calc-tot div { background: var(--card2); border-radius: 10px; padding: 6px 8px; display: flex; flex-direction: column; border-top: 3px solid var(--bad); }
+.calc-tot div.ok { border-top-color: var(--ok); }
+.calc-tot span, .calc-tot small { font-size: 11px; color: var(--muted); }
