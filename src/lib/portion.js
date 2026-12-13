@@ -1,5 +1,5 @@
 // Calculateur de portions : « riz poulet brocolis » → quantités pour atteindre la cible du repas
-import { FOOD_DB, CAT_BOUNDS } from '../data/foodDb'
+import { FOOD_DB, CAT_BOUNDS, DISHES } from '../data/foodDb'
 
 export const norm = (s) => s.toLowerCase().replace(/œ/g, 'oe').normalize('NFD').replace(/[̀-ͯ]/g, '')
   .replace(/[’'-]/g, ' ').replace(/[^a-z0-9.,%\s]/g, ' ').replace(/\s+/g, ' ').trim()
@@ -10,8 +10,16 @@ const ALIASES = FOOD_DB.flatMap((food) => food.aliases.map((a) => ({ alias: norm
 const STOP = new Set(['et', 'avec', 'de', 'du', 'des', 'la', 'le', 'les', 'un', 'une', 'au', 'aux', 'a', 'en', 'sur', 'd', 'l', 'g', 'gr', 'peu', 'un peu', 'sauce', 'plat', 'midi', 'soir', 'ou', 'sans', 'mon', 'ma', 'mes', 'petit', 'grand', 'cuit', 'cuits', 'cru', 'crus', 'nature', 'maison', 'bol', 'assiette'])
 
 // Repère les aliments (et les quantités imposées : « 2 oeufs », « 150 g poulet »)
+const DISH_ALIASES = DISHES.flatMap(([aliases, name, expand]) => aliases.map((a) => ({ alias: norm(a), name, expand })))
+  .sort((a, b) => b.alias.length - a.alias.length)
+
 export function parseMeal(text) {
   let t = ` ${norm(text)} `
+  const dishes = []
+  for (const d of DISH_ALIASES) {
+    const re = new RegExp(`(?<=\\s)${esc(d.alias)}s?(?=\\s)`, 'g')
+    if (re.test(t)) { t = t.replace(re, ` ${d.expand} `); if (!dishes.some((x) => x.name === d.name)) dishes.push({ name: d.name, expand: d.expand }) }
+  }
   const found = new Map()
   for (const { alias, food } of ALIASES) {
     const re = new RegExp(`(?:(\\d+(?:[.,]\\d+)?)\\s*(g|gr|grammes?|ml|cl|scoops?|c a s|cas|cuilleres?)?\\s+(?:de |d )?)?(?<=\\s|\\d)${esc(alias)}(?:s|x)?(?=\\s)`, 'g')
@@ -31,7 +39,7 @@ export function parseMeal(text) {
     })
   }
   const unknown = t.split(/[\s|,+;/]+/).filter((w) => w.length >= 3 && !STOP.has(w) && !/^\d/.test(w))
-  return { items: [...found.values()], unknown: [...new Set(unknown)] }
+  return { items: [...found.values()], unknown: [...new Set(unknown)], dishes }
 }
 
 const per = (f) => [...f.m.slice(1), f.m[0]].map((x) => x / 100) // P, G, L, kcal par gramme

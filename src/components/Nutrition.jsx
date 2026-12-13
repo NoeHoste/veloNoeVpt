@@ -136,6 +136,7 @@ function MealCalc({ n, shares, carbsForMeals }) {
           {favs.map((f) => <span key={f} className="chip fav"><button onClick={() => changeText(f)}>{f}</button><button className="x" onClick={() => delFav(f)} aria-label="Retirer">×</button></span>)}
         </div>
       )}
+      {parsed.dishes.length > 0 && res && <p className="muted small">🍝 {parsed.dishes.map((d) => `${d.name} = ${res.rows.filter((r) => parseMeal(d.expand).items.some((i) => i.food.id === r.food.id)).map((r) => r.food.name.replace(/ \(.*\)/, '')).join(' + ')}`).join(' · ')}</p>}
       {parsed.unknown.length > 0 && <p className="muted small">Pas reconnu (ignoré) : {parsed.unknown.join(', ')}</p>}
       {res && (
         <>
