@@ -317,3 +317,5 @@ input[type=number], input[type=text], input[type=password], input:not([type]) { 
 .meal-head .eyebrow { text-transform: none; letter-spacing: 0; }
 .meal-mac { font-size: 12px; color: var(--accent); font-weight: 600; }
 .tabs button { min-width: 0; }
+
+.gym-pick { background: var(--card2); border-radius: 12px; padding: 10px 12px; margin: 10px 0; display: flex; flex-direction: column; gap: 8px; }

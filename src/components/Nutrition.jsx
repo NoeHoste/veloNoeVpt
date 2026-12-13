@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { GOALS, JOBS, getProfile, setProfile, getWeights, setWeights, dayNeeds, slotPlan, pickMeal, fmtItem, weightTrend, projection } from '../lib/nutrition'
+import { GOALS, JOBS, GYM_TYPES, setGymDay, getGymDays, getProfile, setProfile, getWeights, setWeights, dayNeeds, slotPlan, pickMeal, fmtItem, weightTrend, projection } from '../lib/nutrition'
 import { SLOTS } from '../data/meals'
 import { KIND, fmtMin, PLAN_END } from '../data/plan'
 import { addDays, dayLong, ddmm } from '../lib/stats'
@@ -43,6 +43,20 @@ function ProfileForm({ p, upd }) {
           ))}
         </div>
       )}
+      <div>
+        <div className="muted small" style={{ marginBottom: 6 }}>Mes jours de muscu habituels :</div>
+        <div className="filters">
+          {['L', 'M', 'M', 'J', 'V', 'S', 'D'].map((l, i) => {
+            const d = i + 1, on = (p.gymDays || []).includes(d)
+            return <button key={d} className={'chip ' + (on ? 'on' : '')} onClick={() => upd('gymDays', on ? p.gymDays.filter((x) => x !== d) : [...(p.gymDays || []), d])}>{l}</button>
+          })}
+        </div>
+        <div className="filters" style={{ marginTop: 6 }}>
+          {Object.entries(GYM_TYPES).map(([k, t]) => <button key={k} className={'chip ' + (p.gymType === k ? 'on' : '')} onClick={() => upd('gymType', k)}>{t.label}</button>)}
+        </div>
+        <label className="small" style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 6 }}>Durée habituelle (min)<input style={{ width: 90 }} inputMode="numeric" value={p.gymMin} onChange={(e) => upd('gymMin', num(e.target.value))} /></label>
+        <p className="muted small">Ces jours-là, la muscu est ajoutée automatiquement à l'objectif. Tu peux aussi l'ajouter ou l'enlever jour par jour.</p>
+      </div>
       <label className="row small"><input type="checkbox" checked={p.bed ?? true} onChange={(e) => upd('bed', e.target.checked)} /> Collation protéinée avant de dormir</label>
     </div>
   )
@@ -63,6 +77,28 @@ function MacroBar({ n }) {
   )
 }
 
+function GymPicker({ n, p, date, onChange }) {
+  const o = getGymDays()[date]
+  const g = n.gym
+  const set = (v) => { setGymDay(date, v); onChange() }
+  const cur = g ? g.type : 'off'
+  return (
+    <div className="gym-pick">
+      <div className="muted small">💪 Muscu ce jour-là{g?.source === 'strava' ? ' · détectée sur Strava' : g?.source === 'habitude' ? ' · jour habituel' : ''}</div>
+      <div className="filters">
+        {g?.source !== 'strava' && <button className={'chip ' + (cur === 'off' ? 'on' : '')} onClick={() => set({ off: true })}>Aucune</button>}
+        {Object.entries(GYM_TYPES).map(([k, t]) => <button key={k} className={'chip ' + (cur === k ? 'on' : '')} onClick={() => set({ ...(o || {}), off: false, type: k, min: o?.min || g?.min || p.gymMin || 60 })}>{t.label}</button>)}
+      </div>
+      {g && g.source !== 'strava' && (
+        <label className="small" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>Durée (min)
+          <input style={{ width: 90 }} inputMode="numeric" value={g.min} onChange={(e) => set({ ...(o || {}), off: false, type: g.type, min: +e.target.value || 0 })} />
+        </label>
+      )}
+      {o && <button className="link small" onClick={() => set(undefined)}>Revenir au réglage habituel</button>}
+    </div>
+  )
+}
+
 export default function Nutrition({ stats, activities, excluded }) {
   const [p, setP] = useState(getProfile)
   const [edit, setEdit] = useState(() => !getProfile().weight)
@@ -70,11 +106,12 @@ export default function Nutrition({ stats, activities, excluded }) {
   const [rot, setRot] = useState({})
   const [weights, setW] = useState(getWeights)
   const [wIn, setWIn] = useState('')
+  const [gymRev, setGymRev] = useState(0)
   const upd = (k, v) => { const n = { ...p, [k]: v }; setP(n); setProfile(n) }
   const today = stats.today
   const date = addDays(today, offset)
 
-  const n = useMemo(() => dayNeeds(date, p, activities, excluded, stats.zones, today), [date, p, activities, excluded, stats.zones, today])
+  const n = useMemo(() => dayNeeds(date, p, activities, excluded, stats.zones, today), [date, p, activities, excluded, stats.zones, today, gymRev])
   const trend = weightTrend(weights, today)
   const proj = projection(p, today)
 
@@ -117,10 +154,12 @@ export default function Nutrition({ stats, activities, excluded }) {
           {n.day && n.day.type !== 'rest' ? `${KIND[n.day.type].icon} ${n.day.title} (${fmtMin(n.day.min)})` : n.hours > 0 ? `🚴 Sortie hors plan (${fmtMin(Math.round(n.trainMin))}, Strava)` : '😴 Jour de repos'}
           {n.bigTomorrow ? ` · demain : ${n.tomorrow.title}` : ''}
         </div>
+        <GymPicker n={n} p={p} date={date} onChange={() => setGymRev(gymRev + 1)} />
         <dl className="kcal-split">
           <div><dt>Métabolisme de base</dt><dd>{nf(n.bmr)} kcal</dd></div>
           <div><dt>Vie quotidienne</dt><dd>+{nf(n.base - n.bmr)} kcal</dd></div>
-          <div><dt>Entraînement {n.pending ? '(prévu)' : n.trainDone ? '(Strava)' : ''}</dt><dd>+{nf(n.train)} kcal</dd></div>
+          <div><dt>Entraînement {n.pending ? '(prévu)' : n.trainDone ? '(Strava)' : ''}</dt><dd>+{nf(n.train - n.gymKcal)} kcal</dd></div>
+          {n.gym && <div><dt>Muscu ({GYM_TYPES[n.gym.type].label.toLowerCase()}, {n.gym.min} min)</dt><dd>+{nf(n.gymKcal)} kcal</dd></div>}
           {n.adj !== 0 && <div><dt>{n.adj < 0 ? 'Déficit (objectif)' : 'Surplus (objectif)'}</dt><dd>{n.adj > 0 ? '+' : ''}{nf(n.adj)} kcal</dd></div>}
         </dl>
         <MacroBar n={n} />
@@ -153,6 +192,7 @@ export default function Nutrition({ stats, activities, excluded }) {
               <li><b>Dans l'heure après</b> : {Math.round(0.3 * n.w)} g de protéines + {nf(1 * n.w)} g de glucides.</li>
             </>
           ) : <li>Jour sans vélo : moins de glucides, protéines et légumes à chaque repas pour récupérer.</li>}
+          {n.gym && <li><b>Muscu</b> : {Math.round(0.3 * n.w)} g de protéines dans les 2 h qui suivent{n.hours > 0 ? ', et la muscu de préférence après le vélo (ou au moins 6 h d\'écart)' : ''}. Protéines du jour relevées à {nf(n.ppk, 1)} g/kg.</li>}
           <li><b>Protéines</b> : {n.P} g sur la journée, soit ~{perMeal} g par repas sur 4 prises.</li>
           {n.bigTomorrow && <li><b>Ce soir</b> : dîner riche en glucides, demain c'est {n.tomorrow.title.toLowerCase()}.</li>}
         </ul>

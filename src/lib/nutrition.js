@@ -5,7 +5,7 @@ import { fuelPlan } from './fuel'
 import { localDate, isBike, isRun, addDays, diffDays } from './stats'
 import { FOODS, MEALS } from '../data/meals'
 
-export const DEFAULT_PROFILE = { weight: '', height: '', age: '', sex: 'h', goal: 'perf', pace: 0.25, job: 'assis', bed: true }
+export const DEFAULT_PROFILE = { weight: '', height: '', age: '', sex: 'h', goal: 'perf', pace: 0.25, job: 'assis', bed: true, gymDays: [], gymMin: 60, gymType: 'full' }
 export const getProfile = () => ({ ...DEFAULT_PROFILE, ...load('nutri.profile', {}) })
 export const setProfile = (p) => save('nutri.profile', p)
 export const getWeights = () => load('nutri.weights', {})
@@ -36,6 +36,30 @@ function actKcal(a, w, zones) {
 
 const r5 = (v) => Math.round(v / 5) * 5
 
+// ---------- Muscu ----------
+export const GYM_TYPES = {
+  haut: { label: 'Haut du corps', met: 5, carbs: 0 },
+  jambes: { label: 'Jambes', met: 6, carbs: 0.5 },
+  full: { label: 'Full body', met: 5.5, carbs: 0.5 },
+  gainage: { label: 'Gainage / mobilité', met: 3.5, carbs: 0 }
+}
+const GYM_SPORTS = ['WeightTraining', 'Workout', 'Crossfit', 'HighIntensityIntervalTraining']
+export const isGymAct = (a) => GYM_SPORTS.includes(a.sport_type)
+export const getGymDays = () => load('nutri.gym', {})
+export const setGymDay = (date, v) => { const all = getGymDays(); if (v === undefined) delete all[date]; else all[date] = v; save('nutri.gym', all) }
+const weekday = (iso) => ((new Date(iso + 'T12:00:00').getDay() + 6) % 7) + 1 // 1 = lundi
+
+// Séance de muscu du jour : Strava > choix du jour > jours habituels du profil
+export function resolveGym(date, profile, activities) {
+  const o = getGymDays()[date]
+  const st = activities.filter((a) => localDate(a) === date && isGymAct(a))
+  const type = o?.type || profile.gymType || 'full'
+  if (st.length) return { source: 'strava', type, min: Math.round(st.reduce((s, a) => s + (a.moving_time || a.elapsed_time || 0), 0) / 60) }
+  if (o) return o.off ? null : { source: 'jour', type, min: o.min || profile.gymMin || 60 }
+  if ((profile.gymDays || []).includes(weekday(date))) return { source: 'habitude', type, min: profile.gymMin || 60 }
+  return null
+}
+
 export function dayNeeds(date, profile, activities, excluded, zones, today) {
   const w = +profile.weight, h = +profile.height, age = +profile.age
   if (!w || !h || !age) return null
@@ -46,14 +70,16 @@ export function dayNeeds(date, profile, activities, excluded, zones, today) {
 
   // Entraînement : réel (Strava) + séance prévue pas encore faite
   const day = DAYS.find((d) => d.date === date)
-  const acts = activities.filter((a) => localDate(a) === date && !excluded.includes(a.id))
+  const acts = activities.filter((a) => localDate(a) === date && !excluded.includes(a.id) && !isGymAct(a))
+  const gym = resolveGym(date, profile, activities)
+  const gymKcal = gym ? Math.round(GYM_TYPES[gym.type].met * w * gym.min / 60) : 0
   const done = acts.reduce((s, a) => s + actKcal(a, w, zones), 0)
   const doneMin = acts.filter((a) => isBike(a) || isRun(a)).reduce((s, a) => s + (a.moving_time || 0) / 60, 0)
   const planMatch = day && day.type !== 'rest' && acts.some((a) => (day.type === 'run' ? isRun(a) : isBike(a)))
   const pending = day && day.type !== 'rest' && !planMatch && date >= today
   const planKcal = pending ? Math.round((MET[day.type] || 7) * w * (day.min / 60)) : 0
   const trainMin = doneMin + (pending ? day.min : 0)
-  const train = done + planKcal
+  const train = done + planKcal + gymKcal
   const hours = trainMin / 60
   const hard = !!(day && KIND[day.type]?.hard)
   const big = hard || hours >= 2.5
@@ -67,16 +93,19 @@ export function dayNeeds(date, profile, activities, excluded, zones, today) {
     if (bmi < 20) notes.push(`IMC ${bmi.toFixed(1).replace('.', ',')} : perdre du poids est déconseillé, tu risques de perdre de la puissance. Préfère l'objectif Performance.`)
     if (bmi >= 18.5) {
       const def = Math.min(550, (profile.pace * 7700) / 7)
-      adj = -Math.round(hours === 0 ? Math.min(600, def * 1.2) : big || bigTomorrow ? def * 0.3 : hours <= 1.25 ? def : def * 0.7)
+      adj = -Math.round(hours === 0 ? Math.min(600, def * (gym ? 1 : 1.2)) : big || bigTomorrow ? def * 0.3 : hours <= 1.25 ? def : def * 0.7)
       if (big || bigTomorrow) notes.push('Séance clé aujourd\'hui ou demain : déficit quasi nul pour garder les jambes.')
     }
   } else if (goal === 'muscle') adj = profile.pace >= 0.5 ? 400 : 250
   let kcal = maintenance + adj
 
   // Macros
-  const P = GOALS[goal].protein * w
+  const P = Math.min(2.4, GOALS[goal].protein + (gym ? 0.2 : 0)) * w
+  if (gym?.type === 'jambes' && bigTomorrow) notes.push(`Muscu jambes la veille de « ${tomorrow.title} » : tes jambes risquent d'être lourdes. Fais plutôt le haut du corps aujourd'hui.`)
+  if (gym?.type === 'jambes' && hard) notes.push('Muscu jambes le même jour qu\'une séance dure : fais le vélo d\'abord, la muscu au moins 6 h après.')
   let cpk = hours === 0 ? 3 : hours < 1 ? 4.5 : hours < 1.5 ? 5.5 : hours < 2.5 ? 6.5 : hours < 3.5 ? 7.5 : 9
   if (hard) cpk += 0.5
+  if (gym) cpk += GYM_TYPES[gym.type].carbs
   if (bigTomorrow && hours <= 1.5) cpk += 1
   if (goal === 'perte' && !big && !bigTomorrow) cpk -= 0.5
   let C = cpk * w
@@ -85,7 +114,7 @@ export function dayNeeds(date, profile, activities, excluded, zones, today) {
   if (F < fMin) {
     F = fMin
     C = (kcal - 4 * P - 9 * F) / 4
-    const cFloor = (hours > 0 ? 3.5 : 2.5) * w
+    const cFloor = (hours > 0 || gym ? 3.5 : 2.5) * w
     if (C < cFloor) { C = cFloor; kcal = Math.round(4 * P + 4 * C + 9 * F); notes.push('Énergie remontée pour garder assez de glucides : un vélo sans carburant ne progresse pas.') }
   } else if (F > fMax) { C += ((F - fMax) * 9) / 4; F = fMax }
 
@@ -97,7 +126,7 @@ export function dayNeeds(date, profile, activities, excluded, zones, today) {
   const water = { base: waterBase, after: waterAfter, onBike, total: waterBase + waterAfter + onBike }
 
   return {
-    date, day, bmr: Math.round(bmr), base: Math.round(base), train, trainDone: done, trainPlanned: planKcal, pending, trainMin, hours, hard, big, bigTomorrow, tomorrow,
+    date, day, gym, gymKcal, bmr: Math.round(bmr), base: Math.round(base), train, trainDone: done, trainPlanned: planKcal, pending, trainMin, hours, hard, big, bigTomorrow, tomorrow,
     maintenance, adj, kcal: Math.round(kcal), goal, bmi,
     P: Math.round(P), C: Math.round(C), F: Math.round(F),
     cpk: C / w, ppk: P / w, fpk: F / w,
@@ -116,7 +145,7 @@ export function mealMacros(items, f = 1) {
 
 // Répartition de la journée en créneaux
 export function slotPlan(n, profile) {
-  const training = n.hours > 0
+  const training = n.hours > 0 || !!n.gym
   const shares = training
     ? { pdj: 0.25, dej: 0.3, col: 0.15, din: 0.25, soir: 0.05 }
     : { pdj: 0.25, dej: 0.33, col: 0.1, din: 0.27, soir: 0.05 }
@@ -128,7 +157,7 @@ export function slotPlan(n, profile) {
 export function pickMeal(slot, n, targetKcal, offset = 0) {
   const want = n.big || n.bigTomorrow || n.hours >= 1.5 ? 'hc' : 'lc'
   const pre = slot !== 'din' && n.pending && n.hours > 0 ? 'pre' : null
-  const post = slot === 'col' && n.hours > 0 && !n.pending ? 'post' : null
+  const post = slot === 'col' && (n.gym || (n.hours > 0 && !n.pending)) ? 'post' : null
   const all = MEALS.filter((m) => m.slot === slot)
   const score = (m) => (m.tags.includes(want) ? 2 : 0) + (pre && m.tags.includes(pre) ? 1 : 0) + (post && m.tags.includes(post) ? 2 : 0)
   const seed = +n.date.replace(/-/g, '') % 97

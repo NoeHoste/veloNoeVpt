@@ -114,7 +114,7 @@ export default function Dashboard({ stats, onOpenActivity, goTo, settings, activ
           <section className="card compact clickable" onClick={() => goTo('food')}>
             <div className="eyebrow">🍽️ Nutrition du jour{n ? ` · ${GOALS[n.goal].label}` : ''}</div>
             {n ? (
-              <div className="next"><span><b>{n.kcal.toLocaleString('fr-BE')} kcal</b> · P {n.P} g · G {n.C} g · L {n.F} g</span><b>💧 {(n.water.total / 1000).toFixed(1).replace('.', ',')} L</b></div>
+              <div className="next"><span><b>{n.kcal.toLocaleString('fr-BE')} kcal</b>{n.gym ? ' (+ muscu)' : ''} · P {n.P} g · G {n.C} g · L {n.F} g</span><b>💧 {(n.water.total / 1000).toFixed(1).replace('.', ',')} L</b></div>
             ) : <div className="muted small">Renseigne poids, taille et âge pour tes calories, macros et eau du jour →</div>}
           </section>
         )
