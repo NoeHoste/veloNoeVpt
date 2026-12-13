@@ -1,0 +1,168 @@
+// Besoins du jour : calories, macros et eau, calés sur l'entraînement et l'objectif
+import { load, save } from './storage'
+import { DAYS, KIND, PLAN_END } from '../data/plan'
+import { fuelPlan } from './fuel'
+import { localDate, isBike, isRun, addDays, diffDays } from './stats'
+import { FOODS, MEALS } from '../data/meals'
+
+export const DEFAULT_PROFILE = { weight: '', height: '', age: '', sex: 'h', goal: 'perf', pace: 0.25, job: 'assis', bed: true }
+export const getProfile = () => ({ ...DEFAULT_PROFILE, ...load('nutri.profile', {}) })
+export const setProfile = (p) => save('nutri.profile', p)
+export const getWeights = () => load('nutri.weights', {})
+export const setWeights = (w) => save('nutri.weights', w)
+
+export const GOALS = {
+  perte: { label: 'Perdre du gras', icon: '📉', protein: 2.2, desc: 'Déficit modéré, concentré sur les jours de repos et les séances faciles. Jamais de déficit la veille ni le jour d\'une séance clé.' },
+  perf: { label: 'Performance', icon: '🚀', protein: 1.8, desc: 'Poids stable, glucides calés sur la charge du jour pour réussir chaque séance.' },
+  maintien: { label: 'Maintenir', icon: '⚖️', protein: 1.6, desc: 'Poids stable, alimentation équilibrée.' },
+  muscle: { label: 'Prendre du muscle', icon: '💪', protein: 2.0, desc: 'Léger surplus et protéines élevées, avec 2–3 séances de muscu par semaine. Surplus limité pour ne pas alourdir le vélo.' }
+}
+export const JOBS = { assis: ['Assis (études, bureau)', 1.35], debout: ['Debout, marche', 1.5], actif: ['Travail physique', 1.65] }
+const MET = { recup: 5, souple: 6.5, endu: 7.5, longue: 7.5, tempo: 8.5, seuil: 9, vo2: 9, test: 9, libre: 8, run: 8.5 }
+const HR_MET = [5, 7.5, 9, 10, 11]
+
+const zoneIdx = (hr, zones) => { for (let i = zones.length - 1; i >= 0; i--) if (hr >= zones[i].bpmLo) return i; return 0 }
+
+// Dépense d'une activité Strava (kcal)
+function actKcal(a, w, zones) {
+  if (isBike(a) && a.kj) return Math.round(a.kj) // ~1 kJ mécanique ≈ 1 kcal dépensée (rendement ~24 %)
+  const h = (a.moving_time || 0) / 3600
+  let met = 5
+  if (isBike(a)) met = a.avg_hr ? HR_MET[zoneIdx(a.avg_hr, zones)] : 7
+  else if (isRun(a)) met = 9
+  else if (a.sport_type === 'Walk') met = 3.5
+  return Math.round(met * w * h)
+}
+
+const r5 = (v) => Math.round(v / 5) * 5
+
+export function dayNeeds(date, profile, activities, excluded, zones, today) {
+  const w = +profile.weight, h = +profile.height, age = +profile.age
+  if (!w || !h || !age) return null
+  const goal = GOALS[profile.goal] ? profile.goal : 'perf'
+  const bmr = 10 * w + 6.25 * h - 5 * age + (profile.sex === 'f' ? -161 : 5)
+  const base = bmr * JOBS[profile.job || 'assis'][1]
+  const bmi = w / (h / 100) ** 2
+
+  // Entraînement : réel (Strava) + séance prévue pas encore faite
+  const day = DAYS.find((d) => d.date === date)
+  const acts = activities.filter((a) => localDate(a) === date && !excluded.includes(a.id))
+  const done = acts.reduce((s, a) => s + actKcal(a, w, zones), 0)
+  const doneMin = acts.filter((a) => isBike(a) || isRun(a)).reduce((s, a) => s + (a.moving_time || 0) / 60, 0)
+  const planMatch = day && day.type !== 'rest' && acts.some((a) => (day.type === 'run' ? isRun(a) : isBike(a)))
+  const pending = day && day.type !== 'rest' && !planMatch && date >= today
+  const planKcal = pending ? Math.round((MET[day.type] || 7) * w * (day.min / 60)) : 0
+  const trainMin = doneMin + (pending ? day.min : 0)
+  const train = done + planKcal
+  const hours = trainMin / 60
+  const hard = !!(day && KIND[day.type]?.hard)
+  const big = hard || hours >= 2.5
+  const tomorrow = DAYS.find((d) => d.date === addDays(date, 1))
+  const bigTomorrow = tomorrow && (tomorrow.type === 'longue' || KIND[tomorrow.type]?.hard)
+
+  const maintenance = Math.round(base + train)
+  const notes = []
+  let adj = 0
+  if (goal === 'perte') {
+    if (bmi < 20) notes.push(`IMC ${bmi.toFixed(1).replace('.', ',')} : perdre du poids est déconseillé, tu risques de perdre de la puissance. Préfère l'objectif Performance.`)
+    if (bmi >= 18.5) {
+      const def = Math.min(550, (profile.pace * 7700) / 7)
+      adj = -Math.round(hours === 0 ? Math.min(600, def * 1.2) : big || bigTomorrow ? def * 0.3 : hours <= 1.25 ? def : def * 0.7)
+      if (big || bigTomorrow) notes.push('Séance clé aujourd\'hui ou demain : déficit quasi nul pour garder les jambes.')
+    }
+  } else if (goal === 'muscle') adj = profile.pace >= 0.5 ? 400 : 250
+  let kcal = maintenance + adj
+
+  // Macros
+  const P = GOALS[goal].protein * w
+  let cpk = hours === 0 ? 3 : hours < 1 ? 4.5 : hours < 1.5 ? 5.5 : hours < 2.5 ? 6.5 : hours < 3.5 ? 7.5 : 9
+  if (hard) cpk += 0.5
+  if (bigTomorrow && hours <= 1.5) cpk += 1
+  if (goal === 'perte' && !big && !bigTomorrow) cpk -= 0.5
+  let C = cpk * w
+  let F = (kcal - 4 * P - 4 * C) / 9
+  const fMin = 0.8 * w, fMax = 1.4 * w
+  if (F < fMin) {
+    F = fMin
+    C = (kcal - 4 * P - 9 * F) / 4
+    const cFloor = (hours > 0 ? 3.5 : 2.5) * w
+    if (C < cFloor) { C = cFloor; kcal = Math.round(4 * P + 4 * C + 9 * F); notes.push('Énergie remontée pour garder assez de glucides : un vélo sans carburant ne progresse pas.') }
+  } else if (F > fMax) { C += ((F - fMax) * 9) / 4; F = fMax }
+
+  // Eau
+  const fuel = day && day.type !== 'rest' && day.type !== 'run' ? fuelPlan(day) : null
+  const onBike = pending && fuel ? fuel.fluid : Math.round(hours * 500 / 50) * 50
+  const waterBase = Math.max(1800, Math.round(30 * w / 50) * 50)
+  const waterAfter = Math.round(hours * 300 / 50) * 50
+  const water = { base: waterBase, after: waterAfter, onBike, total: waterBase + waterAfter + onBike }
+
+  return {
+    date, day, bmr: Math.round(bmr), base: Math.round(base), train, trainDone: done, trainPlanned: planKcal, pending, trainMin, hours, hard, big, bigTomorrow, tomorrow,
+    maintenance, adj, kcal: Math.round(kcal), goal, bmi,
+    P: Math.round(P), C: Math.round(C), F: Math.round(F),
+    cpk: C / w, ppk: P / w, fpk: F / w,
+    bikeCarbs: fuel && (pending || planMatch) ? fuel.total : null,
+    water, notes, w
+  }
+}
+
+// ---------- Repas ----------
+export function mealMacros(items, f = 1) {
+  return items.reduce((s, [k, g]) => {
+    const [, kc, p, c, fat] = FOODS[k]; const q = (g * f) / 100
+    return { kcal: s.kcal + kc * q, P: s.P + p * q, C: s.C + c * q, F: s.F + fat * q }
+  }, { kcal: 0, P: 0, C: 0, F: 0 })
+}
+
+// Répartition de la journée en créneaux
+export function slotPlan(n, profile) {
+  const training = n.hours > 0
+  const shares = training
+    ? { pdj: 0.25, dej: 0.3, col: 0.15, din: 0.25, soir: 0.05 }
+    : { pdj: 0.25, dej: 0.33, col: 0.1, din: 0.27, soir: 0.05 }
+  if (!(profile.bed ?? true)) { shares.din += shares.soir; delete shares.soir }
+  return shares
+}
+
+// Choix d'un repas pour un créneau, mis à l'échelle de la cible kcal
+export function pickMeal(slot, n, targetKcal, offset = 0) {
+  const want = n.big || n.bigTomorrow || n.hours >= 1.5 ? 'hc' : 'lc'
+  const pre = slot !== 'din' && n.pending && n.hours > 0 ? 'pre' : null
+  const post = slot === 'col' && n.hours > 0 && !n.pending ? 'post' : null
+  const all = MEALS.filter((m) => m.slot === slot)
+  const score = (m) => (m.tags.includes(want) ? 2 : 0) + (pre && m.tags.includes(pre) ? 1 : 0) + (post && m.tags.includes(post) ? 2 : 0)
+  const seed = +n.date.replace(/-/g, '') % 97
+  const ranked = [...all].sort((a, b) => score(b) - score(a) || ((MEALS.indexOf(a) + seed) % 7) - ((MEALS.indexOf(b) + seed) % 7))
+  const m = ranked[offset % ranked.length]
+  const base = mealMacros(m.items)
+  const f = Math.max(0.6, Math.min(1.8, targetKcal / base.kcal))
+  const items = m.items.map(([k, g]) => [k, g * f])
+  return { ...m, f, items, macros: mealMacros(m.items, f), count: ranked.length }
+}
+
+export function fmtItem([k, g]) {
+  const name = FOODS[k][0]
+  if (k === 'oeufs') return `${Math.max(1, Math.round(g / 50))} œufs`
+  if (k === 'banane') return `${Math.max(0.5, Math.round(g / 60) / 2).toString().replace('.', ',')} banane${g > 180 ? 's' : ''} (${r5(g)} g)`
+  if (k === 'huile') return `${Math.max(1, Math.round(g / 10))} c. à s. d'huile d'olive`
+  if (k === 'whey') return `${r5(g)} g de whey (~${Math.round(g / 30 * 10) / 10} scoop)`.replace('.', ',')
+  return `${r5(g)} g ${/^[aeiouyéèœh]/i.test(name) ? "d'" : 'de '}${name}`
+}
+
+// ---------- Poids ----------
+export function weightTrend(weights, today) {
+  const avg = (end) => {
+    const v = Object.entries(weights).filter(([d]) => d <= end && d > addDays(end, -7)).map(([, x]) => x)
+    return v.length ? v.reduce((s, x) => s + x, 0) / v.length : null
+  }
+  const now = avg(today), before = avg(addDays(today, -7))
+  return { now, before, perWeek: now != null && before != null ? now - before : null }
+}
+
+export function projection(profile, today) {
+  const w = +profile.weight
+  const weeks = Math.max(0, diffDays(today, PLAN_END) / 7)
+  if (!w) return null
+  const delta = profile.goal === 'perte' ? -profile.pace * weeks : profile.goal === 'muscle' ? (profile.pace >= 0.5 ? 0.35 : 0.2) * weeks : 0
+  return { weeks: Math.round(weeks), target: w + delta, delta }
+}

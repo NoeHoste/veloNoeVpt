@@ -5,6 +5,9 @@ import { KIND, PHASE_COLORS, fmtMin, PLAN_START } from '../data/plan'
 import { fmtKm, dayLong, fmtDur, fmtH, km, localDate, addDays, diffDays, ddmm } from '../lib/stats'
 import { load, save } from '../lib/storage'
 import { fuelPlan, packLabel } from '../lib/fuel'
+import { DayReviews } from './Review'
+import { groupsForDate } from '../lib/reviewSpec'
+import { getProfile, dayNeeds, GOALS } from '../lib/nutrition'
 
 function CheckIn({ today, restHr }) {
   const [all, setAll] = useState(() => load('checkins', {}))
@@ -39,7 +42,7 @@ function CheckIn({ today, restHr }) {
   )
 }
 
-export default function Dashboard({ stats, onOpenActivity, goTo, settings }) {
+export default function Dashboard({ stats, onOpenActivity, goTo, settings, activities = [], excluded = [] }) {
   const { today, curWeek, started, finished, days, planZones, beforeZones, weeks, dayIndex } = stats
   const todayPlan = days.find((d) => d.date === today)
   const next = days.find((d) => d.date > today && d.type !== 'rest')
@@ -95,6 +98,8 @@ export default function Dashboard({ stats, onOpenActivity, goTo, settings }) {
         </section>
       )}
 
+      <DayReviews groups={groupsForDate(today, activities, excluded, stats.zones)} zones={stats.zones} all={activities} />
+
       {next && (
         <section className="card compact">
           <div className="eyebrow">{started ? 'Prochaine séance' : 'Première séance'} · {dayLong(next.date)}</div>
@@ -102,6 +107,18 @@ export default function Dashboard({ stats, onOpenActivity, goTo, settings }) {
           {(() => { const f = fuelPlan(next); return f ? <div className="muted small">🍌 {f.bottles.map((b) => b.content === 'iso' ? `${b.g} g d'iso` : 'eau').join(' + ')}{packLabel(f.pack) ? ` · ${packLabel(f.pack)}` : ''}</div> : null })()}
         </section>
       )}
+
+      {(() => {
+        const n = dayNeeds(today, getProfile(), activities, excluded, stats.zones, today)
+        return (
+          <section className="card compact clickable" onClick={() => goTo('food')}>
+            <div className="eyebrow">🍽️ Nutrition du jour{n ? ` · ${GOALS[n.goal].label}` : ''}</div>
+            {n ? (
+              <div className="next"><span><b>{n.kcal.toLocaleString('fr-BE')} kcal</b> · P {n.P} g · G {n.C} g · L {n.F} g</span><b>💧 {(n.water.total / 1000).toFixed(1).replace('.', ',')} L</b></div>
+            ) : <div className="muted small">Renseigne poids, taille et âge pour tes calories, macros et eau du jour →</div>}
+          </section>
+        )
+      })()}
 
       <CheckIn today={today} restHr={settings.restHr} />
 

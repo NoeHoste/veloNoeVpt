@@ -4,6 +4,7 @@ import PlanView from './components/PlanView'
 import Activities, { ActivityDetail } from './components/Activities'
 import Progress from './components/Progress'
 import Guide from './components/Guide'
+import Nutrition from './components/Nutrition'
 import Settings from './components/Settings'
 import { handleRedirect, isConnected, syncActivities, fetchHrHistogram } from './lib/strava'
 import { computeStats, localDate, addDays, isBike } from './lib/stats'
@@ -15,6 +16,7 @@ const TABS = [
   ['plan', 'Plan', '🗓️'],
   ['acts', 'Activités', '🚴'],
   ['progress', 'Progrès', '📈'],
+  ['food', 'Nutrition', '🍽️'],
   ['guide', 'Guide', '📘']
 ]
 
@@ -105,15 +107,16 @@ export default function App() {
       {error && <div className="alert danger banner" onClick={() => setError('')}>{error}</div>}
 
       <main>
-        {tab === 'home' && <Dashboard stats={stats} onOpenActivity={setOpen} goTo={goTo} settings={settings} />}
+        {tab === 'home' && <Dashboard stats={stats} onOpenActivity={setOpen} goTo={goTo} settings={settings} activities={activities} excluded={excluded} />}
         {tab === 'plan' && <PlanView stats={stats} onOpenActivity={setOpen} zoneLabels={zoneLabels} />}
         {tab === 'acts' && <Activities activities={activities} excluded={excluded} setExcluded={setExcluded} onOpen={setOpen} connected={connected && activities.length > 0} goTo={goTo} />}
         {tab === 'progress' && <Progress stats={stats} settings={settings} setSettings={setSettings} onOpenActivity={setOpen} />}
+        {tab === 'food' && <Nutrition stats={stats} activities={activities} excluded={excluded} />}
         {tab === 'guide' && <Guide zones={stats.zones} fcs={settings.fcs} />}
         {tab === 'settings' && <Settings connected={connected} athlete={athlete} activities={activities} onSync={sync} syncing={syncing} lastSync={lastSync} installPrompt={installPrompt} onInstall={install} settings={settings} setSettings={setSettings} />}
       </main>
 
-      {open && <ActivityDetail activity={open} onClose={() => setOpen(null)} excluded={excluded} setExcluded={setExcluded} zones={stats.zones} />}
+      {open && <ActivityDetail activity={open} onClose={() => setOpen(null)} excluded={excluded} setExcluded={setExcluded} zones={stats.zones} activities={activities} />}
 
       <nav className="tabs">
         {TABS.map(([k, l, i]) => (
