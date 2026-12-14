@@ -335,3 +335,22 @@ input[type=number], input[type=text], input[type=password], input:not([type]) { 
 .calc-tot div { background: var(--card2); border-radius: 10px; padding: 6px 8px; display: flex; flex-direction: column; border-top: 3px solid var(--bad); }
 .calc-tot div.ok { border-top-color: var(--ok); }
 .calc-tot span, .calc-tot small { font-size: 11px; color: var(--muted); }
+
+/* Journal des repas */
+.kcal-left { font-size: 14px; margin: 0 0 4px; }
+.kcal-left.ok b { color: var(--ok); }
+.kcal-left.bad b { color: var(--bad); }
+.log-bars { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
+.log-bar-label { display: flex; justify-content: space-between; font-size: 13px; color: var(--muted); margin-bottom: 3px; }
+.log-bar-label b { color: var(--text); }
+.log-bar { height: 8px; border-radius: 4px; background: var(--track); overflow: hidden; }
+.log-bar i { display: block; height: 100%; background: var(--accent); border-radius: 4px; }
+.log-bar i.over { background: var(--bad); }
+.log-results { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.log-results button { width: 100%; text-align: left; background: var(--card2); border: 1px solid var(--line); border-radius: 10px; padding: 9px 12px; display: flex; flex-direction: column; gap: 2px; }
+.log-pick { background: var(--card2); border-radius: 12px; padding: 12px; margin-top: 8px; display: flex; flex-direction: column; gap: 8px; }
+.log-pick-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.log-list { margin-top: 12px; display: flex; flex-direction: column; gap: 10px; }
+.log-slot { display: flex; justify-content: space-between; text-transform: none; letter-spacing: 0; margin-bottom: 2px; }
+.log-entry { display: grid; grid-template-columns: 1fr auto auto; gap: 8px; align-items: center; padding: 7px 0; border-bottom: 1px solid var(--line); }
+.log-entry .x { background: none; border: 0; color: var(--muted); font-size: 20px; padding: 0 4px; }

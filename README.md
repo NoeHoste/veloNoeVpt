@@ -10,6 +10,7 @@ Application web installable (PWA, React + Vite) pour suivre le plan vélo de 12 
 - **Plan** : les 12 semaines par bloc, chaque jour avec durée prévue vs réalisée (Strava), statut et détail de la séance (tempo, seuil, VO2max, sprints, vélocité, force, tests).
 - **Activités** : sorties et courses Strava, fiche détaillée avec tracé, FC, puissance, vitesse, altitude, cadence, temps par zone et tours.
 - **Progrès** : saisie des tests A et B (S1, S8, S12) avec comparaison à S1, recalcul des zones depuis la FCS mesurée, répartition par zone semaine par semaine.
+- **Nutrition** : calories, macros et eau du jour selon la séance ; **journal des repas** (recherche de plats complets comme « lasagne », « burger », « poke » avec leurs macros, ou aliments simples) déduit de l'objectif du jour avec le reste à manger ; calculateur de portions (« J'ai mangé ça » pour l'enregistrer) ; suivi du poids.
 - **Guide** : zones FC, tableau des glucides, principes, règles d'adaptation, course à pied, sorties en groupe.
 - **Réglages** (⚙️) : Strava, FCS / FC max / FC au réveil, installation, exports `.ics`, `.csv`, `.json`.
 

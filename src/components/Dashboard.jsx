@@ -8,6 +8,7 @@ import { fuelPlan, packLabel } from '../lib/fuel'
 import { DayReviews } from './Review'
 import { groupsForDate } from '../lib/reviewSpec'
 import { getProfile, dayNeeds, GOALS } from '../lib/nutrition'
+import { dayLog, totals } from '../lib/journal'
 
 function CheckIn({ today, restHr }) {
   const [all, setAll] = useState(() => load('checkins', {}))
@@ -110,12 +111,17 @@ export default function Dashboard({ stats, onOpenActivity, goTo, settings, activ
 
       {(() => {
         const n = dayNeeds(today, getProfile(), activities, excluded, stats.zones, today)
+        const eaten = totals(dayLog(today)).kcal
         return (
           <section className="card compact clickable" onClick={() => goTo('food')}>
             <div className="eyebrow">🍽️ Nutrition du jour{n ? ` · ${GOALS[n.goal].label}` : ''}</div>
             {n ? (
               <div className="next"><span><b>{n.kcal.toLocaleString('fr-BE')} kcal</b>{n.gym ? ' (+ muscu)' : ''} · P {n.P} g · G {n.C} g · L {n.F} g</span><b>💧 {(n.water.total / 1000).toFixed(1).replace('.', ',')} L</b></div>
-            ) : <div className="muted small">Renseigne poids, taille et âge pour tes calories, macros et eau du jour →</div>}
+            ) : null}
+            {n && (eaten > 0
+              ? <div className="muted small">Mangé {Math.round(eaten).toLocaleString('fr-BE')} kcal · {n.kcal - eaten >= 0 ? `reste ${Math.round(n.kcal - eaten).toLocaleString('fr-BE')} kcal` : `dépassé de ${Math.round(eaten - n.kcal).toLocaleString('fr-BE')} kcal`}</div>
+              : <div className="muted small">📒 Note tes repas pour voir ce qu'il te reste →</div>)}
+            {!n && <div className="muted small">Renseigne poids, taille et âge pour tes calories, macros et eau du jour →</div>}
           </section>
         )
       })()}

@@ -133,7 +133,7 @@ export default function Settings({ connected, athlete, activities, onSync, synci
         <div className="btn-col">
           <button className="btn ghost" onClick={exportICS}>📅 Plan au format calendrier (.ics)</button>
           <button className="btn ghost" disabled={!activities.length} onClick={() => exportCSV(activities)}>📊 Activités Strava (.csv, Excel)</button>
-          <button className="btn ghost" onClick={() => downloadFile('velo-sauvegarde.json', JSON.stringify({ settings, tests: load('tests', {}), checkins: load('checkins', {}), excluded: load('excluded', []), activities, plan: DAYS }, null, 2))}>💾 Sauvegarde complète (.json)</button>
+          <button className="btn ghost" onClick={() => downloadFile('velo-sauvegarde.json', JSON.stringify({ settings, tests: load('tests', {}), checkins: load('checkins', {}), excluded: load('excluded', []), nutrition: { profile: load('nutri.profile', {}), weights: load('nutri.weights', {}), gym: load('nutri.gym', {}), journal: load('nutri.log', {}) }, activities, plan: DAYS }, null, 2))}>💾 Sauvegarde complète (.json)</button>
         </div>
       </section>
     </div>

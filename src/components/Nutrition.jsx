@@ -5,6 +5,8 @@ import { parseMeal, solvePortions, qtyLabel, rawHint, portionAdvice } from '../l
 import { load, save } from '../lib/storage'
 import { KIND, fmtMin, PLAN_END } from '../data/plan'
 import { addDays, dayLong, ddmm } from '../lib/stats'
+import { getLog, dayLog, addEntry, removeEntry, totals, recentEntries } from '../lib/journal'
+import MealLog from './MealLog'
 
 const nf = (v, d = 0) => v.toLocaleString('fr-BE', { minimumFractionDigits: d, maximumFractionDigits: d })
 const L = (ml) => `${nf(ml / 1000, 1)} L`
@@ -101,7 +103,7 @@ function GymPicker({ n, p, date, onChange }) {
   )
 }
 
-function MealCalc({ n, shares, carbsForMeals }) {
+function MealCalc({ n, shares, carbsForMeals, onLog }) {
   const slots = Object.keys(shares)
   const h = new Date().getHours()
   const guess = h < 10 ? 'pdj' : h < 15 ? 'dej' : h < 18 ? 'col' : h < 22 ? 'din' : 'soir'
@@ -118,6 +120,11 @@ function MealCalc({ n, shares, carbsForMeals }) {
   const fav = () => { const t = text.trim(); if (!t) return; const f = [t, ...favs.filter((x) => x !== t)].slice(0, 8); setFavs(f); save('nutri.favs', f) }
   const delFav = (t) => { const f = favs.filter((x) => x !== t); setFavs(f); save('nutri.favs', f) }
   const pctOf = (v, t) => (t ? Math.round((v / t) * 100) : 0)
+  const [logged, setLogged] = useState(false)
+  const logIt = () => {
+    onLog({ slot, name: text.trim(), detail: res.rows.filter((r) => r.g > 0).map((r) => `${r.food.name.replace(/ \(.*\)/, '')} ${qtyLabel(r)}`).join(', '), ...res.tot })
+    setLogged(true); setTimeout(() => setLogged(false), 2500)
+  }
 
   return (
     <section className="card">
@@ -136,7 +143,6 @@ function MealCalc({ n, shares, carbsForMeals }) {
           {favs.map((f) => <span key={f} className="chip fav"><button onClick={() => changeText(f)}>{f}</button><button className="x" onClick={() => delFav(f)} aria-label="Retirer">×</button></span>)}
         </div>
       )}
-      {parsed.dishes.length > 0 && res && <p className="muted small">🍝 {parsed.dishes.map((d) => `${d.name} = ${res.rows.filter((r) => parseMeal(d.expand).items.some((i) => i.food.id === r.food.id)).map((r) => r.food.name.replace(/ \(.*\)/, '')).join(' + ')}`).join(' · ')}</p>}
       {parsed.unknown.length > 0 && <p className="muted small">Pas reconnu (ignoré) : {parsed.unknown.join(', ')}</p>}
       {res && (
         <>
@@ -158,6 +164,7 @@ function MealCalc({ n, shares, carbsForMeals }) {
             })}
           </div>
           {advice.map((a, i) => <p key={i} className="tip">{a}</p>)}
+          <button className="btn ghost small" style={{ marginTop: 10 }} disabled={logged} onClick={logIt}>{logged ? '✅ Ajouté au journal' : `✅ J'ai mangé ça (${nf(res.tot.kcal)} kcal)`}</button>
         </>
       )}
       {!text && <p className="muted small">Astuce : tu peux imposer une quantité, par ex. « 2 oeufs pain avocat » ou « 150 g poulet riz ». Les féculents et viandes sont en poids cuit, avec l'équivalent cru.</p>}
@@ -173,6 +180,7 @@ export default function Nutrition({ stats, activities, excluded }) {
   const [weights, setW] = useState(getWeights)
   const [wIn, setWIn] = useState('')
   const [gymRev, setGymRev] = useState(0)
+  const [log, setLog] = useState(getLog)
   const upd = (k, v) => { const n = { ...p, [k]: v }; setP(n); setProfile(n) }
   const today = stats.today
   const date = addDays(today, offset)
@@ -205,6 +213,10 @@ export default function Nutrition({ stats, activities, excluded }) {
   const shares = slotPlan(n, p)
   const g = GOALS[n.goal]
   const perMeal = Math.round(0.4 * n.w)
+  const entries = dayLog(date, log)
+  const eaten = totals(entries).kcal
+  const left = n.kcal - eaten
+  const logMeal = (e) => setLog(addEntry(date, e))
 
   return (
     <div className="stack">
@@ -216,6 +228,7 @@ export default function Nutrition({ stats, activities, excluded }) {
       <section className="card">
         <div className="eyebrow">{dayLong(date)} · {g.icon} {g.label}</div>
         <div className="kcal-big"><b>{nf(n.kcal)}</b> kcal</div>
+        {entries.length > 0 && <div className={'kcal-left ' + (left >= 0 ? 'ok' : 'bad')}>Mangé {nf(eaten)} kcal · {left >= 0 ? <>reste <b>{nf(left)} kcal</b></> : <>dépassé de <b>{nf(-left)} kcal</b></>}</div>}
         <div className="muted small">
           {n.day && n.day.type !== 'rest' ? `${KIND[n.day.type].icon} ${n.day.title} (${fmtMin(n.day.min)})` : n.hours > 0 ? `🚴 Sortie hors plan (${fmtMin(Math.round(n.trainMin))}, Strava)` : '😴 Jour de repos'}
           {n.bigTomorrow ? ` · demain : ${n.tomorrow.title}` : ''}
@@ -232,6 +245,8 @@ export default function Nutrition({ stats, activities, excluded }) {
         {n.bikeCarbs > 0 && <p className="tip">🍌 Dont <b>{n.bikeCarbs} g de glucides pendant la sortie</b> (ravito du plan, ~{nf(bikeKcal)} kcal). Reste {nf(mealKcal)} kcal à répartir dans les repas.</p>}
         {n.notes.map((x, i) => <p key={i} className="alert warn">{x}</p>)}
       </section>
+
+      <MealLog key={date} n={n} slots={Object.keys(shares)} entries={entries} recent={recentEntries(log)} onAdd={logMeal} onRemove={(id) => setLog(removeEntry(date, id))} />
 
       <section className="card">
         <h2>💧 Eau</h2>
@@ -264,7 +279,7 @@ export default function Nutrition({ stats, activities, excluded }) {
         </ul>
       </section>
 
-      <MealCalc n={n} shares={shares} carbsForMeals={Math.max(0, n.C - (n.bikeCarbs || 0))} />
+      <MealCalc n={n} shares={shares} carbsForMeals={Math.max(0, n.C - (n.bikeCarbs || 0))} onLog={logMeal} />
 
       <section className="card">
         <h2>🍳 Idées de repas</h2>
