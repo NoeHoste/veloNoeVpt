@@ -4,6 +4,30 @@ import { downloadFile, load } from '../lib/storage'
 import { DAYS, KIND, fmtMin, DEFAULT_FCS } from '../data/plan'
 import { km, localDate } from '../lib/stats'
 import { getFuelPrefs, setFuelPrefs, fuelPlan, fmtClock, itemsLabel } from '../lib/fuel'
+import { getAiKey, setAiKey } from '../lib/aiKey'
+
+function AiSettings() {
+  const [k, setK] = useState(getAiKey())
+  const [show, setShow] = useState(false)
+  return (
+    <section className="card">
+      <h2>✨ Analyse IA des repas (optionnel)</h2>
+      <p className="muted small">Avec une clé API Anthropic, le journal peut estimer un repas à partir de la photo du plat et de ta description (bouton « Analyser avec l'IA »). Sans clé, l'app estime quand même à partir du texte.</p>
+      <label className="small">Clé API Anthropic
+        <div className="calc-input">
+          <input type={show ? 'text' : 'password'} value={k} onChange={(e) => { setK(e.target.value); setAiKey(e.target.value) }} placeholder="sk-ant-…" autoComplete="off" />
+          <button className="icon-btn" onClick={() => setShow(!show)} aria-label="Afficher la clé">{show ? '🙈' : '👁️'}</button>
+        </div>
+      </label>
+      <ul className="small tight muted">
+        <li>Crée la clé sur <a href="https://platform.claude.com/settings/keys" target="_blank" rel="noreferrer">platform.claude.com</a> (compte et crédit séparés de claude.ai). Chaque analyse est facturée sur ce compte : de l'ordre de quelques centimes.</li>
+        <li>La clé reste dans ce navigateur, jamais dans le repo. Fixe une limite de dépense sur le compte, et efface la clé ici si tu prêtes ton téléphone.</li>
+        <li>La photo et la description sont envoyées à Anthropic pour l'analyse.</li>
+      </ul>
+      {k && <button className="btn ghost small" onClick={() => { setK(''); setAiKey('') }}>Effacer la clé</button>}
+    </section>
+  )
+}
 
 function exportCSV(activities) {
   const cols = ['date', 'nom', 'type', 'home_trainer', 'km', 'temps_mouvement_min', 'denivele_m', 'vitesse_kmh', 'fc_moy', 'fc_max', 'watts_moy', 'watts_norm', 'cadence', 'kj', 'strava_id']
@@ -113,6 +137,7 @@ export default function Settings({ connected, athlete, activities, onSync, synci
       </section>
 
       <FuelSettings />
+      <AiSettings />
 
       <section className="card">
         <h2>Installer l'app</h2>

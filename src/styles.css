@@ -346,11 +346,19 @@ input[type=number], input[type=text], input[type=password], input:not([type]) { 
 .log-bar { height: 8px; border-radius: 4px; background: var(--track); overflow: hidden; }
 .log-bar i { display: block; height: 100%; background: var(--accent); border-radius: 4px; }
 .log-bar i.over { background: var(--bad); }
-.log-results { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
-.log-results button { width: 100%; text-align: left; background: var(--card2); border: 1px solid var(--line); border-radius: 10px; padding: 9px 12px; display: flex; flex-direction: column; gap: 2px; }
-.log-pick { background: var(--card2); border-radius: 12px; padding: 12px; margin-top: 8px; display: flex; flex-direction: column; gap: 8px; }
-.log-pick-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
 .log-list { margin-top: 12px; display: flex; flex-direction: column; gap: 10px; }
 .log-slot { display: flex; justify-content: space-between; text-transform: none; letter-spacing: 0; margin-bottom: 2px; }
-.log-entry { display: grid; grid-template-columns: 1fr auto auto; gap: 8px; align-items: center; padding: 7px 0; border-bottom: 1px solid var(--line); }
+.log-entry { display: grid; grid-template-columns: auto 1fr auto auto; gap: 8px; align-items: center; padding: 7px 0; border-bottom: 1px solid var(--line); }
 .log-entry .x { background: none; border: 0; color: var(--muted); font-size: 20px; padding: 0 4px; }
+textarea { background: var(--card2); border: 1px solid var(--line); border-radius: 10px; color: var(--text); padding: 10px 12px; font: inherit; width: 100%; resize: vertical; }
+.log-compose { margin-top: 8px; display: flex; flex-direction: column; gap: 6px; }
+.log-compose-bar { display: flex; gap: 8px; flex-wrap: wrap; }
+.log-compose .calc-table input.qty { width: 64px; padding: 4px 6px; text-align: right; }
+.log-compose .x, .log-entry .x { background: none; border: 0; color: var(--muted); font-size: 20px; padding: 0 4px; }
+.log-photo { position: relative; align-self: flex-start; }
+.log-photo img { display: block; max-width: 100%; max-height: 220px; border-radius: 12px; }
+.log-photo .x { position: absolute; top: 4px; right: 4px; background: rgba(0,0,0,.55); color: #fff; border-radius: 50%; width: 28px; height: 28px; padding: 0; }
+.log-thumb { padding: 0; border: 0; background: none; }
+.log-thumb img { width: 44px; height: 44px; object-fit: cover; border-radius: 8px; display: block; }
+.photo-view { position: fixed; inset: 0; background: rgba(0,0,0,.85); display: flex; align-items: center; justify-content: center; z-index: 50; padding: 16px; }
+.photo-view img { max-width: 100%; max-height: 100%; border-radius: 12px; }

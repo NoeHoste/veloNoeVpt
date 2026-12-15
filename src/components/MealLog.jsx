@@ -1,9 +1,12 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { SLOTS } from '../data/meals'
-import { searchFoods, defaultGrams, macrosFor, qtyLabel } from '../lib/portion'
+import { parseMeal, estimateMeal, qtyLabel, sumRows } from '../lib/portion'
 import { totals } from '../lib/journal'
+import { compressImage, savePhoto, getPhoto } from '../lib/photos'
+import { getAiKey } from '../lib/aiKey'
 
 const nf = (v, d = 0) => v.toLocaleString('fr-BE', { minimumFractionDigits: d, maximumFractionDigits: d })
+const macroLine = (m) => `${nf(m.kcal)} kcal · P ${nf(m.P)} g · G ${nf(m.C)} g · L ${nf(m.F)} g`
 
 export function guessSlot(slots) {
   const h = new Date().getHours()
@@ -11,45 +14,117 @@ export function guessSlot(slots) {
   return slots.includes(g) ? g : slots.includes('din') && g === 'soir' ? 'din' : 'dej'
 }
 
-const shortName = (f) => f.name.replace(/ \(.*\)/, '')
-const macroLine = (m) => `${nf(m.kcal)} kcal · P ${nf(m.P)} g · G ${nf(m.C)} g · L ${nf(m.F)} g`
+// Ligne d'estimation, recalculable si on change la quantité
+const fromFood = (r) => ({ key: r.food.id, name: r.food.name.replace(/ \(.*\)/, ''), g: r.g, unitLabel: qtyLabel(r), ml: !!r.food.ml || r.food.id === 'lait', per: { kcal: r.food.m[0] / 100, P: r.food.m[1] / 100, C: r.food.m[2] / 100, F: r.food.m[3] / 100 } })
+const fromAi = (x, i) => { const k = 1 / Math.max(1, x.g); return { key: 'ai' + i, name: x.name, g: x.g, ai: true, per: { kcal: x.kcal * k, P: x.P * k, C: x.C * k, F: x.F * k } } }
+const withMacros = (r, g = r.g) => ({ ...r, g, kcal: r.per.kcal * g, P: r.per.P * g, C: r.per.C * g, F: r.per.F * g })
 
-// Choix rapides de quantité : à la pièce ou en portions
-function quickQty(food) {
-  if (food.unit) return (food.whole ? [1, 2, 3, 4] : [0.5, 1, 1.5, 2]).map((k) => [k * food.unit[1], `${String(k).replace('.', ',')} ${food.unit[0]}${k > 1 && !/[sx]$/.test(food.unit[0]) ? 's' : ''}`])
-  const d = defaultGrams(food)
-  if (food.cat === 'd') return [0.5, 1, 1.5, 2].map((k) => [Math.round(d * k), `${String(k).replace('.', ',')} portion${k > 1 ? 's' : ''}`])
-  return [...new Set([Math.round(d / 2 / 5) * 5, d, Math.round(d * 1.5 / 5) * 5])].filter((g) => g > 0).map((g) => [g, `${g} ${food.ml || food.id === 'lait' ? 'ml' : 'g'}`])
+export function PhotoThumb({ id, onOpen }) {
+  const [url, setUrl] = useState(null)
+  useEffect(() => {
+    let u = null, alive = true
+    getPhoto(id).then((b) => { if (b && alive) { u = URL.createObjectURL(b); setUrl(u) } }).catch(() => {})
+    return () => { alive = false; if (u) URL.revokeObjectURL(u) }
+  }, [id])
+  if (!url) return null
+  return <button className="log-thumb" onClick={() => onOpen(url)} aria-label="Voir la photo"><img src={url} alt="" /></button>
 }
 
-function Picker({ food, onAdd, onCancel }) {
-  const [g, setG] = useState(defaultGrams(food))
-  const m = macrosFor(food, +g || 0)
-  const u = food.ml || food.id === 'lait' ? 'ml' : 'g'
+function Composer({ slot, onAdd }) {
+  const [text, setText] = useState('')
+  const [photo, setPhoto] = useState(null) // { blob, base64, url }
+  const [edits, setEdits] = useState({}) // quantités modifiées à la main
+  const [removed, setRemoved] = useState([])
+  const [ai, setAi] = useState(null) // { rows, note }
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState('')
+  const fileRef = useRef(null)
+  const hasKey = !!getAiKey()
+
+  const parsed = useMemo(() => parseMeal(text), [text])
+  const baseRows = useMemo(() => (ai ? ai.rows : estimateMeal(parsed.items).rows.map(fromFood)), [ai, parsed])
+  const rows = baseRows.filter((r) => !removed.includes(r.key)).map((r) => withMacros(r, edits[r.key] ?? r.g))
+  const tot = sumRows(rows)
+
+  const reset = () => { setEdits({}); setRemoved([]); setAi(null); setErr('') }
+  const changeText = (v) => { setText(v); reset() }
+  const pickPhoto = async (e) => {
+    const f = e.target.files?.[0]; e.target.value = ''
+    if (!f) return
+    try {
+      const c = await compressImage(f)
+      if (photo) URL.revokeObjectURL(photo.url)
+      setPhoto({ ...c, url: URL.createObjectURL(c.blob) }); setAi(null)
+    } catch { setErr('Impossible de lire cette photo.') }
+  }
+  const dropPhoto = () => { if (photo) URL.revokeObjectURL(photo.url); setPhoto(null); setAi(null) }
+  const runAi = async () => {
+    setBusy(true); setErr('')
+    try {
+      const { analyzeMeal } = await import('../lib/ai') // SDK chargé seulement quand on s'en sert
+      const r = await analyzeMeal({ text, imageBase64: photo?.base64 })
+      if (!r.items.length) throw new Error('L\'IA n\'a rien reconnu. Ajoute une description.')
+      setEdits({}); setRemoved([]); setAi({ rows: r.items.map(fromAi), note: r.note })
+    } catch (e) { setErr(e.message) } finally { setBusy(false) }
+  }
+  const add = async () => {
+    let photoId = null
+    if (photo) { try { photoId = await savePhoto(photo.blob) } catch { /* stockage indisponible : on garde le repas sans photo */ } }
+    const t = text.trim()
+    onAdd({
+      slot, name: t ? (t.length > 70 ? t.slice(0, 67) + '…' : t) : rows.map((r) => r.name).join(', ') || 'Repas',
+      detail: rows.map((r) => `${r.name} ${nf(r.g)} ${r.ml ? 'ml' : 'g'}`).join(', '), photo: photoId, ai: !!ai, ...tot
+    })
+    setText(''); dropPhoto(); reset()
+  }
+
   return (
-    <div className="log-pick">
-      <div className="log-pick-head"><b>{food.name}</b><button className="link small" onClick={onCancel}>Annuler</button></div>
-      <div className="muted small">Pour 100 {u} : {macroLine(macrosFor(food, 100))}</div>
-      <div className="filters">
-        {quickQty(food).map(([v, l]) => <button key={l} className={'chip ' + (+g === v ? 'on' : '')} onClick={() => setG(v)}>{l}</button>)}
+    <div className="log-compose">
+      <textarea rows={3} value={text} onChange={(e) => changeText(e.target.value)} placeholder="Écris ce que tu as mangé, ex. « 2 steaks au fromage de 120 g chacun avec quelques pommes de terre et de la salade »" />
+      <div className="log-compose-bar">
+        <input ref={fileRef} type="file" accept="image/*" capture="environment" hidden onChange={pickPhoto} />
+        <button className="btn ghost small" onClick={() => fileRef.current?.click()}>📷 {photo ? 'Changer la photo' : 'Photo du plat'}</button>
+        {hasKey && (text.trim() || photo) && <button className="btn ghost small" disabled={busy} onClick={runAi}>{busy ? '⏳ Analyse…' : ai ? '✨ Relancer l\'IA' : '✨ Analyser avec l\'IA'}</button>}
       </div>
-      <label className="row small">Quantité ({u})<input style={{ width: 100 }} inputMode="numeric" value={g} onChange={(e) => setG(e.target.value.replace(/[^\d]/g, ''))} /></label>
-      <div className="meal-mac">{macroLine(m)}</div>
-      <button className="btn" disabled={!(+g > 0)} onClick={() => onAdd({ name: shortName(food), foodId: food.id, g: +g, u, detail: qtyLabel({ food, g: +g }), ...m })}>Ajouter au journal</button>
+      {photo && (
+        <div className="log-photo"><img src={photo.url} alt="Photo du repas" /><button className="x" onClick={dropPhoto} aria-label="Retirer la photo">×</button></div>
+      )}
+      {photo && !hasKey && !rows.length && <p className="muted small">La photo est gardée avec ton repas. Pour que l'app estime les calories à partir de la photo, ajoute une clé IA dans ⚙️ Réglages ; sinon décris le plat en quelques mots.</p>}
+      {err && <p className="alert warn">{err}</p>}
+      {!ai && parsed.unknown.length > 0 && <p className="muted small">Pas reconnu : {parsed.unknown.join(', ')}{hasKey ? ' — « Analyser avec l\'IA » peut les estimer.' : ''}</p>}
+
+      {rows.length > 0 && (
+        <>
+          <div className="eyebrow" style={{ marginTop: 8 }}>{ai ? '✨ Estimation de l\'IA' : 'Estimation'} · modifie les quantités si besoin</div>
+          <table className="calc-table">
+            <tbody>
+              {rows.map((r) => (
+                <tr key={r.key}>
+                  <td>{r.name}{!ai && r.unitLabel && !/^\d+ (g|ml)$/.test(r.unitLabel) && edits[r.key] == null && <div className="muted small">{r.unitLabel}</div>}</td>
+                  <td><input className="qty" inputMode="numeric" value={Math.round(r.g)} onChange={(e) => setEdits({ ...edits, [r.key]: +e.target.value.replace(/\D/g, '') || 0 })} /> {r.ml ? 'ml' : 'g'}</td>
+                  <td className="muted small">{nf(r.kcal)} kcal</td>
+                  <td><button className="x" onClick={() => setRemoved([...removed, r.key])} aria-label="Retirer">×</button></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <div className="meal-mac" style={{ marginTop: 6 }}>Total : {macroLine(tot)}</div>
+          {ai?.note && <p className="muted small">{ai.note}</p>}
+          {ai && <button className="link small" onClick={() => setAi(null)}>Revenir à l'estimation sans IA</button>}
+          <button className="btn" style={{ marginTop: 8, width: '100%' }} onClick={add}>Ajouter au journal ({nf(tot.kcal)} kcal)</button>
+        </>
+      )}
+      {!text && !photo && <p className="muted small">Écris librement : quantités (« 150 g », « 2 tranches », « 33 cl »), nombres (« 2 steaks », « 3 œufs ») et mots comme « un peu », « gros », « quelques ». Sans quantité, l'app compte une portion normale.</p>}
     </div>
   )
 }
 
 export default function MealLog({ n, slots, entries, recent, onAdd, onRemove }) {
   const [slot, setSlot] = useState(() => guessSlot(slots))
-  const [q, setQ] = useState('')
-  const [pick, setPick] = useState(null)
-  const results = useMemo(() => searchFoods(q, 8), [q])
+  const [big, setBig] = useState(null)
   const eaten = totals(entries)
   const left = n.kcal - eaten.kcal
   const cur = slots.includes(slot) ? slot : slots[0]
-
-  const add = (e) => { onAdd({ ...e, slot: cur }); setPick(null); setQ('') }
   const ravitoDone = entries.some((e) => e.foodId === 'ravito')
   const bars = [['Calories', eaten.kcal, n.kcal, ' kcal'], ['Protéines', eaten.P, n.P, ' g'], ['Glucides', eaten.C, n.C, ' g'], ['Lipides', eaten.F, n.F, ' g']]
 
@@ -73,36 +148,15 @@ export default function MealLog({ n, slots, entries, recent, onAdd, onRemove }) 
       <div className="filters" style={{ marginTop: 12 }}>
         {slots.map((k) => <button key={k} className={'chip ' + (cur === k ? 'on' : '')} onClick={() => setSlot(k)}>{SLOTS[k]}</button>)}
       </div>
-      {pick ? <Picker food={pick} onAdd={add} onCancel={() => setPick(null)} /> : (
-        <>
-          <input style={{ marginTop: 8 }} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Cherche un plat ou un aliment (ex. lasagne)" />
-          {q.trim().length >= 2 && (
-            results.length ? (
-              <ul className="log-results">
-                {results.map(({ food }) => {
-                  const d = defaultGrams(food)
-                  return (
-                    <li key={food.id}>
-                      <button onClick={() => setPick(food)}>
-                        <b>{food.name}</b>
-                        <span className="muted small">{food.cat === 'd' || food.unit ? qtyLabel({ food, g: d }) : `${d} ${food.ml || food.id === 'lait' ? 'ml' : 'g'}`} · {macroLine(macrosFor(food, d))}</span>
-                      </button>
-                    </li>
-                  )
-                })}
-              </ul>
-            ) : <p className="muted small">Rien trouvé pour « {q} ». Essaie un autre mot (ex. « pâtes », « poulet », « pizza »).</p>
-          )}
-          {!q && recent.length > 0 && (
-            <div className="filters" style={{ marginTop: 8 }}>
-              <span className="muted small">Récents :</span>
-              {recent.map((e) => <button key={e.id} className="chip" title={macroLine(e)} onClick={() => add({ name: e.name, foodId: e.foodId, g: e.g, u: e.u, detail: e.detail, kcal: e.kcal, P: e.P, C: e.C, F: e.F })}>+ {e.name}{e.g ? ` (${e.g} ${e.u || 'g'})` : ''}</button>)}
-            </div>
-          )}
-          {n.bikeCarbs > 0 && !ravitoDone && (
-            <button className="btn ghost small" style={{ marginTop: 8 }} onClick={() => add({ name: 'Ravito de la sortie', foodId: 'ravito', detail: `${n.bikeCarbs} g de glucides`, kcal: n.bikeCarbs * 4, P: 0, C: n.bikeCarbs, F: 0 })}>🍌 + Ravito de la sortie ({n.bikeCarbs} g de glucides)</button>
-          )}
-        </>
+      <Composer slot={cur} onAdd={onAdd} />
+      {recent.length > 0 && (
+        <div className="filters" style={{ marginTop: 8 }}>
+          <span className="muted small">Déjà mangé :</span>
+          {recent.map((e) => <button key={e.id} className="chip" title={macroLine(e)} onClick={() => onAdd({ slot: cur, name: e.name, foodId: e.foodId, detail: e.detail, kcal: e.kcal, P: e.P, C: e.C, F: e.F })}>+ {e.name.length > 28 ? e.name.slice(0, 26) + '…' : e.name}</button>)}
+        </div>
+      )}
+      {n.bikeCarbs > 0 && !ravitoDone && (
+        <button className="btn ghost small" style={{ marginTop: 8 }} onClick={() => onAdd({ slot: cur, name: 'Ravito de la sortie', foodId: 'ravito', detail: `${n.bikeCarbs} g de glucides`, kcal: n.bikeCarbs * 4, P: 0, C: n.bikeCarbs, F: 0 })}>🍌 + Ravito de la sortie ({n.bikeCarbs} g de glucides)</button>
       )}
 
       {entries.length > 0 ? (
@@ -116,7 +170,8 @@ export default function MealLog({ n, slots, entries, recent, onAdd, onRemove }) 
                 <div className="eyebrow log-slot"><span>{SLOTS[k]}</span><span>{nf(t.kcal)} kcal</span></div>
                 {es.map((e) => (
                   <div key={e.id} className="log-entry">
-                    <div><b>{e.name}</b>{e.detail && <div className="muted small">{e.detail}</div>}<div className="muted small">P {nf(e.P)} · G {nf(e.C)} · L {nf(e.F)} g</div></div>
+                    {e.photo ? <PhotoThumb id={e.photo} onOpen={setBig} /> : <span />}
+                    <div><b>{e.name}</b>{e.ai && <span className="muted small"> ✨</span>}{e.detail && <div className="muted small">{e.detail}</div>}<div className="muted small">P {nf(e.P)} · G {nf(e.C)} · L {nf(e.F)} g</div></div>
                     <span className="small">{nf(e.kcal)} kcal</span>
                     <button className="x" onClick={() => onRemove(e.id)} aria-label="Supprimer">×</button>
                   </div>
@@ -125,8 +180,9 @@ export default function MealLog({ n, slots, entries, recent, onAdd, onRemove }) 
             )
           })}
         </div>
-      ) : <p className="muted small">Rien d'enregistré pour ce jour. Cherche un plat ci-dessus, ou utilise le calculateur puis « J'ai mangé ça ».</p>}
-      <p className="muted small">Valeurs moyennes (recettes courantes) : un repère à ±15 %, pas une pesée exacte.</p>
+      ) : <p className="muted small">Rien d'enregistré pour ce jour.</p>}
+      <p className="muted small">Estimations à partir de valeurs moyennes : un repère à ±15 %, pas une pesée exacte.</p>
+      {big && <div className="photo-view" onClick={() => setBig(null)}><img src={big} alt="Photo du repas" /></div>}
     </section>
   )
 }

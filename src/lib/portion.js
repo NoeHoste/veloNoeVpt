@@ -9,44 +9,122 @@ export const norm = (s) => s.toLowerCase().replace(/œ/g, 'oe').normalize('NFD')
 const FILLER = new Set(['a', 'au', 'aux', 'la', 'le', 'les', 'l', 'de', 'du', 'des', 'd', 'et', 'avec', 'en'])
 const spoons = (s) => ` ${s} `.replace(/\s(?:cuilleres?|cuill\.?) (?:a )?soupe(?=\s)/g, ' cas').replace(/\s(?:cuilleres?|cuill\.?) (?:a )?cafe(?=\s)/g, ' cac')
   .replace(/\sc\.? ?a\.? ?s\.?(?=\s)/g, ' cas').replace(/\sc\.? ?a\.? ?c\.?(?=\s)/g, ' cac').trim()
-export const compact = (s) => spoons(norm(s)).split(' ').filter((w) => w && !FILLER.has(w)).join(' ')
+// « 2steaks » → « 2 steaks », « 120gr » → « 120 gr »
+const splitNum = (s) => s.replace(/(\d)([a-z])/g, '$1 $2').replace(/([a-z])(\d)/g, '$1 $2')
+const punct = (s) => s.replace(/(\d)[.,](\d)/g, '$1#$2').replace(/[.,]/g, ' ').replace(/#/g, '.').replace(/\s+/g, ' ').trim()
+const prep = (s) => punct(spoons(splitNum(norm(s)))).split(' ')
+export const compact = (s) => prep(s).filter((w) => w && !FILLER.has(w)).join(' ')
+const sing = (w) => (w.length > 3 && !/\d/.test(w) ? w.replace(/(s|x)$/, '') : w)
+const words = (s) => s.split(' ').filter(Boolean).map(sing)
+const canon = (s) => words(compact(s)) // forme de comparaison : sans accents, liaisons ni pluriels
 
-const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-const ALIASES = ALL_FOODS.flatMap((food) => [...new Set(food.aliases.map(compact))].map((alias) => ({ alias, food })))
-  .sort((a, b) => b.alias.length - a.alias.length)
-const STOP = new Set(['et', 'avec', 'de', 'du', 'des', 'la', 'le', 'les', 'un', 'une', 'au', 'aux', 'a', 'en', 'sur', 'd', 'l', 'g', 'gr', 'peu', 'un peu', 'sauce', 'plat', 'midi', 'soir', 'ou', 'sans', 'mon', 'ma', 'mes', 'petit', 'grand', 'cuit', 'cuits', 'cru', 'crus', 'nature', 'maison', 'bol', 'assiette', 'portion', 'portions', 'part', 'parts'])
+const ALIASES = ALL_FOODS.flatMap((food) => [...new Set(food.aliases.map((a) => canon(a).join(' ')))].map((a) => ({ w: a.split(' '), food })))
+  .sort((a, b) => b.w.length - a.w.length || b.w.join(' ').length - a.w.join(' ').length)
 
-// Repère les aliments et plats (et les quantités imposées : « 2 oeufs », « 150 g poulet », « 2 lasagnes »)
-export function parseMeal(text) {
-  let t = ` ${compact(text)} `
-  const found = new Map()
-  for (const { alias, food } of ALIASES) {
-    const re = new RegExp(`(?:(\\d+(?:[.,]\\d+)?)\\s*(g|gr|grammes?|ml|cl|scoops?|cas|cac|portions?|parts?)?\\s+)?(?<=\\s|\\d)${esc(alias)}(?:s|x)?(?=\\s)`, 'g')
-    t = t.replace(re, (m, num, unit) => {
-      let qty = null
-      if (num) {
-        const v = +num.replace(',', '.')
-        if (unit === 'cl') qty = v * 10
-        else if (unit && /^scoop/.test(unit)) qty = v * (food.scoop || 30)
-        else if (unit === 'cas') qty = v * 10
-        else if (unit === 'cac') qty = v * 5
-        else if (unit && /^(portion|part)/.test(unit)) qty = v * (food.unit ? food.unit[1] : defaultGrams(food))
-        else if (unit) qty = v
-        else qty = food.unit ? v * food.unit[1] : v >= 10 ? v : food.cat === 'd' ? v * food.def : (food.scoop ? v * food.scoop : null)
-      }
-      const prev = found.get(food.id)
-      found.set(food.id, { food, qty: prev?.qty != null && qty != null ? prev.qty + qty : (qty ?? prev?.qty ?? null) })
-      return ' | '
-    })
+// Vocabulaire des quantités (formes canoniques)
+const NUM_WORDS = { deux: 2, troi: 3, quatre: 4, cinq: 5, six: 6, sept: 7, huit: 8, dix: 10, douzaine: 12, demi: 0.5, moitie: 0.5 }
+const UNIT_WORDS = { g: 'g', gr: 'g', gramme: 'g', kg: 'kg', kilo: 'kg', ml: 'ml', cl: 'cl', dl: 'dl', l: 'l', litre: 'l', cas: 'cas', cac: 'cac', scoop: 'scoop', dose: 'scoop', portion: 'portion', part: 'portion', assiette: 'portion', bol: 'portion', tranche: 'tranche', morceau: 'piece', piece: 'piece', verre: 'piece', canette: 'piece', poignee: 'poignee' }
+const EACH = new Set(['chacun', 'chacune', 'chaque', 'piece', 'unite', 'pc'])
+const MULT = { quelque: 1, peu: 0.5, beaucoup: 1.5, gro: 1.3, grosse: 1.3, grand: 1.3, grande: 1.3, enorme: 1.6, petit: 0.7, petite: 0.7, double: 2, leger: 0.7, legere: 0.7 }
+const STOP = new Set(['un', 'une', 'sur', 'ou', 'sans', 'mon', 'ma', 'me', 'plat', 'midi', 'soir', 'matin', 'cuit', 'cru', 'nature', 'maison', 'sauce', 'puis', 'ensuite', 'aussi', 'encore', 'mange', 'manger', 'ai', 'j', 'il', 'y', 'avait', 'environ', 'genre', 'fait', 'repas', 'dejeuner', 'diner', 'pour', 'par', 'personne', 'chez', 'moi', 'tout', 'tou', 'ca', 'ce', 'cet', 'cette'])
+const isNum = (w) => /^\d+(?:[.,]\d+)?$/.test(w)
+const numOf = (w) => (isNum(w) ? +w.replace(',', '.') : NUM_WORDS[w])
+
+// Poids (g) d'une quantité « n × unité » pour un aliment
+function unitGrams(food, n, unit) {
+  switch (unit) {
+    case 'g': case 'ml': return n
+    case 'kg': case 'l': return n * 1000
+    case 'cl': return n * 10
+    case 'dl': return n * 100
+    case 'cas': return n * 10
+    case 'cac': return n * 5
+    case 'scoop': return n * (food.scoop || 30)
+    case 'tranche': return n * (food.slice || 30)
+    case 'poignee': return n * (food.cat === 'f' ? 30 : 40)
+    case 'portion': return n * defaultGrams(food)
+    default: return countGrams(food, n) // pièce, morceau, verre…
   }
-  const unknown = t.split(/[\s|,+;/]+/).filter((w) => w.length >= 3 && !STOP.has(w) && !/^\d/.test(w))
-  const items = [...found.values()]
+}
+// « 2 steaks », « 3 oeufs », « 2 lasagnes » : nombre de pièces ou de portions
+const countGrams = (food, n) => n * (food.unit ? food.unit[1] : food.piece || defaultGrams(food))
+
+// Repère aliments et plats dans une phrase libre, avec les quantités :
+// « 2 steaks au fromage de 120 g chacun avec quelques pommes de terre et de la salade »
+// → steak 240 g, fromage, pommes de terre (portion normale), salade
+// item : { food, qty (g imposés ou null), mult (gros, petit, peu…) }
+export function parseMeal(text) {
+  // Mots utiles + « de » juste avant (« 200 g de poulet » ≠ « skyr 200 g, poulet »)
+  const w = [], de = []
+  let sawDe = false
+  for (const x of prep(text)) {
+    if (!x) continue
+    if (FILLER.has(x)) { if (x === 'de' || x === 'd') sawDe = true; continue }
+    w.push(sing(x)); de.push(sawDe); sawDe = false
+  }
+  // 1. Découpe en aliments (correspondance la plus longue) et mots
+  const toks = []
+  for (let i = 0; i < w.length;) {
+    const hit = ALIASES.find((a) => a.w.every((x, k) => w[i + k] === x))
+    if (hit) { toks.push({ food: hit.food, de: de[i] }); i += hit.w.length } else { toks.push({ w: w[i] }); i++ }
+  }
+  // 2. Quantités : devant l'aliment (« 150 g de riz ») ou après (« steak de 120 g chacun »)
+  const items = [], unknown = []
+  let num = null, unit = null, mult = 1, last = null
+  for (let i = 0; i < toks.length; i++) {
+    const t = toks[i]
+    if (t.food) {
+      const f = t.food
+      let qty = null, count = null, explicit = false
+      if (num != null && unit) { qty = unitGrams(f, num, unit) * (['g', 'ml', 'kg', 'l', 'cl', 'dl'].includes(unit) ? 1 : mult); explicit = true }
+      else if (num != null && num >= 10 && !f.unit && f.cat !== 'd') { qty = num; explicit = true } // « 150 poulet » = 150 g
+      else if (num != null) { count = num; qty = countGrams(f, num) } // « 2 steaks », « 3 oeufs », « 2 lasagnes »
+      const prev = items.find((x) => x.food.id === f.id)
+      if (prev) { if (qty != null) prev.qty = (prev.qty ?? 0) + qty; last = prev }
+      else { last = { food: f, qty, count, mult, explicit }; items.push(last) }
+      num = null; unit = null; mult = 1
+      continue
+    }
+    const x = t.w, n = numOf(x)
+    if (n != null) {
+      const u = UNIT_WORDS[toks[i + 1]?.w]
+      const after = toks[i + (u ? 2 : 1)]
+      if (u && last && after?.w && EACH.has(after.w)) {
+        // « 2 steaks de 120 g chacun » → 2 × 120 g
+        const target = [...items].reverse().find((it) => it.count != null && !it.explicit) || last
+        target.qty = unitGrams(target.food, n, u) * (target.count || 1); target.explicit = true
+        i += 2; continue
+      }
+      const afterFood = toks[i - 1]?.food && toks[i - 1].food === last?.food
+      const weight = ['g', 'ml', 'kg', 'l', 'cl', 'dl'].includes(u)
+      if (weight && last && !last.explicit && (!after?.food || (afterFood && !after.de))) {
+        // « des pâtes, 250 g » / « steak de 200 g » : quantité donnée après l'aliment
+        last.qty = unitGrams(last.food, n, u); last.explicit = true
+        i += 1; continue
+      }
+      num = n; if (u) { unit = u; i++ }
+      continue
+    }
+    if (UNIT_WORDS[x]) { num = num ?? 1; unit = UNIT_WORDS[x]; continue }
+    if (MULT[x] != null) { mult *= MULT[x]; continue }
+    if (EACH.has(x) || STOP.has(x) || x.length < 3 || /^\d/.test(x)) continue
+    unknown.push(x); num = null; unit = null
+  }
   return { items, unknown: [...new Set(unknown)], dishes: items.filter((i) => i.food.cat === 'd').map((i) => i.food) }
 }
 
+// Estimation de ce qui a été mangé : quantités données, sinon portion habituelle (ajustée par « gros », « un peu »…)
+export function estimateMeal(items) {
+  const rows = items.map(({ food, qty, mult }) => {
+    let g = qty ?? defaultGrams(food) * (mult || 1)
+    g = food.unit && qty == null ? Math.max(0.5, Math.round(g / food.unit[1] * 2) / 2) * food.unit[1] : Math.round(g / 5) * 5
+    return { food, g, fixed: qty != null, ...macrosFor(food, g) }
+  })
+  return { rows, tot: sumRows(rows) }
+}
+export const sumRows = (rows) => rows.reduce((s, r) => ({ kcal: s.kcal + r.kcal, P: s.P + r.P, C: s.C + r.C, F: s.F + r.F }), { kcal: 0, P: 0, C: 0, F: 0 })
+
 // ---------- Recherche d'un aliment ou d'un plat ----------
-const sing = (w) => (w.length > 3 ? w.replace(/(s|x)$/, '') : w)
-const words = (s) => s.split(' ').filter(Boolean).map(sing)
 function near(a, b) { // distance d'édition ≤ 1 (une faute de frappe)
   if (Math.abs(a.length - b.length) > 1) return false
   let i = 0, j = 0, d = 0
