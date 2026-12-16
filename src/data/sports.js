@@ -20,8 +20,8 @@ export const WD_SHORT = ['L', 'M', 'M', 'J', 'V', 'S', 'D']
 export const LEVELS = [
   { n: 1, label: 'Débutant', desc: 'Je débute ou je reprends' },
   { n: 2, label: 'Intermédiaire', desc: 'Je pratique régulièrement' },
-  { n: 3, label: 'Confirmé', desc: "Je m'entraîne avec structure" },
-  { n: 4, label: 'Expert', desc: 'Gros volume, compétition' }
+  { n: 3, label: 'Confirmé', desc: 'Intervalles structurés' },
+  { n: 4, label: 'Expert', desc: 'Séances dures, compétition' }
 ]
 
 // Types de séance (communs aux sports d'endurance)

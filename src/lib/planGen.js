@@ -14,14 +14,81 @@ const BASE = {
   run: { endu: [30, 40, 45, 55], longue: [40, 60, 80, 95], q: [35, 45, 50, 60], recup: [25, 30, 35, 40], souple: [30, 35, 40, 45] },
   swim: { endu: [30, 40, 50, 60], longue: [40, 50, 65, 75], q: [30, 40, 50, 60], recup: [25, 30, 35, 40], souple: [30, 35, 40, 45], technique: [30, 40, 45, 55] }
 }
-// Volume hebdomadaire visé (min) sans historique Strava, par niveau
+// Volume hebdomadaire repère (min) sans historique Strava, par niveau
 const WEEKLY = { bike: [180, 330, 480, 660], run: [90, 165, 255, 360], swim: [60, 120, 180, 270] }
+// Durée max d'une séance (min) par sport et par rôle, quel que soit le volume demandé
+const MAXS = {
+  bike: { longue: 360, endu: 210, q: 150, recup: 75, souple: 150 },
+  run: { longue: 180, endu: 90, q: 90, recup: 50, souple: 75 },
+  swim: { longue: 100, endu: 90, q: 80, recup: 50, souple: 60, technique: 75 }
+}
+// Hausse de volume jugée raisonnable par rapport à ce qu'on fait déjà (course plus prudente)
+export const SAFE_JUMP = { bike: 1.3, run: 1.2, swim: 1.3 }
+const RAMP = { bike: 0.08, run: 0.06, swim: 0.08 } // montée max par semaine pendant la mise en route
+const r15 = (v) => Math.round(v / 15) * 15
 
-// Volume hebdo de départ d'un sport : historique Strava (+5 %) ou repère du niveau
+// Volume hebdo d'un sport :
+// - cur : ce qu'on fait déjà (Strava, 12 dernières semaines), sinon null
+// - suggested : proposition par défaut (Strava +5 %, sinon repère du niveau)
+// - min : volume visé = choix de l'utilisateur (lv.vol) ou la proposition
 export function weeklyTarget(setup, sport) {
   const lv = setup.levels?.[sport] || {}
   const L = (lv.n || 2) - 1
-  return { min: Math.round(lv.weeklyMin ? lv.weeklyMin * 1.05 : WEEKLY[sport][L]), fromStrava: !!lv.weeklyMin }
+  const cur = lv.weeklyMin || null
+  const suggested = Math.max(30, r15(cur ? cur * 1.05 : WEEKLY[sport][L]))
+  const min = +lv.vol || suggested
+  const from = cur ? cur * 1.05 : min
+  const ramp = cur && min > from * 1.05 ? Math.ceil(Math.log(min / from) / Math.log(1 + RAMP[sport])) : 0 // semaines de charge pour y arriver
+  return { min, cur, suggested, ramp, custom: !!+lv.vol, fromStrava: !!cur, tooHigh: !!cur && min > cur * SAFE_JUMP[sport] }
+}
+
+// Volume de base de chaque semaine : montée progressive depuis le volume actuel si la cible est bien au-dessus
+function volumeCurve(setup, sport, weeks) {
+  const { min, cur, ramp } = weeklyTarget(setup, sport)
+  if (!ramp) return weeks.map(() => min)
+  const from = cur * 1.05
+  const n = Math.min(ramp, Math.max(1, Math.round(weeks.length * 0.6)))
+  // on ne compte que les semaines de charge : la semaine de récup reprend le niveau atteint
+  let i = 0
+  return weeks.map((w) => {
+    const v = from * Math.pow(min / from, Math.min(1, i / n))
+    if (w.phase !== 'Récup') i++
+    return v
+  })
+}
+
+const roleKey = (type) => (['tempo', 'seuil', 'vo2', 'vma', 'q', 'q2'].includes(type) ? 'q' : type)
+const baseFor = (sport, type, L) => (BASE[sport][roleKey(type)] || BASE[sport].endu)[L]
+const capFor = (sport, type) => MAXS[sport][roleKey(type)] || MAXS[sport].endu
+// Durée min réaliste d'une séance (échauffement + série + retour au calme pour les intervalles)
+const floorFor = (sport, type) => (roleKey(type) === 'q' ? { bike: 60, run: 45, swim: 30 }[sport] : sport === 'run' ? 20 : 25)
+
+// Facteur d'échelle pour atteindre un volume hebdo avec les séances types d'une semaine de Base
+function scaleFor(setup, sport, vol) {
+  const lv = setup.levels?.[sport] || {}
+  const L = (lv.n || 2) - 1
+  const roles = rolesFor((setup.days[sport] || []).length, 'Base', lv.n || 2)
+  const typical = roles.reduce((t, r) => t + baseFor(sport, r, L), 0) || 1
+  // la sortie longue est plafonnée : on reporte le reste sur les autres séances
+  let k = clamp(vol / typical, 0.4, 4)
+  for (let it = 0; it < 6; it++) {
+    const got = roles.reduce((t, r) => t + Math.min(capFor(sport, r), baseFor(sport, r, L) * k), 0)
+    if (got >= vol * 0.98 || roles.every((r) => baseFor(sport, r, L) * k >= capFor(sport, r))) break
+    k = clamp(k * vol / got, 0.4, 4)
+  }
+  return k
+}
+
+// Aperçu d'une semaine type pour un volume donné : durée moyenne par séance, plafonnée ou non
+export function volumePreview(setup, sport, vol = weeklyTarget(setup, sport).min) {
+  const lv = setup.levels?.[sport] || {}
+  const L = (lv.n || 2) - 1
+  const roles = rolesFor((setup.days[sport] || []).length, 'Base', lv.n || 2)
+  if (!roles.length) return null
+  const k = scaleFor(setup, sport, vol)
+  const mins = roles.map((r) => Math.min(capFor(sport, r), Math.max(floorFor(sport, r), baseFor(sport, r, L) * k)))
+  const total = mins.reduce((t, m) => t + m, 0)
+  return { n: roles.length, avg: r5(total / roles.length), longest: r5(Math.max(...mins)), total: r5(total), capped: total < vol * 0.92, floored: total > vol * 1.12 }
 }
 
 export const DEFAULT_SPEED = [22, 25, 28, 31] // km/h vélo en endurance
@@ -333,17 +400,11 @@ export function generatePlan(setup, today = todayISO()) {
   const gymOn = setup.sports.includes('gym') && (setup.days.gym || []).length
   let gymIdx = 0
 
-  // Facteur d'échelle par sport : volume hebdo visé (Strava ou niveau) / volume type des séances
-  const scale = {}
-  sports.forEach((s) => {
-    const lv = setup.levels?.[s] || {}
-    const L = (lv.n || 2) - 1
-    const roles = rolesFor(setup.days[s].length, 'Base', lv.n || 2)
-    const typical = roles.reduce((t, r) => t + (BASE[s][r === 'q' || r === 'q2' ? 'q' : r] || BASE[s].endu)[L], 0)
-    scale[s] = clamp(weeklyTarget(setup, s).min / typical, 0.6, 1.6)
-  })
+  // Volume de base de chaque semaine par sport (choix de l'utilisateur, avec montée progressive)
+  const curve = {}
+  sports.forEach((s) => { curve[s] = volumeCurve(setup, s, weeks) })
 
-  weeks.forEach((wk) => {
+  weeks.forEach((wk, wi) => {
     wk.start = addDays(start, (wk.n - 1) * 7)
     wk.end = addDays(wk.start, 6)
     const placed = {} // jour (1–7) → [{sport, hard, long, legs}]
@@ -368,12 +429,14 @@ export function generatePlan(setup, today = todayISO()) {
         assigned.push({ day: best, type })
       })
 
+      const vol = curve[sport][wi], target = weeklyTarget(setup, sport)
+      const scale = scaleFor(setup, sport, vol)
+      // Si le plan monte depuis le volume actuel, la progression par blocs ne dépasse pas le volume visé
+      const load = target.ramp && wk.phase !== 'Récup' ? Math.min(wk.load, Math.max(1, target.min / vol)) : wk.load
       assigned.forEach(({ day, type }) => {
         const date = addDays(wk.start, day - 1)
-        const key = type === 'tempo' || type === 'seuil' || type === 'vo2' || type === 'vma' ? 'q' : type
-        const baseMin = (BASE[sport][key] || BASE[sport].endu)[L]
-        const grow = type === 'longue' ? Math.pow(wk.load, 1.4) : wk.load
-        const min = Math.max(sport === 'run' ? 20 : 25, r5(baseMin * scale[sport] * grow))
+        const grow = type === 'longue' ? Math.pow(load, 1.4) : load
+        const min = Math.max(sport === 'run' ? 20 : 25, r5(Math.min(capFor(sport, type), baseFor(sport, type, L) * scale * grow)))
         sessions.push({ id: `${date}-${sport}`, ...buildEndurance({ sport, type, min, lvl, wk, lv, W, date }) })
       })
     })

@@ -179,6 +179,15 @@ textarea { resize: vertical; }
 .lv-pick { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; }
 .lv-pick button { background: var(--card2); border: 1.5px solid var(--line); border-radius: 12px; padding: 8px 10px; text-align: left; display: flex; flex-direction: column; }
 .lv-pick button small { color: var(--muted); font-size: 12px; }
+.lv-sub { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 12px 0 6px; }
+.vol-row { display: flex; align-items: center; gap: 10px; }
+.vol-btn { width: 44px; height: 44px; border-radius: 12px; border: 1.5px solid var(--line); background: var(--card2); color: var(--text); font-size: 22px; line-height: 1; }
+.vol-val { flex: 1; text-align: center; display: flex; flex-direction: column; }
+.vol-val b { font-size: 22px; }
+.vol-val small { color: var(--muted); font-size: 12px; }
+.vol-chips { display: flex; gap: 6px; overflow-x: auto; padding: 8px 0 2px; scrollbar-width: none; }
+.vol-chips .chip { flex: none; padding: 5px 11px; font-size: 13px; }
+.vol-chips .chip.on { background: var(--c, var(--accent)); border-color: var(--c, var(--accent)); color: #fff; }
 .lv-pick button.on { border-color: var(--c); background: color-mix(in srgb, var(--c) 12%, var(--card2)); }
 .phase-strip { display: flex; align-items: flex-end; gap: 4px; height: 80px; margin: 6px 0 14px; }
 .phase-strip i { flex: 1; border-radius: 6px 6px 3px 3px; background: #3fbf7f; }

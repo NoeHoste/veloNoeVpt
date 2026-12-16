@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { SPORTS, SPORT_IDS, ENDURANCE, WEEKDAYS, WD_SHORT, LEVELS, GYM_SPLITS, GYM_DAYS, FUEL_PRESETS, fmtMin } from '../data/sports'
 import { getSetup, saveSetup, bottleCfg } from '../lib/setup'
-import { generatePlan, planRange, weeklyTarget } from '../lib/planGen'
+import { generatePlan, planRange, weeklyTarget, volumePreview } from '../lib/planGen'
 import { evaluateLevels, fmtPace } from '../lib/level'
 import { GOALS, JOBS, getProfile, setProfile } from '../lib/nutrition'
 import { getConfig, setConfig, startAuth, isConnected, redirectUri } from '../lib/strava'
@@ -19,6 +19,37 @@ function Choice({ on, onClick, icon, title, desc, color }) {
       <span className="choice-txt"><b>{title}</b>{desc && <small>{desc}</small>}</span>
       <span className="choice-check">{on ? '✓' : ''}</span>
     </button>
+  )
+}
+
+// Volume hebdo d'un sport : − / + et raccourcis, avec l'aperçu par séance et les garde-fous
+const VOL_STEP = { bike: 30, run: 15, swim: 15 }
+const VOL_CHIPS = { bike: [120, 180, 240, 360, 480, 600, 720], run: [60, 90, 120, 180, 240, 300, 360], swim: [60, 90, 120, 180, 240] }
+function VolumePicker({ setup, sport, onChange }) {
+  const t = weeklyTarget(setup, sport)
+  const p = volumePreview(setup, sport, t.min)
+  const step = VOL_STEP[sport]
+  const set = (v) => onChange(v === t.suggested ? undefined : v)
+  const n = (setup.days[sport] || []).length
+  return (
+    <>
+      <div className="lv-sub">Volume par semaine</div>
+      <div className="vol-row">
+        <button className="vol-btn" aria-label="Moins" onClick={() => set(Math.max(step, t.min - step))}>−</button>
+        <div className="vol-val"><b>{fmtMin(t.min)}</b><small>{t.custom ? 'ton choix' : t.fromStrava ? 'proposé d\'après Strava' : 'proposé pour ton niveau'}</small></div>
+        <button className="vol-btn" aria-label="Plus" onClick={() => set(Math.min(1200, t.min + step))}>+</button>
+      </div>
+      <div className="vol-chips">
+        {t.custom && <button className="chip" onClick={() => onChange(undefined)}>↺ Proposé : {fmtMin(t.suggested)}</button>}
+        {VOL_CHIPS[sport].map((v) => <button key={v} className={'chip' + (v === t.min ? ' on' : '')} onClick={() => set(v)}>{fmtMin(v)}</button>)}
+      </div>
+      {p && <p className="muted small">≈ <b>{fmtMin(p.avg)}</b> par séance sur {n} jour{n > 1 ? 's' : ''}{n > 1 ? ` · la plus longue ${fmtMin(p.longest)}` : ''}{t.cur ? ` · tu fais ${fmtMin(t.cur)} en ce moment` : ''}.</p>}
+      {p?.capped && <p className="alert warn small">Sur {n} jour{n > 1 ? 's' : ''}, les séances sont plafonnées : ton plan fera plutôt <b>~{fmtMin(p.total)}</b> par semaine. Ajoute un jour de {SPORTS[sport].label.toLowerCase()} pour atteindre {fmtMin(t.min)}.</p>}
+      {p?.floored && <p className="alert warn small">C'est peu pour {n} séances : ton plan fera plutôt <b>~{fmtMin(p.total)}</b> par semaine. Retire un jour de {SPORTS[sport].label.toLowerCase()} ou monte le volume.</p>}
+      {!t.ramp && <p className="muted small">C'est le volume de départ. Il progresse ensuite par blocs (jusqu'à +20 à 30 %), avec une semaine plus légère toutes les 4 semaines.</p>}
+      {t.tooHigh &&<p className="alert warn small">C'est <b>+{Math.round((t.min / t.cur - 1) * 100)} %</b> par rapport à ce que tu fais. {sport === 'run' ? 'En course, monter trop vite expose aux blessures. ' : ''}Le plan partira de ton volume actuel et montera progressivement{t.ramp ? ` (~${t.ramp} semaines de charge pour y arriver)` : ''}.</p>}
+      {!t.tooHigh && t.ramp > 0 && <p className="muted small">Le plan montera progressivement depuis ton volume actuel (~{t.ramp} semaine{t.ramp > 1 ? 's' : ''}).</p>}
+    </>
   )
 }
 
@@ -104,7 +135,7 @@ export default function Onboarding({ activities, connected, syncing, onSync, set
     const levels = { ...s.levels }
     s.sports.forEach((sp) => {
       const ev = evalRes?.levels?.[sp]
-      if (ev && (!levels[sp] || levels[sp].source === 'strava')) levels[sp] = { ...ev, n: levels[sp]?.source === 'strava' && levels[sp].manual ? levels[sp].n : ev.n }
+      if (ev && (!levels[sp] || levels[sp].source === 'strava')) levels[sp] = { ...ev, n: levels[sp]?.source === 'strava' && levels[sp].manual ? levels[sp].n : ev.n, vol: levels[sp]?.vol }
       else if (!levels[sp]) levels[sp] = { n: 2, source: 'self' }
     })
     upd({ levels })
@@ -325,10 +356,11 @@ export default function Onboarding({ activities, connected, syncing, onSync, set
                   {sp !== 'gym' && <div><b>{fmtMin(ev.longest)}</b><small>plus longue</small></div>}
                 </div>
               )}
-              {sp !== 'gym' && (() => { const t = weeklyTarget(s, sp); return <p className="muted small">Volume de départ : <b>~{fmtMin(t.min)} / semaine</b> ({t.fromStrava ? 'ton volume Strava des 12 dernières semaines' : `repère pour un niveau ${LEVELS[lv.n - 1].label.toLowerCase()}`}), puis progression semaine après semaine.</p> })()}
+              {sp !== 'gym' && <div className="lv-sub">Type de séances</div>}
               <div className="lv-pick">
                 {LEVELS.map((l) => <button key={l.n} className={lv.n === l.n ? 'on' : ''} onClick={() => upd({ levels: { ...s.levels, [sp]: { ...lv, n: l.n, manual: true } } })}><b>{l.label}</b><small>{l.desc}</small></button>)}
               </div>
+              {sp !== 'gym' && <VolumePicker setup={s} sport={sp} onChange={(vol) => upd({ levels: { ...s.levels, [sp]: { ...lv, vol } } })} />}
             </div>
           )
         })}
