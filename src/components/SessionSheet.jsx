@@ -1,0 +1,228 @@
+import { useEffect, useMemo, useState } from 'react'
+import { SPORTS, KIND, ZONE_COLORS, PHASES, GYM_SPLITS, GYM_DAYS, fmtMin, zoneLabel } from '../data/sports'
+import { dayLong, dayLabel, ddmm, fmtKm, fmtDur, addDays, diffDays, mondayOf } from '../lib/stats'
+import { rebuildSession, EDIT_TYPES } from '../lib/planGen'
+import { replaceSession, moveSession, deleteSession, restoreSession } from '../lib/planStore'
+import Fuel from './Fuel'
+import SportIcon, { SportLabel } from './SportIcon'
+
+const zoneNum = (z) => { const m = String(z || '').match(/Z(\d)(?!.*Z\d)/); return m ? +m[1] : 2 }
+export const STATUS = {
+  done: ['Fait', 'ok'], partial: ['Partiel', 'warn'], missed: ['Manqué', 'bad'], today: ["Aujourd'hui", 'accent'], upcoming: ['À venir', 'muted']
+}
+
+export function SportDot({ sport, size = 10 }) {
+  return <i className="sdot" style={{ background: SPORTS[sport].color, width: size, height: size }} />
+}
+
+// Profil visuel de la séance : un bloc par étape, hauteur selon la zone
+function Profile({ steps }) {
+  const total = steps.reduce((t, s) => t + (s.min || s.dist || 0), 0) || 1
+  return (
+    <div className="wprofile">
+      {steps.map((s, i) => {
+        const z = zoneNum(s.zone)
+        const reps = s.reps
+        const w = ((s.min || s.dist || 0) / total) * 100
+        if (reps && reps.n > 1) {
+          return (
+            <div key={i} className="wp-reps" style={{ width: `${w}%` }}>
+              {Array.from({ length: reps.n * 2 - 1 }, (_, k) => (
+                <i key={k} style={{ flex: k % 2 ? reps.rec : reps.dur, height: k % 2 ? '25%' : `${z * 20}%`, background: k % 2 ? ZONE_COLORS[0] : ZONE_COLORS[z - 1] }} />
+              ))}
+            </div>
+          )
+        }
+        return <i key={i} style={{ width: `${w}%`, height: `${z * 20}%`, background: ZONE_COLORS[z - 1] }} />
+      })}
+    </div>
+  )
+}
+
+// ---------- Modifier / décaler / supprimer ----------
+function EditPanel({ s, plan, setup, onPlan, onDone }) {
+  const isGym = s.sport === 'gym'
+  const swim = s.sport === 'swim'
+  const [type, setType] = useState(isGym ? s.gymDay : s.type)
+  const [dist, setDist] = useState(String(swim ? s.m || '' : s.km ? Math.round(s.km * 10) / 10 : '').replace('.', ','))
+  const [min, setMin] = useState(s.min)
+  const d = parseFloat(dist.replace(',', '.'))
+  const preview = useMemo(() => {
+    if (isGym) return rebuildSession(s, { gymDay: type, min }, setup, plan)
+    if (!(d > 0)) return null
+    return rebuildSession(s, { type, dist: d }, setup, plan)
+  }, [type, d, min])
+  const gymChoices = [...new Set([...(GYM_SPLITS[setup.gym?.split]?.days || []), 'legsLight', 'core', s.gymDay])].filter((g) => GYM_DAYS[g])
+  return (
+    <div className="ss-edit">
+      <h4>Modifier la séance</h4>
+      {isGym ? (
+        <>
+          <div className="edit-chips">{gymChoices.map((g) => <button key={g} className={'chip ' + (type === g ? 'on' : '')} onClick={() => setType(g)}>{GYM_DAYS[g].label}</button>)}</div>
+          <div className="field-row"><span>Durée</span>
+            <div className="seg">{[30, 45, 60, 75, 90].map((m) => <button key={m} className={min === m ? 'on' : ''} onClick={() => setMin(m)}>{fmtMin(m)}</button>)}</div>
+          </div>
+        </>
+      ) : (
+        <>
+          <div className="muted small">Type d'intensité</div>
+          <div className="edit-chips">{EDIT_TYPES[s.sport].map((t) => <button key={t} className={'chip ' + (type === t ? 'on' : '')} onClick={() => setType(t)}>{KIND[t].label}</button>)}</div>
+          <label className="field-row"><span>Distance</span>
+            <span className="edit-dist"><input inputMode="decimal" value={dist} onChange={(e) => setDist(e.target.value.replace(/[^0-9.,]/g, ''))} /> {swim ? 'm' : 'km'}</span>
+          </label>
+        </>
+      )}
+      {preview && (
+        <p className="edit-preview">
+          <b>{preview.title}</b><br />
+          {fmtMin(preview.min)}{!isGym && <> · {preview.target}</>}{preview.carbs > 0 && <> · {preview.carbs} g de glucides</>}
+          {!isGym && <span className="muted"> — durée, déroulé, zones et ravito recalculés.</span>}
+        </p>
+      )}
+      <div className="edit-btns">
+        <button className="btn ghost" onClick={onDone}>Annuler</button>
+        <button className="btn" disabled={!preview} onClick={() => { onPlan(replaceSession(plan, s.id, preview)); onDone() }}>Enregistrer</button>
+      </div>
+    </div>
+  )
+}
+
+function MovePanel({ s, plan, onPlan, onDone }) {
+  const [date, setDate] = useState(s.date)
+  const mon = mondayOf(s.date)
+  const week = Array.from({ length: 7 }, (_, i) => addDays(mon, i)).filter((x) => x >= plan.start && x <= plan.end)
+  const others = plan.sessions.filter((x) => x.date === date && x.id !== s.id)
+  const clash = others.find((x) => x.sport === s.sport)
+  const hardNear = (s.hard || s.long) && plan.sessions.some((x) => x.id !== s.id && (x.hard || x.long) && x.sport !== 'gym' && Math.abs(diffDays(x.date, date)) === 1)
+  return (
+    <div className="ss-edit">
+      <h4>Décaler la séance</h4>
+      <div className="edit-chips">{week.map((x) => <button key={x} className={'chip ' + (date === x ? 'on' : '')} onClick={() => setDate(x)}>{dayLabel(x)}</button>)}</div>
+      <label className="field-row"><span>Autre date</span><input type="date" value={date} min={plan.start} max={plan.end} onChange={(e) => e.target.value && setDate(e.target.value)} /></label>
+      {others.length > 0 && <p className="muted small">Ce jour-là : {others.map((x) => `${SPORTS[x.sport].short || SPORTS[x.sport].label} (${x.title})`).join(', ')}.</p>}
+      {clash && <p className="alert warn">Il y a déjà une séance de {SPORTS[s.sport].label.toLowerCase()} ce jour-là.</p>}
+      {hardNear && <p className="alert warn">Une autre séance dure ou longue tombe la veille ou le lendemain : garde au moins un jour facile entre les deux si tu peux.</p>}
+      <div className="edit-btns">
+        <button className="btn ghost" onClick={onDone}>Annuler</button>
+        <button className="btn" disabled={date === s.date} onClick={() => { onPlan(moveSession(plan, s.id, date), 'solo'); onDone() }}>Décaler au {ddmm(date)}</button>
+      </div>
+    </div>
+  )
+}
+
+export default function SessionSheet({ session: s, siblings = [], onSwitch, zones, setup, plan, onPlan, onClose, onOpenActivity, onEditFuel }) {
+  const [mode, setMode] = useState(null) // edit | move | del
+  useEffect(() => setMode(null), [s.id])
+  useEffect(() => {
+    const k = (e) => e.key === 'Escape' && onClose()
+    window.addEventListener('keydown', k)
+    document.body.style.overflow = 'hidden'
+    return () => { window.removeEventListener('keydown', k); document.body.style.overflow = '' }
+  }, [onClose])
+  const sp = SPORTS[s.sport]
+  const z = zoneNum(s.target)
+  const st = STATUS[s.status]
+  const isGym = s.sport === 'gym'
+
+  return (
+    <div className="modal" onClick={onClose}>
+      <div className="sheet" onClick={(e) => e.stopPropagation()}>
+        {siblings.length > 1 && (
+          <div className="ss-tabs">
+            {siblings.map((x) => <button key={x.id} className={x.id === s.id ? 'on' : ''} style={{ '--c': SPORTS[x.sport].color }} onClick={() => onSwitch(x)}><SportLabel sport={x.sport} label={SPORTS[x.sport].short || SPORTS[x.sport].label} /></button>)}
+          </div>
+        )}
+        <div className="ss-hero" style={{ '--c': sp.color }}>
+          <button className="ss-close" onClick={onClose} aria-label="Fermer">✕</button>
+          <div className="ss-kicker"><SportLabel sport={s.sport} label={sp.label + (isGym ? '' : ` · ${KIND[s.type]?.label}`)} /></div>
+          <h2>{s.title}</h2>
+          <div className="ss-date">{dayLong(s.date)} · S{s.week} {s.phase}{st && <span className={'status ' + st[1]}>{st[0]}</span>}</div>
+        </div>
+
+        <div className="ss-kpis">
+          <div><span>Durée</span><b>{fmtMin(s.min)}</b></div>
+          {s.km ? <div><span>Distance</span><b>~{fmtKm(s.km, s.sport === 'run' ? 1 : 0)} km</b></div> : null}
+          {s.m ? <div><span>Distance</span><b>{(s.m / 1000).toLocaleString('fr-BE')} km</b></div> : null}
+          {!isGym && <div><span>Intensité</span><b style={{ color: ZONE_COLORS[z - 1] }}>{s.target}</b></div>}
+          {s.carbs > 0 && <div><span>Glucides</span><b>{s.carbs} g</b></div>}
+        </div>
+
+        {s.acts?.length > 0 && (
+          <div className="ss-sec">
+            <h4>Réalisé</h4>
+            {s.acts.map((a) => (
+              <button key={a.id} className="ss-act" onClick={() => onOpenActivity(a)}>
+                <span>{a.name}</span>
+                <span className="muted small">{a.distance ? `${fmtKm(a.distance / 1000)} km · ` : ''}{fmtDur(a.moving_time)} ›</span>
+              </button>
+            ))}
+          </div>
+        )}
+
+        {s.warn && <p className="alert warn">{s.warn}</p>}
+
+        {!isGym ? (
+          <div className="ss-sec">
+            <h4>Déroulé</h4>
+            <Profile steps={s.steps} />
+            <ol className="ss-steps">
+              {s.steps.map((x, i) => {
+                const n = zoneNum(x.zone)
+                return (
+                  <li key={i} style={{ '--z': ZONE_COLORS[n - 1] }}>
+                    <div className="ss-step-top"><b>{x.label}</b><span>{x.min ? fmtMin(x.min) : x.dist ? `${x.dist} m` : ''} · <em>{x.zone}</em></span></div>
+                    {x.note && <div className="muted small">{x.note}</div>}
+                  </li>
+                )
+              })}
+            </ol>
+          </div>
+        ) : null}
+
+        {!isGym && s.sport !== 'swim' && zones && (
+          <div className="ss-sec">
+            <h4>Tes zones</h4>
+            <div className="zone-list">
+              {zones.map((zz, i) => (
+                <div key={zz.id} className={'zone-row ' + (i === z - 1 ? 'on' : '')} style={{ '--z': ZONE_COLORS[i] }}>
+                  <b>{zz.id}</b><span>{zz.feel}</span><span className="muted">{zoneLabel(zz, i)}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+        {s.sport === 'swim' && <p className="tip">En natation, fie-toi aux sensations : Z2 = tu pourrais nager longtemps, Z4 = soutenu et régulier, Z5 = rapide.</p>}
+
+        <Fuel session={s} setup={setup} onEdit={onEditFuel} />
+
+        {s.why && <div className="ss-sec"><h4>Pourquoi cette séance</h4><p className="small">{s.why}</p></div>}
+        {PHASES[s.phase] && <p className="muted small">Phase {s.phase} : {PHASES[s.phase].desc}</p>}
+
+        {onPlan && (
+          <div className="ss-sec ss-actions-wrap">
+            {s.edited && <p className="muted small">✏️ Séance modifiée à la main. <button className="link small" onClick={() => onPlan(restoreSession(plan, s.id), 'solo')}>Rétablir l'originale</button></p>}
+            {mode === 'edit' && <EditPanel s={s} plan={plan} setup={setup} onPlan={onPlan} onDone={() => setMode(null)} />}
+            {mode === 'move' && <MovePanel s={s} plan={plan} onPlan={onPlan} onDone={() => setMode(null)} />}
+            {mode === 'del' && (
+              <div className="ss-edit">
+                <h4>Supprimer cette séance ?</h4>
+                <p className="muted small">Elle disparaît du plan (les autres séances ne bougent pas).</p>
+                <div className="edit-btns">
+                  <button className="btn ghost" onClick={() => setMode(null)}>Annuler</button>
+                  <button className="btn danger" onClick={() => onPlan(deleteSession(plan, s.id), 'close')}>Supprimer</button>
+                </div>
+              </div>
+            )}
+            {!mode && (
+              <div className="ss-actions">
+                <button className="btn ghost" onClick={() => setMode('edit')}>✏️ Modifier</button>
+                <button className="btn ghost" onClick={() => setMode('move')}>📅 Décaler</button>
+                <button className="btn ghost danger-txt" onClick={() => setMode('del')}>🗑️ Supprimer</button>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}

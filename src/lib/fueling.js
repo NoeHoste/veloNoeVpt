@@ -1,0 +1,128 @@
+// Ravito d'une séance calculé avec les produits de l'utilisateur :
+// bidons (iso dosé selon le besoin), gels, barres… une prise toutes les 30–45 min.
+import { fuelProducts, bottleCfg, ownedBottles } from './setup'
+
+export const fmtClock = (m) => `${Math.floor(m / 60)}:${String(Math.round(m % 60)).padStart(2, '0')}`
+const round5 = (v) => Math.round(v / 5) * 5
+
+export const itemsLabel = (items) => {
+  const c = {}
+  items.forEach((i) => (c[i.name] = (c[i.name] || 0) + 1))
+  return Object.entries(c).map(([n, k]) => `${k} × ${n}`).join(' + ')
+}
+
+// Combinaisons de 1 ou 2 produits solides
+function options(solids, sport) {
+  const list = sport === 'run' ? solids.filter((p) => p.kind === 'gel') : solids
+  const src = list.length ? list : solids
+  const out = src.map((p) => [p])
+  src.forEach((a, i) => src.slice(i).forEach((b) => out.push([a, b])))
+  return out
+}
+
+export function fuelFor(session, setup) {
+  if (!session || !['bike', 'run'].includes(session.sport) || !session.min) return null
+  const { min, sport } = session
+  const carbs = session.carbs || 0
+  const products = fuelProducts(setup)
+  const iso = products.find((p) => p.kind === 'drink')
+  const solids = products.filter((p) => p.kind !== 'drink')
+  const gels = solids.filter((p) => p.kind === 'gel').sort((a, b) => a.g - b.g)
+  const h = min / 60
+  const rate = sport === 'bike' ? 550 : 450
+  const fluid = Math.round((rate * h) / 50) * 50
+  const cfg = sport === 'bike' ? setup.fuel?.bottles : setup.fuel?.flasks
+  const maxCarry = bottleCfg(cfg).max
+  const owned = ownedBottles(cfg).slice(0, 12)
+  const every = sport === 'bike' ? 40 : 30
+  const firstAt = sport === 'bike' ? 30 : 25
+
+  // Bidons emportés : parmi ceux qu'on a, au plus `maxCarry`, la combinaison la plus légère
+  // qui couvre le besoin (sinon celle qui en couvre le plus)
+  const need = fluid * 0.9
+  let take = []
+  if (min >= 45 && maxCarry && owned.length) {
+    let best = null
+    for (let mask = 1; mask < 1 << owned.length; mask++) {
+      const set = owned.filter((_, i) => mask & (1 << i))
+      if (set.length > maxCarry) continue
+      const v = set.reduce((t, x) => t + x, 0)
+      const ok = v >= need - 75 // marge : quelques gorgées en moins plutôt qu'un bidon de plus
+      const better = !best || (ok && !best.ok) || (ok && best.ok && (v < best.v || (v === best.v && set.length < best.set.length))) || (!ok && !best.ok && v > best.v)
+      if (better) best = { set, v, ok }
+    }
+    take = best.set.sort((a, b) => b - a)
+  }
+  const vol = take.reduce((t, x) => t + x, 0)
+  const big = take[0] || owned[0] || 500
+  const refills = sport === 'bike' && min >= 45 && vol < need - 100 ? Math.ceil((need - vol) / big) : 0
+  const carried = take.length
+
+  // Gel imposé avant les intervalles
+  // (un gel caféiné s'il y en a : la caféine aide sur les efforts intenses)
+  const preGel = gels.find((g) => g.caf) || gels[0]
+  const pre = session.hard && gels.length && carbs > 0 ? { t: sport === 'run' ? 0 : 15, note: preGel.caf ? 'avant le premier bloc (caféine : effet en ~30 min)' : 'avant le premier bloc', item: preGel } : null
+  const preG = pre ? pre.item.g : 0
+
+  // Iso : ~55 % des glucides (tout si sortie courte), plafonné par bidon
+  const isoMax = iso ? iso.g : 0
+  const isoSlots = iso ? carried + (sport === 'bike' ? refills : 0) : 0
+  let dose = 0, isoCount = 0
+  if (iso && isoSlots && carbs - preG > 0) {
+    let want = solids.length ? Math.max(carbs * 0.55, carbs - preG - Math.floor((min - firstAt) / every + 1) * 45) : carbs - preG
+    if (min < 120 && carbs - preG <= isoMax * 0.9) want = carbs - preG
+    want = Math.min(want, carbs - preG, isoMax * isoSlots)
+    isoCount = Math.min(isoSlots, Math.max(1, Math.ceil(want / isoMax)))
+    dose = Math.min(isoMax, Math.max(10, round5(want / isoCount)))
+  }
+  const bottles = take.map((ml, i) => (i < isoCount ? { ml, content: 'iso', g: dose } : { ml, content: 'eau', g: 0 }))
+  const refillIso = Math.max(0, isoCount - carried)
+  const refill = refills ? { count: refills, isoCount: refillIso, g: refillIso ? dose : 0, ml: big } : null
+  const isoCarbs = dose * isoCount
+
+  // Prises solides
+  const times = []
+  for (let t = firstAt; t <= min - 15; t += every) times.push(t)
+  const intakes = []
+  if (pre) intakes.push({ t: pre.t, items: [pre.item], note: pre.note })
+  let remaining = carbs - isoCarbs - preG
+  const opts = options(solids, sport)
+  // Caféine : au plus 2 gels caféinés par séance, seulement dans le dernier tiers (ou avant les blocs)
+  let cafLeft = 2 - (pre?.item.caf ? 1 : 0)
+  times.forEach((t, i) => {
+    if (!opts.length || remaining < 10) return
+    const left = times.length - i
+    const tgt = remaining / left
+    if (tgt < 10) return
+    const firstHalf = t < min / 2
+    let best = null, bs = Infinity
+    for (const o of opts) {
+      const g = o.reduce((s, x) => s + x.g, 0)
+      let sc = Math.abs(g - tgt)
+      const hasSolid = o.some((x) => x.kind !== 'gel'), allSolid = o.every((x) => x.kind !== 'gel')
+      if (firstHalf && !hasSolid && solids.some((x) => x.kind !== 'gel')) sc += 8 // solide en début de sortie
+      if (!firstHalf && allSolid && gels.length) sc += 8 // gels en fin de sortie
+      if (o.length === 2) sc += 3
+      const caf = o.filter((x) => x.caf).length
+      if (caf && (caf > cafLeft || t < min * 0.6 || min < 75)) continue
+      if (caf) sc -= 2 // fin de séance : la caféine relance
+      if (sc < bs) { bs = sc; best = o }
+    }
+    if (!best) return
+    const cafN = best.filter((x) => x.caf).length
+    cafLeft -= cafN
+    remaining -= best.reduce((s, x) => s + x.g, 0)
+    intakes.push({ t, items: best, note: cafN ? 'caféine pour finir' : '' })
+  })
+  intakes.sort((a, b) => a.t - b.t)
+
+  const solid = intakes.reduce((s, x) => s + x.items.reduce((a, b) => a + b.g, 0), 0)
+  const total = isoCarbs + solid
+  const pack = {}
+  intakes.forEach((x) => x.items.forEach((it) => (pack[it.name] = (pack[it.name] || 0) + 1)))
+  return {
+    sport, fluid, rate, bottles, refill, dose, isoCarbs, intakes, total, target: carbs,
+    perHour: h ? Math.round(total / h) : 0, pack, sip: Math.round(((rate / 60) * 15) / 10) * 10,
+    noProducts: !products.length, short: carbs - total > 15
+  }
+}

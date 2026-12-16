@@ -1,4 +1,5 @@
-import { ZONE_COLORS, PHASE_COLORS } from '../data/plan'
+import { ZONE_COLORS, PHASES } from '../data/sports'
+const PHASE_COLORS = Object.fromEntries(Object.entries(PHASES).map(([k, v]) => [k, v.color]))
 import { fmtH, ddmm } from '../lib/stats'
 
 // Anneau de progression générique

@@ -1,26 +1,32 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import Dashboard from './components/Dashboard'
-import PlanView from './components/PlanView'
+import Onboarding from './components/Onboarding'
+import Today from './components/Today'
+import CalendarView from './components/CalendarView'
+import SessionSheet from './components/SessionSheet'
 import Activities, { ActivityDetail } from './components/Activities'
-import Progress from './components/Progress'
-import Guide from './components/Guide'
 import Nutrition from './components/Nutrition'
-import Settings from './components/Settings'
+import Profile from './components/Profile'
 import { handleRedirect, isConnected, syncActivities, fetchHrHistogram } from './lib/strava'
-import { computeStats, localDate, addDays, isBike } from './lib/stats'
-import { load, save } from './lib/storage'
-import { DEFAULT_FCS, DEFAULT_FCMAX, PLAN_START, PLAN_END } from './data/plan'
+import { computeStats, localDate, addDays, sportOf } from './lib/stats'
+import { load, save, remove } from './lib/storage'
+import { getSetup, saveSetup } from './lib/setup'
+import { getPlan, setPlan as storePlan } from './lib/planStore'
+import { generatePlan } from './lib/planGen'
+import { DEFAULT_FCS, DEFAULT_FCMAX } from './data/sports'
 
-const TABS = [
-  ['home', 'Accueil', '🏠'],
-  ['plan', 'Plan', '🗓️'],
-  ['acts', 'Activités', '🚴'],
-  ['progress', 'Progrès', '📈'],
-  ['food', 'Nutrition', '🍽️'],
-  ['guide', 'Guide', '📘']
-]
+const Icon = ({ d }) => <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">{d}</svg>
+const ICONS = {
+  home: <Icon d={<><path d="M3 11.5 12 4l9 7.5" /><path d="M5.5 10v9.5h13V10" /></>} />,
+  cal: <Icon d={<><rect x="3.5" y="5" width="17" height="15" rx="3" /><path d="M3.5 10h17M8 3v4M16 3v4" /></>} />,
+  food: <Icon d={<><path d="M7 3v8M4.5 3v5a2.5 2.5 0 0 0 5 0V3M7 11v10" /><path d="M17 21V3c-2.2 1.2-3.5 3.6-3.5 7v3H17" /></>} />,
+  acts: <Icon d={<path d="M3 12h4l3-7 4 14 3-7h4" />} />,
+  profile: <Icon d={<><circle cx="12" cy="8" r="4" /><path d="M4 21c1.2-4 4.4-6 8-6s6.8 2 8 6" /></>} />
+}
 
 export default function App() {
+  const [setup, setSetupState] = useState(getSetup)
+  const [plan, setPlanState] = useState(getPlan)
+  const [editing, setEditing] = useState(null)
   const [tab, setTab] = useState(() => (location.hash.slice(1) || 'home'))
   const [activities, setActivities] = useState(() => load('strava.activities', []))
   const [hists, setHists] = useState(() => load('hists', {}))
@@ -32,6 +38,7 @@ export default function App() {
   const [lastSync, setLastSync] = useState(() => load('strava.lastSync', null))
   const [error, setError] = useState('')
   const [open, setOpen] = useState(null)
+  const [sheet, setSheet] = useState(null) // { id, ids }
   const [installPrompt, setInstallPrompt] = useState(null)
   const [online, setOnline] = useState(navigator.onLine)
   const histBusy = useRef(false)
@@ -40,13 +47,14 @@ export default function App() {
   const setExcluded = (x) => { setExcludedState(x); save('excluded', x) }
   const setSettings = (s) => { setSettingsState(s); save('settings', s) }
 
-  // Télécharge en tâche de fond l'histogramme FC des sorties récentes (6 semaines avant le plan → fin du plan)
+  // Histogrammes FC des séances vélo et course du plan (et 6 semaines avant)
   const fillHists = useCallback(async (list) => {
-    if (histBusy.current || !isConnected()) return
+    const p = getPlan()
+    if (histBusy.current || !isConnected() || !p.start) return
     histBusy.current = true
     try {
       const cur = load('hists', {})
-      const todo = list.filter((a) => isBike(a) && a.has_hr && !cur[a.id] && localDate(a) >= addDays(PLAN_START, -42) && localDate(a) <= PLAN_END).slice(0, 15)
+      const todo = list.filter((a) => ['bike', 'run'].includes(sportOf(a)) && a.has_hr && !cur[a.id] && localDate(a) >= addDays(p.start, -42) && localDate(a) <= p.end).slice(0, 15)
       for (const a of todo) {
         try { cur[a.id] = await fetchHrHistogram(a.id) } catch { break }
         save('hists', cur); setHists({ ...cur })
@@ -68,7 +76,7 @@ export default function App() {
 
   useEffect(() => {
     handleRedirect()
-      .then((ath) => { if (ath) { setAthlete(ath); setConnected(true); goTo('home'); return sync(true) } return sync(false) })
+      .then((ath) => { if (ath) { setAthlete(ath); setConnected(true); return sync(true) } return sync(false) })
       .catch((e) => setError(e.message))
   }, [sync])
 
@@ -85,42 +93,70 @@ export default function App() {
     return () => { clearInterval(id); window.removeEventListener('hashchange', onHash); document.removeEventListener('visibilitychange', onVis); window.removeEventListener('online', on); window.removeEventListener('offline', off); window.removeEventListener('beforeinstallprompt', bip) }
   }, [sync])
 
-  const stats = useMemo(() => computeStats({ activities, excluded, hists, fcs: settings.fcs }), [activities, excluded, hists, settings.fcs])
-  const zoneLabels = stats.zones.map((z) => z.id)
-
+  const stats = useMemo(() => computeStats({ activities, excluded, hists, fcs: settings.fcs || DEFAULT_FCS, plan }), [activities, excluded, hists, settings.fcs, plan])
   const install = async () => { if (!installPrompt) return; installPrompt.prompt(); await installPrompt.userChoice; setInstallPrompt(null) }
+
+  const applyPlan = (s, p) => { setSetupState(s); storePlan(p); setPlanState(p); setEditing(null); goTo('home') }
+  const editPlan = (step) => { save('onb.step', step); setEditing(step) }
+  const toggleNutrition = (on) => { const s = { ...setup, nutrition: on }; saveSetup(s); setSetupState(s); if (on) editPlan('body') }
+  const reset = () => { remove('setup'); remove('plan'); remove('onb.step'); window.location.hash = ''; window.location.reload() }
+
+  if (!setup.done || editing) {
+    return (
+      <div className="app onb-app">
+        {error && <div className="alert danger banner" onClick={() => setError('')}>{error}</div>}
+        <Onboarding activities={activities} connected={connected} syncing={syncing} onSync={sync} settings={settings} setSettings={setSettings}
+          editing={!!editing} onCancel={editing ? () => setEditing(null) : null}
+          onDone={(s, p) => { if (!settings.fcs) setSettings({ ...settings, fcs: DEFAULT_FCS }); applyPlan(s, p) }} />
+      </div>
+    )
+  }
+
+  const tabs = [['home', 'Aujourd\'hui'], ['cal', 'Calendrier'], setup.nutrition && ['food', 'Nutrition'], ['acts', 'Activités'], ['profile', 'Profil']].filter(Boolean)
+  const cur = tabs.some(([k]) => k === tab) ? tab : 'home'
+  const openSession = (s, list) => setSheet({ id: s.id, ids: (list || [s]).map((x) => x.id) })
+  const sheetSession = sheet && stats.sessions.find((x) => x.id === sheet.id)
+  // Séance modifiée, décalée ou supprimée depuis la fiche
+  const changePlan = (p, after) => {
+    storePlan(p); setPlanState(p)
+    if (after === 'close') setSheet(null)
+    else if (after === 'solo') setSheet((sh) => sh && { id: sh.id, ids: [sh.id] })
+  }
 
   return (
     <div className="app">
       <header className="top">
-        <div className="brand"><img src={import.meta.env.BASE_URL + 'icon.svg'} alt="" /> Vélo <span>12 semaines</span></div>
+        <div className="brand"><span className="logo">◆</span> Mon plan</div>
         <div className="sync">
           {!online && <span className="pill off">Hors ligne</span>}
           {connected && (
             <button className={'pill ' + (syncing ? 'spin' : '')} onClick={() => sync(false)} title="Synchroniser avec Strava">
-              {syncing ? '⟳ Synchro' : `⟳ ${lastSync ? new Date(lastSync).toLocaleTimeString('fr-BE', { hour: '2-digit', minute: '2-digit' }) : 'Strava'}`}
+              <span className="strava-dot" />{syncing ? 'Synchro…' : lastSync ? new Date(lastSync).toLocaleTimeString('fr-BE', { hour: '2-digit', minute: '2-digit' }) : 'Strava'}
             </button>
           )}
-          <button className={'pill ' + (tab === 'settings' ? 'on' : '')} onClick={() => goTo('settings')} aria-label="Réglages">⚙️</button>
         </div>
       </header>
       {error && <div className="alert danger banner" onClick={() => setError('')}>{error}</div>}
 
       <main>
-        {tab === 'home' && <Dashboard stats={stats} onOpenActivity={setOpen} goTo={goTo} settings={settings} activities={activities} excluded={excluded} />}
-        {tab === 'plan' && <PlanView stats={stats} onOpenActivity={setOpen} zoneLabels={zoneLabels} />}
-        {tab === 'acts' && <Activities activities={activities} excluded={excluded} setExcluded={setExcluded} onOpen={setOpen} connected={connected && activities.length > 0} goTo={goTo} />}
-        {tab === 'progress' && <Progress stats={stats} settings={settings} setSettings={setSettings} onOpenActivity={setOpen} />}
-        {tab === 'food' && <Nutrition stats={stats} activities={activities} excluded={excluded} />}
-        {tab === 'guide' && <Guide zones={stats.zones} fcs={settings.fcs} />}
-        {tab === 'settings' && <Settings connected={connected} athlete={athlete} activities={activities} onSync={sync} syncing={syncing} lastSync={lastSync} installPrompt={installPrompt} onInstall={install} settings={settings} setSettings={setSettings} />}
+        {cur === 'home' && <Today stats={stats} plan={plan} setup={setup} activities={activities} excluded={excluded} onOpen={openSession} onOpenActivity={setOpen} goTo={goTo} />}
+        {cur === 'cal' && <CalendarView stats={stats} plan={plan} onOpen={openSession} />}
+        {cur === 'acts' && <Activities activities={activities} excluded={excluded} setExcluded={setExcluded} onOpen={setOpen} connected={connected && activities.length > 0} goTo={goTo} />}
+        {cur === 'food' && <Nutrition stats={stats} activities={activities} excluded={excluded} onEditProfile={() => editPlan('body')} />}
+        {cur === 'profile' && <Profile setup={setup} plan={plan} connected={connected} athlete={athlete} activities={activities} onSync={sync} syncing={syncing} lastSync={lastSync} installPrompt={installPrompt} onInstall={install} settings={settings} setSettings={setSettings} zones={stats.zones}
+          onEditPlan={editPlan} onToggleNutrition={toggleNutrition} onReset={reset} />}
       </main>
 
+      {sheetSession && (
+        <SessionSheet session={sheetSession} siblings={sheet.ids.map((id) => stats.sessions.find((x) => x.id === id)).filter(Boolean)}
+          onSwitch={(x) => setSheet({ ...sheet, id: x.id })} zones={stats.zones} setup={setup} plan={plan} onPlan={changePlan}
+          onClose={() => setSheet(null)} onOpenActivity={(a) => { setSheet(null); setOpen(a) }} onEditFuel={() => { setSheet(null); editPlan('fuel') }} />
+      )}
       {open && <ActivityDetail activity={open} onClose={() => setOpen(null)} excluded={excluded} setExcluded={setExcluded} zones={stats.zones} activities={activities} />}
 
       <nav className="tabs">
-        {TABS.map(([k, l, i]) => (
-          <button key={k} className={tab === k ? 'on' : ''} onClick={() => goTo(k)}><span>{i}</span>{l}</button>
+        {tabs.map(([k, l]) => (
+          <button key={k} className={cur === k ? 'on' : ''} onClick={() => goTo(k)}>{ICONS[k]}<span>{l}</span></button>
         ))}
       </nav>
     </div>

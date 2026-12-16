@@ -129,10 +129,10 @@ const slim = (a) => ({
   polyline: a.map?.summary_polyline || ''
 })
 
-// Synchro : complète (depuis le 1er janvier) ou incrémentale (7 derniers jours de la dernière activité)
+// Synchro : complète (26 dernières semaines, pour évaluer le niveau) ou incrémentale (7 jours avant la dernière activité)
 export async function syncActivities({ full = false } = {}) {
   const cached = load('strava.activities', [])
-  const yearStart = Date.UTC(2026, 9, 1) / 1000
+  const yearStart = Math.floor(Date.now() / 1000) - 182 * 86400
   let after = yearStart
   if (!full && cached.length) {
     const latest = Math.max(...cached.map((a) => Date.parse(a.start) / 1000))

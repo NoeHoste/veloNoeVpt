@@ -1,0 +1,389 @@
+import { useEffect, useMemo, useState } from 'react'
+import { SPORTS, SPORT_IDS, ENDURANCE, WEEKDAYS, WD_SHORT, LEVELS, GYM_SPLITS, GYM_DAYS, FUEL_PRESETS, fmtMin } from '../data/sports'
+import { getSetup, saveSetup, bottleCfg } from '../lib/setup'
+import { generatePlan, planRange, weeklyTarget } from '../lib/planGen'
+import { evaluateLevels, fmtPace } from '../lib/level'
+import { GOALS, JOBS, getProfile, setProfile } from '../lib/nutrition'
+import { getConfig, setConfig, startAuth, isConnected, redirectUri } from '../lib/strava'
+import { load, save } from '../lib/storage'
+import { ddmm, nextMonday, mondayOf, todayISO, addDays } from '../lib/dates'
+import SportIcon, { SportLabel } from './SportIcon'
+
+const num = (v) => (v === '' ? '' : +String(v).replace(',', '.'))
+const nf = (v, d = 0) => (+v).toLocaleString('fr-BE', { minimumFractionDigits: d, maximumFractionDigits: d })
+
+function Choice({ on, onClick, icon, title, desc, color }) {
+  return (
+    <button className={'choice ' + (on ? 'on' : '')} style={color ? { '--c': color } : null} onClick={onClick}>
+      {icon && <span className="choice-icon">{icon}</span>}
+      <span className="choice-txt"><b>{title}</b>{desc && <small>{desc}</small>}</span>
+      <span className="choice-check">{on ? '✓' : ''}</span>
+    </button>
+  )
+}
+
+function DayPicker({ value, onChange, color }) {
+  return (
+    <div className="daypick" style={{ '--c': color }}>
+      {WD_SHORT.map((l, i) => {
+        const d = i + 1, on = value.includes(d)
+        return <button key={d} title={WEEKDAYS[i]} className={on ? 'on' : ''} onClick={() => onChange(on ? value.filter((x) => x !== d) : [...value, d].sort())}>{l}</button>
+      })}
+    </div>
+  )
+}
+
+// Inventaire libre des bidons (contenance + nombre) et nombre max emporté par sortie
+export function BottleEditor({ title, hint, cfg: raw, maxChoices, unit = 'bidon', onChange }) {
+  const cfg = bottleCfg(raw)
+  const [rows, setRows] = useState(() => (cfg.owned.length ? cfg.owned : [{ ml: '', n: 1 }]).map((o) => ({ ml: String(o.ml), n: String(o.n) })))
+  const commit = (r, max = cfg.max) => {
+    setRows(r)
+    const owned = r.map((o) => ({ ml: +o.ml || 0, n: +o.n || 0 })).filter((o) => o.ml > 0 && o.n > 0)
+    const tot = owned.reduce((t, o) => t + o.n, 0)
+    onChange({ max: tot ? Math.max(1, max || 1) : max, owned }) // borné au nombre de bidons seulement à l'affichage et au calcul
+  }
+  const setRow = (i, k, v) => commit(rows.map((o, j) => (j === i ? { ...o, [k]: v.replace(/[^0-9]/g, '') } : o)))
+  const total = cfg.owned.reduce((t, o) => t + o.n, 0)
+  return (
+    <div className="onb-block">
+      <div className="onb-block-head"><span>{title}</span></div>
+      <p className="muted small" style={{ marginTop: -4 }}>{hint}</p>
+      <div className="bt-rows">
+        {rows.map((o, i) => (
+          <div key={i} className="bt-row">
+            <input inputMode="numeric" value={o.n} onChange={(e) => setRow(i, 'n', e.target.value)} aria-label="Nombre" />
+            <span className="muted">×</span>
+            <input inputMode="numeric" value={o.ml} placeholder="750" onChange={(e) => setRow(i, 'ml', e.target.value)} aria-label="Contenance en ml" />
+            <span className="muted">ml</span>
+            <button className="x" onClick={() => commit(rows.filter((_, j) => j !== i))} aria-label="Retirer">×</button>
+          </div>
+        ))}
+      </div>
+      <button className="link small" onClick={() => setRows([...rows, { ml: '', n: '1' }])}>+ Ajouter une taille de {unit}</button>
+      {total > 0 && (
+        <div className="field-row"><span>Max emportés par sortie</span>
+          <Seg value={Math.min(cfg.max, total)} onChange={(v) => commit(rows, v)} options={Array.from({ length: Math.min(maxChoices, total) }, (_, i) => [i + 1, String(i + 1)])} />
+        </div>
+      )}
+      {total > 0 && <p className="muted small">Pour chaque séance, l'app choisit parmi tes {total} {unit}s ceux à emporter (au plus {Math.min(cfg.max, total)}), et te dit quoi remplir en route si ça ne suffit pas.</p>}
+    </div>
+  )
+}
+
+function Seg({ options, value, onChange }) {
+  return (
+    <div className="seg">
+      {options.map(([k, l]) => <button key={k} className={value === k ? 'on' : ''} onClick={() => onChange(k)}>{l}</button>)}
+    </div>
+  )
+}
+
+export default function Onboarding({ activities, connected, syncing, onSync, settings, setSettings, onDone, editing, onCancel }) {
+  const [s, setS] = useState(getSetup)
+  const [p, setP] = useState(getProfile)
+  const [step, setStep] = useState(() => load('onb.step', 'welcome'))
+  const [cfg, setCfg] = useState(getConfig())
+  const upd = (patch) => setS((cur) => { const n = { ...cur, ...patch }; saveSetup(n); return n })
+  const updP = (k, v) => setP((cur) => { const n = { ...cur, [k]: v }; setProfile(n); return n })
+  useEffect(() => { save('onb.step', step) }, [step])
+
+  const has = (x) => s.sports.includes(x)
+  const endu = ENDURANCE.filter(has)
+  const steps = useMemo(() => [
+    editing ? null : 'welcome', 'sports', 'days', has('gym') && 'gym', 'goal',
+    (has('bike') || has('run')) && 'fuel', 'nutri', s.nutrition && 'body', 'strava', 'levels', 'summary'
+  ].filter(Boolean), [s.sports, s.nutrition, editing])
+  const idx = Math.max(0, steps.indexOf(step))
+  const go = (d) => { const n = steps[idx + d]; if (n) { setStep(n); window.scrollTo(0, 0) } else if (d < 0 && onCancel) onCancel() }
+
+  // Évaluation Strava
+  const evalRes = useMemo(() => (activities.length ? evaluateLevels(activities) : null), [activities])
+  useEffect(() => {
+    if (step !== 'levels') return
+    const levels = { ...s.levels }
+    s.sports.forEach((sp) => {
+      const ev = evalRes?.levels?.[sp]
+      if (ev && (!levels[sp] || levels[sp].source === 'strava')) levels[sp] = { ...ev, n: levels[sp]?.source === 'strava' && levels[sp].manual ? levels[sp].n : ev.n }
+      else if (!levels[sp]) levels[sp] = { n: 2, source: 'self' }
+    })
+    upd({ levels })
+    if (evalRes?.fcmax && !settings.fromStrava && !settings.manual) setSettings({ ...settings, fcmax: evalRes.fcmax, fcs: evalRes.fcs, fromStrava: true })
+  }, [step, evalRes])
+
+  const valid = {
+    sports: s.sports.length > 0,
+    days: s.sports.every((sp) => (s.days[sp] || []).length > 0),
+    body: p.weight && p.height && p.age
+  }
+  const canNext = valid[step] ?? true
+
+  const finish = () => {
+    const setup = { ...s, done: true, start: s.start || nextMonday(todayISO()) }
+    saveSetup(setup)
+    const plan = generatePlan(setup)
+    save('onb.step', 'welcome')
+    onDone(setup, plan)
+  }
+
+  const range = planRange(s)
+  const overlap = WEEKDAYS.map((_, i) => s.sports.filter((sp) => (s.days[sp] || []).includes(i + 1)))
+
+  let body
+  if (step === 'welcome') body = (
+    <div className="onb-hero">
+      <div className="onb-logo">◆</div>
+      <h1>Ton plan d'entraînement, sur mesure</h1>
+      <p className="muted">Vélo, course, natation, muscu : réponds à quelques questions et l'app construit un plan semaine par semaine, avec le ravito de chaque séance et, si tu veux, tes objectifs nutrition.</p>
+      <ul className="onb-list">
+        <li>📅 Un calendrier clair de toutes tes séances</li>
+        <li>🍌 Les glucides à prendre, avec <b>tes</b> produits</li>
+        <li>📈 Un niveau évalué avec ton historique Strava</li>
+        <li>🔒 Tout reste sur ton téléphone</li>
+      </ul>
+    </div>
+  )
+
+  if (step === 'sports') body = (
+    <>
+      <h2>Quels sports veux-tu faire ?</h2>
+      <p className="muted">Choisis-en un ou plusieurs.</p>
+      <div className="choices">
+        {SPORT_IDS.map((sp) => (
+          <Choice key={sp} on={has(sp)} icon={<SportIcon sport={sp} size={24} />} title={SPORTS[sp].label} color={SPORTS[sp].color}
+            onClick={() => upd({ sports: has(sp) ? s.sports.filter((x) => x !== sp) : SPORT_IDS.filter((x) => x === sp || has(x)) })} />
+        ))}
+      </div>
+    </>
+  )
+
+  if (step === 'days') body = (
+    <>
+      <h2>Quels jours pour chaque sport ?</h2>
+      <p className="muted">Les jours où tu peux t'entraîner. Le plan place les séances dures et les sorties longues aux meilleurs endroits.</p>
+      <div className="stack">
+        {s.sports.map((sp) => (
+          <div key={sp} className="onb-block">
+            <div className="onb-block-head"><SportLabel sport={sp} label={SPORTS[sp].label} /><span className="muted small">{(s.days[sp] || []).length} j / sem.</span></div>
+            <DayPicker value={s.days[sp] || []} color={SPORTS[sp].color} onChange={(v) => upd({ days: { ...s.days, [sp]: v } })} />
+          </div>
+        ))}
+        {overlap.some((l) => l.length >= 3) && <p className="tip">Certains jours cumulent 3 sports : c'est possible, mais garde au moins un jour de repos complet par semaine.</p>}
+        {overlap.every((l) => l.length > 0) && <p className="tip">Aucun jour de repos dans la semaine : le plan mettra des séances faciles, mais un jour off aide à progresser.</p>}
+      </div>
+    </>
+  )
+
+  if (step === 'gym') {
+    const sp = GYM_SPLITS[s.gym.split]
+    const n = (s.days.gym || []).length
+    body = (
+      <>
+        <h2>Ta musculation</h2>
+        <p className="muted">Quel split fais-tu ? Les séances sont réparties sur tes {n} jour{n > 1 ? 's' : ''} de muscu.</p>
+        <div className="choices">
+          {Object.entries(GYM_SPLITS).map(([k, x]) => <Choice key={k} on={s.gym.split === k} title={x.label} desc={x.desc} color={SPORTS.gym.color} onClick={() => upd({ gym: { ...s.gym, split: k } })} />)}
+        </div>
+        <h3>Faut-il caser une séance jambes ?</h3>
+        <p className="muted small">Les jambes en muscu fatiguent pour le vélo et la course. Le plan ne les met jamais la veille d'une séance clé.</p>
+        <Seg value={s.gym.legs} onChange={(v) => upd({ gym: { ...s.gym, legs: v } })} options={[['yes', 'Oui'], ['light', 'Légère'], ['no', 'Non']]} />
+        <div className="field-row" style={{ marginTop: 14 }}><span>Durée d'une séance</span><Seg value={s.gym.min} onChange={(v) => upd({ gym: { ...s.gym, min: v } })} options={[[45, '45 min'], [60, '1 h'], [75, '1 h 15'], [90, '1 h 30']]} /></div>
+        <p className="muted small">Rotation : {sp.days.map((d) => GYM_DAYS[d].label).join(' → ')}</p>
+      </>
+    )
+  }
+
+  if (step === 'goal') body = (
+    <>
+      <h2>Ton objectif</h2>
+      <div className="choices">
+        <Choice on={s.goal.type === 'health'} icon="🌱" title="Être en forme" desc="Bouger régulièrement, sans trop d'intensité" onClick={() => upd({ goal: { ...s.goal, type: 'health' } })} />
+        <Choice on={s.goal.type === 'progress'} icon="📈" title="Progresser" desc="Devenir plus endurant et plus rapide" onClick={() => upd({ goal: { ...s.goal, type: 'progress' } })} />
+        <Choice on={s.goal.type === 'event'} icon="🏁" title="Préparer une course" desc="Un plan qui se termine le jour J" onClick={() => upd({ goal: { ...s.goal, type: 'event' } })} />
+      </div>
+      {s.goal.type === 'event' ? (
+        <div className="onb-block">
+          <label className="field">Nom de l'épreuve<input value={s.goal.eventName} onChange={(e) => upd({ goal: { ...s.goal, eventName: e.target.value } })} placeholder="ex. Semi-marathon, cyclosportive…" /></label>
+          <label className="field">Date<input type="date" value={s.goal.eventDate} min={addDays(todayISO(), 21)} onChange={(e) => upd({ goal: { ...s.goal, eventDate: e.target.value } })} /></label>
+        </div>
+      ) : (
+        <div className="field-row"><span>Durée du plan</span><Seg value={s.goal.weeks} onChange={(v) => upd({ goal: { ...s.goal, weeks: v } })} options={[[8, '8 sem.'], [12, '12 sem.'], [16, '16 sem.']]} /></div>
+      )}
+      <div className="field-row"><span>Début</span>
+        <Seg value={s.start || nextMonday(todayISO())} onChange={(v) => upd({ start: v })} options={[[mondayOf(todayISO()), 'Cette semaine'], [nextMonday(todayISO()) === todayISO() ? addDays(todayISO(), 7) : nextMonday(todayISO()), 'Lundi prochain']]} />
+      </div>
+      <p className="muted small">Du {ddmm(range.start)} au {ddmm(range.end)} · {range.weeks} semaines.</p>
+    </>
+  )
+
+  if (step === 'fuel') {
+    const items = s.fuel.items
+    const setItem = (id, patch) => upd({ fuel: { ...s.fuel, items: { ...items, [id]: { ...items[id], ...patch } } } })
+    body = (
+      <>
+        <h2>Ton ravito : glucides et bidons</h2>
+        <p className="muted">Coche ce que tu utilises et ajuste les grammes de glucides indiqués sur l'emballage. Le ravito de chaque séance sera calculé avec ces produits.</p>
+        <div className="fuel-list">
+          {FUEL_PRESETS.map((f) => (
+            <div key={f.id} className={'fuel-item ' + (items[f.id]?.on ? 'on' : '')}>
+              <button className="fuel-tog" onClick={() => setItem(f.id, { on: !items[f.id]?.on })}><span className="box">{items[f.id]?.on ? '✓' : ''}</span>{f.name}</button>
+              {items[f.id]?.on && (
+                <label className="fuel-g"><input inputMode="numeric" value={items[f.id].g} onChange={(e) => setItem(f.id, { g: num(e.target.value) })} /><span>{f.kind === 'drink' ? 'g max / bidon' : 'g'}</span></label>
+              )}
+            </div>
+          ))}
+        </div>
+        {has('bike') && <BottleEditor title={<SportLabel sport="bike" label="Tes bidons" />} hint="Tous les bidons que tu as chez toi : nombre × contenance (ex. 1 × 500 ml et 3 × 750 ml)." cfg={s.fuel.bottles} maxChoices={4} onChange={(v) => upd({ fuel: { ...s.fuel, bottles: v } })} />}
+        {has('run') && <BottleEditor title={<SportLabel sport="run" label="Flasques pour la course" />} hint="Tes flasques ou gourdes de course (laisse vide si tu n'en as pas)." cfg={s.fuel.flasks} maxChoices={3} unit="flasque" onChange={(v) => upd({ fuel: { ...s.fuel, flasks: v } })} />}
+      </>
+    )
+  }
+
+  if (step === 'nutri') body = (
+    <>
+      <h2>Un plan nutrition ?</h2>
+      <p className="muted">Calories et macros calées sur chaque jour : plus les jours de grosse séance, moins les jours de repos. Avec un journal des repas et un calculateur de portions.</p>
+      <div className="choices">
+        <Choice on={s.nutrition} icon="🍽️" title="Oui, je veux la nutrition" desc="Objectif, poids, taille… (2 min)" onClick={() => upd({ nutrition: true })} />
+        <Choice on={!s.nutrition} icon="🙅" title="Non merci" desc="Seulement le plan sportif et le ravito" onClick={() => upd({ nutrition: false })} />
+      </div>
+    </>
+  )
+
+  if (step === 'body') body = (
+    <>
+      <h2>Ton profil nutrition</h2>
+      <p className="muted small">Ces données restent sur ton téléphone.</p>
+      <div className="grid3">
+        <label className="field">Poids (kg)<input inputMode="decimal" value={p.weight} onChange={(e) => updP('weight', num(e.target.value))} placeholder="70" /></label>
+        <label className="field">Taille (cm)<input inputMode="numeric" value={p.height} onChange={(e) => updP('height', num(e.target.value))} placeholder="175" /></label>
+        <label className="field">Âge<input inputMode="numeric" value={p.age} onChange={(e) => updP('age', num(e.target.value))} placeholder="30" /></label>
+      </div>
+      <div className="field-row"><span>Sexe</span><Seg value={p.sex} onChange={(v) => updP('sex', v)} options={[['h', 'Homme'], ['f', 'Femme']]} /></div>
+      <div className="field-row col"><span>En dehors du sport</span><Seg value={p.job} onChange={(v) => updP('job', v)} options={Object.entries(JOBS).map(([k, [l]]) => [k, l.replace(/ \(.*\)/, '')])} /></div>
+      <h3>Objectif</h3>
+      <div className="choices two">
+        {Object.entries(GOALS).map(([k, g]) => <Choice key={k} on={p.goal === k} icon={g.icon} title={g.label} onClick={() => updP('goal', k)} />)}
+      </div>
+      <p className="muted small">{GOALS[p.goal]?.desc}</p>
+      {(p.goal === 'perte' || p.goal === 'muscle') && (
+        <div className="field-row col"><span>Rythme</span>
+          <Seg value={p.pace} onChange={(v) => updP('pace', v)} options={p.goal === 'perte' ? [[0.25, '−0,25 kg/sem'], [0.5, '−0,5 kg/sem']] : [[0.25, '+1 kg/mois'], [0.5, '+1,5 kg/mois']]} />
+        </div>
+      )}
+      <label className="row small" style={{ marginTop: 10 }}><input type="checkbox" checked={p.bed ?? true} onChange={(e) => updP('bed', e.target.checked)} /> Collation avant de dormir</label>
+    </>
+  )
+
+  if (step === 'strava') {
+    const ready = cfg.clientId && cfg.clientSecret
+    const updC = (k, v) => { const c = { ...cfg, [k]: v.trim() }; setCfg(c); setConfig(c) }
+    body = (
+      <>
+        <h2>Connecter Strava</h2>
+        <p className="muted">L'app analyse tes 12 dernières semaines (volume, vitesse, allure, FC) pour évaluer ton niveau dans chaque sport et caler le plan dessus. Facultatif.</p>
+        {connected ? (
+          <div className="onb-ok">
+            <b>✓ Strava connecté</b>
+            <span className="muted small">{syncing ? 'Récupération de tes activités…' : `${activities.length} activités récupérées`}</span>
+          </div>
+        ) : (
+          <div className="onb-block">
+            <ol className="steps small">
+              <li>Sur <a href="https://www.strava.com/settings/api" target="_blank" rel="noreferrer">strava.com/settings/api</a>, crée une application (catégorie « Training »).</li>
+              <li><b>Authorization Callback Domain</b> : <code>{window.location.hostname}</code></li>
+              <li>Colle le <b>Client ID</b> et le <b>Client Secret</b> :</li>
+            </ol>
+            <label className="field">Client ID<input value={cfg.clientId} onChange={(e) => updC('clientId', e.target.value)} inputMode="numeric" /></label>
+            <label className="field">Client Secret<input type="password" autoComplete="off" value={cfg.clientSecret} onChange={(e) => updC('clientSecret', e.target.value)} /></label>
+            <button className="btn strava" disabled={!ready} onClick={() => { save('onb.step', 'strava'); startAuth() }}>Connecter avec Strava</button>
+            <p className="muted small">Stockés uniquement sur cet appareil. Retour : <code>{redirectUri()}</code></p>
+          </div>
+        )}
+      </>
+    )
+  }
+
+  if (step === 'levels') body = (
+    <>
+      <h2>Ton niveau</h2>
+      <p className="muted">{evalRes ? `Évalué sur tes ${evalRes.count} activités des 12 dernières semaines. Tu peux ajuster.` : 'Sans Strava, indique ton niveau dans chaque sport.'}</p>
+      <div className="stack">
+        {s.sports.map((sp) => {
+          const lv = s.levels[sp] || { n: 2 }
+          const ev = evalRes?.levels?.[sp]
+          return (
+            <div key={sp} className="onb-block" style={{ '--c': SPORTS[sp].color }}>
+              <div className="onb-block-head"><SportLabel sport={sp} label={SPORTS[sp].label} />{ev && <span className="badge">Strava</span>}</div>
+              {ev && (
+                <div className="lv-stats">
+                  <div><b>{ev.perWeek}</b><small>séances / sem.</small></div>
+                  <div><b>{fmtMin(ev.weeklyMin)}</b><small>par semaine</small></div>
+                  {sp === 'bike' && <div><b>{ev.speed ? nf(ev.speed, 1) : '—'}</b><small>km/h moyen</small></div>}
+                  {sp === 'run' && <div><b>{fmtPace(ev.pace)}</b><small>min/km</small></div>}
+                  {sp === 'swim' && <div><b>{fmtPace(ev.swimPace)}</b><small>/100 m</small></div>}
+                  {sp !== 'gym' && <div><b>{fmtMin(ev.longest)}</b><small>plus longue</small></div>}
+                </div>
+              )}
+              {sp !== 'gym' && (() => { const t = weeklyTarget(s, sp); return <p className="muted small">Volume de départ : <b>~{fmtMin(t.min)} / semaine</b> ({t.fromStrava ? 'ton volume Strava des 12 dernières semaines' : `repère pour un niveau ${LEVELS[lv.n - 1].label.toLowerCase()}`}), puis progression semaine après semaine.</p> })()}
+              <div className="lv-pick">
+                {LEVELS.map((l) => <button key={l.n} className={lv.n === l.n ? 'on' : ''} onClick={() => upd({ levels: { ...s.levels, [sp]: { ...lv, n: l.n, manual: true } } })}><b>{l.label}</b><small>{l.desc}</small></button>)}
+              </div>
+            </div>
+          )
+        })}
+        {endu.length > 0 && (
+          <div className="onb-block">
+            <div className="onb-block-head"><span>❤️ Fréquence cardiaque</span>{evalRes?.fcmax && <span className="badge">Strava</span>}</div>
+            <div className="grid3">
+              <label className="field">FC max<input inputMode="numeric" value={settings.fcmax || ''} onChange={(e) => { const v = +e.target.value || ''; setSettings({ ...settings, fcmax: v, fcs: v ? Math.round(v * 0.91) : settings.fcs, manual: true }) }} /></label>
+              <label className="field">FC au seuil<input inputMode="numeric" value={settings.fcs || ''} onChange={(e) => setSettings({ ...settings, fcs: +e.target.value || '', manual: true })} /></label>
+            </div>
+            <p className="muted small">La FC au seuil (~91 % de la FC max) sert à calculer tes zones. Tu pourras l'affiner plus tard.</p>
+          </div>
+        )}
+      </div>
+    </>
+  )
+
+  if (step === 'summary') {
+    const plan = generatePlan({ ...s, start: s.start || nextMonday(todayISO()) })
+    const w1 = plan.weeks[0]
+    const first = plan.sessions.filter((x) => x.week === 1)
+    const per = s.sports.map((sp) => [sp, first.filter((x) => x.sport === sp)])
+    body = (
+      <>
+        <h2>Ton plan est prêt</h2>
+        <p className="muted">{plan.weeks.length} semaines, du {ddmm(plan.start)} au {ddmm(plan.end)}{s.goal.type === 'event' && s.goal.eventName ? ` · objectif ${s.goal.eventName}` : ''}.</p>
+        <div className="phase-strip">
+          {plan.weeks.map((w) => <i key={w.n} className={'ph-' + w.phase.normalize('NFD').replace(/[̀-ͯ]/g, '')} title={`S${w.n} · ${w.phase}`} style={{ height: `${30 + w.load * 30}px` }} />)}
+        </div>
+        <div className="onb-block">
+          <div className="onb-block-head"><span>Semaine 1 · {w1.phase}</span></div>
+          {per.map(([sp, list]) => (
+            <div key={sp} className="sum-row">
+              <SportLabel sport={sp} label={SPORTS[sp].label} />
+              <b>{list.length} séance{list.length > 1 ? 's' : ''}{sp !== 'gym' && list.length ? ` · ${sp === 'swim' ? nf(list.reduce((t, x) => t + (x.m || 0), 0) / 1000, 1) : nf(list.reduce((t, x) => t + (x.km || 0), 0))} km` : ''} · {fmtMin(list.reduce((t, x) => t + x.min, 0))}</b>
+            </div>
+          ))}
+        </div>
+        <p className="muted small">Tu pourras tout modifier plus tard dans Profil → Modifier mon plan.</p>
+      </>
+    )
+  }
+
+  const last = step === 'summary'
+  return (
+    <div className="onb">
+      {step !== 'welcome' && <div className="onb-progress"><i style={{ width: `${(idx / (steps.length - 1)) * 100}%` }} /></div>}
+      <div className="onb-body">{body}</div>
+      <div className="onb-foot">
+        {(idx > 0 || onCancel) && <button className="btn ghost" onClick={() => go(-1)}>Retour</button>}
+        {step === 'welcome' && <button className="btn wide" onClick={() => go(1)}>Commencer</button>}
+        {step === 'strava' && !connected && <button className="btn ghost" onClick={() => go(1)}>Plus tard</button>}
+        {step !== 'welcome' && !last && !(step === 'strava' && !connected) && <button className="btn wide" disabled={!canNext} onClick={() => go(1)}>Continuer</button>}
+        {last && <button className="btn wide" onClick={finish}>{editing ? 'Mettre à jour mon plan' : 'Créer mon plan'}</button>}
+      </div>
+    </div>
+  )
+}

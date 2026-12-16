@@ -1,18 +1,19 @@
-# CLAUDE.md : veloNoeVpt (« Vélo 12 semaines »)
+# CLAUDE.md : veloNoeVpt (« Mon plan sport »)
 
 Ce fichier suffit pour comprendre le projet sans tout relire. Lis ensuite seulement les fichiers liés à ta tâche (voir « Où toucher pour… » en bas).
 
 ## En bref
 
-- **Quoi** : une PWA installable (React 18 + Vite 5 + vite-plugin-pwa) pour suivre un plan vélo de **12 semaines, du 14/12/2026 au 07/03/2027**, synchronisée avec **Strava**. On y trouve :
-  - le plan jour par jour ;
-  - le ravito (glucides) de chaque séance ;
-  - une review notée /10 des séances du jour ;
-  - un onglet Nutrition : calories, macros, eau, muscu, **journal des repas** (texte libre, photo du plat, analyse IA optionnelle), idées de repas, calculateur de portions et suivi du poids.
+- **Quoi** : une PWA installable (React 18 + Vite 5 + vite-plugin-pwa) qui **génère un plan d'entraînement sur mesure** pour n'importe quel utilisateur : vélo, course à pied, natation et musculation, synchronisé avec **Strava**. On y trouve :
+  - un **onboarding** au premier lancement : sports → jours par sport → split de muscu et séance jambes → objectif et durée → glucides dispo et bidons → nutrition oui/non (+ profil) → Strava → niveau → résumé ;
+  - un plan généré semaine par semaine (périodisation en blocs), visible dans un **calendrier** ; un clic sur un jour ou une séance ouvre la **fiche séance** (déroulé, zones, ravito calculé avec les produits de l'utilisateur), où l'on peut **modifier** (type + distance, le reste est recalculé), **décaler** ou **supprimer** la séance ;
+  - une review notée /10 des séances vélo et course ;
+  - un onglet Nutrition optionnel : calories et macros calées sur les séances du jour, eau, **journal des repas** (texte, photo, IA optionnelle), calculateur de portions, idées de repas, poids.
 - **En ligne** : https://noehoste.github.io/veloNoeVpt/. Le repo GitHub `NoeHoste/veloNoeVpt` est **public**.
-- **Pas de backend.** Tout tourne dans le navigateur : OAuth Strava, appels à l'API, calculs. Toutes les données sont dans le `localStorage` de l'appareil (les photos de repas dans IndexedDB). Seule exception : l'analyse IA optionnelle appelle directement l'API Anthropic depuis le navigateur, avec la clé de l'utilisateur.
-- **Langue** : toute l'interface, les commentaires et les messages de commit sont en **français**, avec tutoiement. Les nombres sont formatés en `fr-BE` (virgule décimale) et les dates en `JJ/MM`.
-- **Projet frère** : `planV-lo` (repo `NoeHoste/planV-lo`, dossier voisin `../planVelo`) est la même app pour un autre plan (« 5 000 km »). Plusieurs fichiers sont **identiques** entre les deux et doivent le rester (voir « Code partagé »).
+- **Pas de backend.** Tout tourne dans le navigateur. Toutes les données sont dans le `localStorage` (photos dans IndexedDB). Seule exception : l'analyse IA optionnelle appelle l'API Anthropic avec la clé de l'utilisateur.
+- **Limite connue** : sans backend, chaque utilisateur doit créer sa propre application API Strava (Client ID / Secret) pour se connecter.
+- **Langue** : interface, commentaires et commits en **français**, avec tutoiement. Nombres en `fr-BE`, dates en `JJ/MM`.
+- **Projet frère** : `planV-lo` (dossier voisin `../planVelo`). Depuis la refonte, seuls `reviewCore.js`, `Review.jsx` et `main.jsx` restent partagés (voir « Code partagé »).
 
 ## Commandes
 
@@ -55,7 +56,7 @@ npm run preview   # sert dist/
 
 - Le **Client ID**, le **Client Secret** et les **jetons Strava** restent **uniquement dans le `localStorage`** de l'appareil. Ne les mets jamais dans le code, un `.env` commité ou un log.
 - Même règle pour la **clé API Anthropic** (`ai.key`) : saisie dans Réglages, gardée uniquement dans le `localStorage`, jamais dans le code ni dans un `.env`.
-- Le repo est public : **aucune donnée personnelle en dur** (poids, taille, âge, FC réelles, e-mail…). Le profil nutrition et les mesures vivent dans `localStorage`. Les seules valeurs par défaut du plan sont `DEFAULT_FCS = 182` et `DEFAULT_FCMAX = 202` dans `plan.js`, et elles sont modifiables dans l'app.
+- Le repo est public : **aucune donnée personnelle en dur** (poids, taille, âge, FC réelles, e-mail…). Le profil nutrition et les mesures vivent dans `localStorage`. Les seules valeurs par défaut sont `DEFAULT_FCS = 172` et `DEFAULT_FCMAX = 190` dans `data/sports.js`, remplacées par l'estimation Strava ou la saisie de l'utilisateur.
 - Commits : utilise l'adresse noreply GitHub déjà présente dans l'historique, jamais l'e-mail personnel :
 
   ```bash
@@ -68,112 +69,93 @@ npm run preview   # sert dist/
 
 ```
 index.html            point d'entrée Vite (titre, icônes en /veloNoeVpt/)
-vite.config.js        base + manifest PWA (nom « Vélo 12 semaines »)
+vite.config.js        base + manifest PWA (nom « Mon plan sport »)
+.claude/launch.json   aperçu « velonoevpt » (vite dev, port 4174)
 src/main.jsx          registerSW + rendu <App/>
-src/App.jsx           état global, synchro Strava, onglets, fiche activité
+src/App.jsx           état global, onboarding ou app, synchro Strava, onglets, fiche séance, fiche activité
 src/styles.css        tout le CSS (thème sombre par défaut, clair via prefers-color-scheme)
 src/data/
-  plan.js             LE plan : dates, semaines, séances, zones, textes du guide, table des glucides, tests
-  meals.js            FOODS (aliments des idées de repas), SLOTS (créneaux), MEALS (~25 idées de repas)
-  foodDb.js           FOOD_DB (~85 aliments), DISH_DB (~75 plats complets), ALL_FOODS, CAT_BOUNDS
+  sports.js           SPORTS (libellés, couleurs), KIND (types de séance), zones FC, PHASES, GYM_SPLITS / GYM_DAYS (types de séance, sans exercices imposés), FUEL_PRESETS
+  meals.js            FOODS, SLOTS, MEALS (idées de repas)
+  foodDb.js           FOOD_DB, DISH_DB, ALL_FOODS, CAT_BOUNDS (calculateur et journal)
 src/lib/
-  storage.js          load/save/remove avec le préfixe « velonoevpt. », downloadFile
-  strava.js           OAuth navigateur, API v3, synchro, streams, histogramme FC, polyline
-  stats.js            helpers de dates et de formats, statut de chaque jour, stats par semaine, zones
-  fuelCore.js         calcul générique du ravito (bidons, iso, gels, barres)       [PARTAGÉ]
-  fuel.js             adaptation du ravito à ce plan (bidons de 550 ml, glucides lus dans le plan)
-  reviewCore.js       moteur de review notée /10                                   [PARTAGÉ]
-  reviewSpec.js       ce que chaque séance du plan attend (spec) + regroupement des activités du jour
-  nutrition.js        besoins du jour (kcal, macros, eau), muscu, repas, tendance du poids
-  portion.js          analyse d'un repas en texte libre, estimation, recherche d'aliments, solveur de portions
-  journal.js          journal des repas (nutri.log) : ajout, suppression, totaux, repas récents
-  photos.js           photos des repas : compression JPEG + stockage IndexedDB
-  ai.js               analyse IA d'un repas (texte et/ou photo) avec le SDK Anthropic, chargé à la demande
-  aiKey.js            lecture/écriture de la clé API Anthropic (localStorage)
+  dates.js            helpers de dates (todayISO, addDays, mondayOf, nextMonday, weekday, formats)
+  storage.js          load/save/remove (préfixe « velonoevpt. »), downloadFile
+  setup.js            réglages de l'onboarding (getSetup/saveSetup), fuelProducts, bottleCfg / ownedBottles / bottlesLabel
+  planGen.js          LE générateur de plan (generatePlan, planRange, carbsFor)
+  planStore.js        plan généré en cache + localStorage (getPlan, setPlan, sessionsOn)
+  level.js            évaluation du niveau par sport depuis Strava (evaluateLevels), sportOf
+  strava.js           OAuth navigateur, API v3, synchro (26 semaines), streams, histogramme FC
+  stats.js            statut de chaque séance, stats par semaine et par sport, zones ; ré-exporte dates.js
+  fueling.js          ravito d'une séance avec les produits et bidons de l'utilisateur
+  reviewCore.js       moteur de review notée /10                                    [PARTAGÉ]
+  reviewSpec.js       ce que chaque séance attend (spec) + regroupement des activités du jour
+  nutrition.js        besoins du jour (kcal, macros, eau), muscu, repas, poids
+  portion.js, journal.js, photos.js, ai.js, aiKey.js   calculateur, journal, photos, IA
 src/components/
-  Dashboard.jsx       Accueil
-  PlanView.jsx        Plan (exporte aussi STATUS, DayDetail, DayRow)
-  Activities.jsx      liste Strava + ActivityDetail (fiche plein écran)
-  Progress.jsx        tests A/B, recalcul des zones, historique
-  Nutrition.jsx       onglet Nutrition complet (dont MealCalc)
-  MealLog.jsx         carte « 📒 Ce que j'ai mangé » : saisie, photo, IA, liste du jour
-  Guide.jsx           zones, glucides, principes, règles
-  Settings.jsx        Strava, FC, ravito, installation, exports
-  Review.jsx          ReviewCard + DayReviews                                      [PARTAGÉ]
-  Fuel.jsx            bloc « 🍌 Ravito » d'une séance                              [PARTAGÉ]
-  Charts.jsx          Ring, ZoneBar, PlanWeeksChart, HistoryBars, StreamChart, RouteMap (SVG maison)
+  Onboarding.jsx      questionnaire (aussi utilisé pour « Modifier mon plan », à partir d'une étape)
+  Today.jsx           Aujourd'hui : séance(s) du jour, review, nutrition, prochaine séance, semaine
+  CalendarView.jsx    calendrier mensuel + récap de la semaine (WeekSummary) + liste (SessionRow)
+  SessionSheet.jsx    fiche séance plein écran (onglets si plusieurs séances le même jour), STATUS
+  Fuel.jsx            bloc « 🍌 Ravito » d'une séance
+  Activities.jsx      liste Strava (filtre par sport) + ActivityDetail
+  Nutrition.jsx       onglet Nutrition (dont MealCalc), MealLog.jsx (journal)
+  Profile.jsx         plan, ravito, FC, nutrition on/off, Strava, clé IA, installation, exports, reset
+  Review.jsx          ReviewCard + DayReviews                                       [PARTAGÉ]
+  Charts.jsx          StreamChart, RouteMap… (SVG maison)
+  SportIcon.jsx       icônes de sport en SVG au trait (SportIcon, SportLabel) : pas d'emoji pour les sports
 ```
 
-Les seules dépendances sont React et `@anthropic-ai/sdk`. Le SDK n'est chargé qu'au moment d'une analyse IA (`await import('../lib/ai')` dans `MealLog.jsx`) pour ne pas alourdir le bundle principal. Les graphiques et la carte sont en SVG fait main : n'ajoute pas de librairie sans bonne raison. Après un `git pull` qui ajoute une dépendance, lance `npm ci` avant `npm run build`.
+Dépendances : React et `@anthropic-ai/sdk` (chargé seulement au moment d'une analyse IA). Pas de librairie de graphiques.
 
 ## Code partagé avec planV-lo
 
-Ces fichiers sont **identiques octet pour octet** à ceux de `../planVelo` : `src/lib/reviewCore.js`, `src/lib/fuelCore.js`, `src/components/Review.jsx`, `src/components/Fuel.jsx` et `src/main.jsx`.
+- Restent **identiques octet pour octet** à `../planVelo` : `src/lib/reviewCore.js`, `src/components/Review.jsx` et `src/main.jsx`. Si tu modifies l'un d'eux, reporte la modification dans l'autre projet ou signale l'écart.
+- `Fuel.jsx` a été réécrit et `fuelCore.js` supprimé lors de la refonte multi-sport : ils ne sont **plus** partagés.
 
-- Si tu modifies l'un d'eux, applique la même modification dans l'autre projet (et déploie les deux), ou signale l'écart.
-- Ce qui est propre à chaque plan va dans `reviewSpec.js`, `fuel.js` et `plan.js`.
-- **Propres à veloNoeVpt** (n'existent pas dans planV-lo) : `nutrition.js`, `portion.js`, `journal.js`, `photos.js`, `ai.js`, `aiKey.js`, `meals.js`, `foodDb.js`, `Nutrition.jsx`, `MealLog.jsx` et `Progress.jsx`.
+## Générateur de plan (`lib/planGen.js`)
 
-## Données du plan (`src/data/plan.js`)
-
-- `PLAN_START = '2026-12-14'` (un lundi), `PLAN_END = '2027-03-07'`, `TEST_B_HR = 150`.
-- **Zones FC** en % de la FCS (FC au seuil) dans `ZONE_DEFS`. Les bornes sont : Z1 < 0,81 ; Z2 0,81–0,895 ; Z3 0,895–0,94 ; Z4 0,94–1,0 ; Z5 ≥ 1,0.
-  - `zonesFor(fcs)` donne les bornes en bpm `{bpmLo, bpmHi}`.
-  - `zoneIndex(hr, zones)` renvoie l'indice de zone 0–4.
-  - Les couleurs sont dans `ZONE_COLORS`.
-- `KIND` liste les types de séance avec label, icône, couleur et `hard` (vrai pour test, tempo, seuil et vo2). Les types sont : `test, tempo, seuil, vo2, endu, souple, longue, recup, libre, run, rest`.
-- `WEEKS` contient les 12 semaines `{n, start, phase, block, goal, hours, km}`. Les phases sont Base, Récup, Seuil, VO2max et Affûtage (couleurs dans `PHASE_COLORS`).
-- `S`, interne, est le tableau des séances : `[date, type, titre, durée min, cible FC, glucides, ...keys]`.
-  - La colonne glucides contient le total entre parenthèses, par exemple `"(55 g)"`. **`fuel.js` lit ce nombre** : garde ce format.
-  - Les `keys` renvoient aux fiches de `SESSIONS` (`z2, tempo, seuil, vo2, sprints, velo, force, group, testA, testB`). La review s'en sert aussi : `testA`/`testB` pour les tests, et `sprints`, `velo` ou `force` pour les exercices à détecter.
-  - Le titre est analysé par `reviewSpec.parseReps` pour trouver des blocs (« 3×10 min », « tempo 20 min »). Garde le caractère `×` (et non `x`).
-- `DAYS` est la liste dérivée des 84 jours `{week, date, type, title, min, target, carbs, keys}`. Les jours absents de `S` deviennent `rest` (les lundis sont des jours de repos).
-- `SESSIONS` contient les fiches détaillées des séances. `GUIDE` contient les sections de l'onglet Guide. `CARB_TABLE` est la table des glucides selon la durée. `TEST_WEEKS` donne les dates des tests A et B en S1, S8 et S12.
+- **Entrée** : le `setup` de l'onboarding : `{done, sports, days{bike,run,swim,gym: [1–7]}, gym{split, legs: yes|light|no, min}, goal{type: health|progress|event, weeks, eventDate, eventName}, start, levels{sport: {n 1–4, source, weeklyMin, speed, pace, swimPace…}}, fuel{items{id:{on,g}}, bottles{max, owned[{ml, n}]}, flasks{max, owned[{ml, n}]}}, nutrition}`.
+- **Plage** : `planRange` → début = `start` ou lundi prochain ; durée = `goal.weeks` ou jusqu'à `eventDate`.
+- **Semaines** : blocs de 4 (3 de charge ×1 / 1,08 / 1,15 puis 1 « Récup » ×0,68), phases Base → Développement → Spécifique, « Affûtage » la dernière semaine si objectif course. Objectif « forme » : jamais de Spécifique.
+- **Rôles par sport** selon le nombre de jours : longue, qualité (tempo en Base, seuil en Développement, VO2max/VMA en Spécifique ; technique/seuil/vitesse en natation), endurance, souple, récup. Les jours sont choisis par `penalty()` : longue le week-end, séance dure loin de la longue et des séances dures des autres sports déjà placés (ordre vélo, course, natation).
+- **Durées** : `BASE[sport][rôle][niveau]` × échelle (volume hebdo visé / volume type des séances, 0,6–1,6) × charge de la semaine. Le volume visé (`weeklyTarget`) = volume Strava des 12 dernières semaines + 5 %, sinon `WEEKLY[sport][niveau]`. Plus de question « temps dispo ». Si une séance d'intervalles est plus longue que la série prévue, on ajoute des répétitions (plafond de temps d'effort par type) au lieu d'allonger l'échauffement. Séries d'intervalles dans `SETS` (garde le `×` dans les titres : `reviewSpec` lit `reps` mais le titre reste lisible).
+- **Muscu** : rotation du split sur les jours choisis ; permutation qui évite les jambes la veille d'une séance clé (sinon `warn` sur la séance). `legs: 'no'` retire les jambes, `'light'` les remplace par `legsLight`.
+- **Sortie** : `{v, created, start, end, weeks[{n, phase, load, k, start, end}], sessions[{id, date, week, phase, sport, type, title, min, km, m, target, steps[{label, min|dist|sets, zone, note, reps}], why, reps{n,dur}, keys, hard, long, carbs, gymDay, legs, warn}]}`. Stocké dans `plan` (localStorage) et régénéré quand l'utilisateur valide l'onboarding.
+- **Séance modifiée à la main** (`SessionSheet` → `rebuildSession(s, {type, dist} | {gymDay, min}, setup, plan, date)`) : la durée vient de la distance (`minutesFor`, vitesse/allure du niveau), puis titre, déroulé, zones et glucides sont recalculés par les mêmes fonctions que le générateur (`buildEndurance`, `buildGym`). `planStore` : `replaceSession`, `moveSession` (semaine et phase suivent la nouvelle date, id inchangé), `deleteSession`, `restoreSession` (l'original est gardé dans `orig`, la séance porte `edited: true`). Régénérer le plan depuis l'onboarding écrase ces modifications.
+- **Glucides** (`carbsFor`) : vélo 0 à 70 g/h selon durée et intensité, course 0 à 55 g/h, rien en natation et muscu.
+- **Distances** : vitesse vélo / allure course / allure natation issues de Strava, sinon `DEFAULT_SPEED/PACE/SWIM` par niveau.
+- Tester le générateur hors navigateur : bundle esbuild d'un petit script dans le scratchpad (`node_modules/.bin/esbuild t.mjs --bundle --platform=node --format=esm`).
 
 ## Flux de données (`App.jsx`)
 
-- **État global** : `activities` (Strava « allégées »), `hists` (histogrammes FC), `excluded` (ids de sorties exclues du plan), `settings` (`{fcs, fcmax, restHr}`), `connected`, `athlete`, `tab` (synchronisé avec `location.hash`) et `open` (activité affichée dans ActivityDetail).
-- `stats = computeStats({activities, excluded, hists, fcs})` dans `lib/stats.js` renvoie :
-  - `zones` ;
-  - `days`, où chaque jour reçoit `act`, `actualMin` et un `status` parmi `upcoming | today | done | partial | missed | rest | extra` (une séance est `done` à partir de 80 % de la durée prévue) ;
-  - `weeks`, avec heures et km faits, minutes prévues, `zones` (répartition), `current` et `past` ;
-  - `planZones`, `beforeZones` (6 semaines avant le plan), `history` (12 dernières semaines), `curWeek`, `dayIndex`, `sessionsDone`, etc.
-- **Synchro** :
-  - au démarrage, `handleRedirect()` termine l'OAuth puis lance `sync` ;
-  - ensuite toutes les 5 min quand l'onglet est visible, au retour au premier plan (si la dernière synchro date de plus de 60 s) et au retour du réseau ;
-  - `syncActivities({full})` est **complète** (depuis le 01/10/2026) ou **incrémentale** (repart de la dernière activité − 7 jours).
-- Après chaque synchro, `fillHists` télécharge en tâche de fond l'histogramme FC (secondes par bpm) d'au plus 15 sorties par passage, entre 6 semaines avant le plan et la fin du plan. Grâce à ces histogrammes, **changer la FCS recalcule toutes les zones sans rien re-télécharger**.
-- `isBike(a)` = `sport_type` se termine par `Ride`. `isRun(a)` = se termine par `Run`. Seules les sorties vélo non exclues comptent pour le plan (`isCountedRide`).
-- Les props passent explicitement d'App vers les écrans. Il n'y a ni contexte React ni store.
+- Si `setup.done` est faux (ou en mode édition), App affiche `Onboarding`. L'étape courante est gardée dans `onb.step` (pour revenir après l'OAuth Strava).
+- **État global** : `setup`, `plan`, `activities`, `hists`, `excluded`, `settings` (`{fcs, fcmax, restHr}`), `connected`, `tab` (hash : `home | cal | food | acts | profile`), `sheet` (fiche séance) et `open` (ActivityDetail).
+- `stats = computeStats({activities, excluded, hists, fcs, plan})` : `sessions` (avec `acts`, `actualMin`, `actualKm`, `status` parmi `upcoming | today | done | partial | missed`, fait à 80 % de la durée, muscu dès qu'une activité existe), `extras` (activités hors plan), `weeks` (`by`/`done` par sport : n, km, m, min), `curWeek`, `zones`, `history`.
+- **Synchro Strava** : au démarrage, toutes les 5 min si visible, au retour au premier plan et du réseau. Complète = 26 dernières semaines.
+- `fillHists` télécharge l'histogramme FC des sorties vélo et course (6 semaines avant le plan → fin), 15 par passage.
 
 ## Clés `localStorage` (toutes préfixées `velonoevpt.`)
 
 | Clé | Contenu |
 |---|---|
+| `setup` | réglages de l'onboarding (voir le générateur) |
+| `plan` | plan généré |
+| `onb.step` | étape courante de l'onboarding |
 | `strava.config` | `{clientId, clientSecret}` (secret : jamais ailleurs) |
 | `strava.tokens` | `{access_token, refresh_token, expires_at}` |
-| `strava.athlete`, `strava.activities`, `strava.lastSync` | profil, activités allégées (`slim()` dans strava.js), horodatage |
+| `strava.athlete`, `strava.activities`, `strava.lastSync` | profil, activités allégées, horodatage |
 | `hists` | `{activityId: {bpm: secondes}}` |
-| `detail.<id>` | détail d'une activité (description, calories, laps…) mis en cache par ActivityDetail |
-| `bins` | streams réduits pour la review, `{id: {at, b}}`, **25 activités max (LRU)** |
-| `rpe` | `{groupKey: 1–10}`, ressenti saisi dans la review |
-| `rvhist` | `{date: {kind, …métriques}}`, pour comparer avec la séance précédente du même type |
-| `settings` | `{fcs, fcmax, restHr}` |
-| `excluded` | ids d'activités exclues du plan |
-| `checkins` | check-in du matin par date (FC au réveil, malade, douleurs) |
-| `tests` | résultats des tests A et B (S1, S8, S12) saisis dans Progrès |
-| `fuel` | préférences de ravito `{isoMax, nBottles, every, firstAt}` |
-| `nutri.profile` | profil nutrition (voir plus bas) |
-| `nutri.weights` | `{date: kg}` |
-| `nutri.gym` | muscu forcée pour un jour donné : `{date: {off:true} \| {type, min}}` |
-| `nutri.calc` | dernier texte saisi dans le calculateur, par créneau |
-| `nutri.favs` | repas favoris du calculateur (8 max) |
-| `nutri.log` | journal des repas `{date: [{id, t, slot, name, detail, foodId?, photo?, ai?, kcal, P, C, F}]}`, 180 jours gardés |
+| `detail.<id>` | détail d'une activité (ActivityDetail) |
+| `bins` | streams réduits pour la review, 25 activités max (LRU) |
+| `rpe`, `rvhist` | ressenti et métriques de review |
+| `settings` | `{fcs, fcmax, restHr, manual?, fromStrava?}` |
+| `excluded` | ids d'activités exclues du suivi |
+| `nutri.profile` | profil nutrition (poids, taille, âge, sexe, métier, objectif, rythme, collation) |
+| `nutri.weights`, `nutri.gym`, `nutri.calc`, `nutri.favs`, `nutri.log` | poids, muscu forcée par jour, calculateur, favoris, journal (180 j) |
 | `ai.key` | clé API Anthropic (secret : jamais ailleurs) |
 
-Les **photos** des repas ne sont pas dans le `localStorage` (trop lourdes) mais dans la base IndexedDB `velonoevpt-photos`, magasin `photos`. L'entrée du journal ne garde que l'identifiant de la photo. Supprimer une entrée, ou la purge des entrées de plus de 180 jours, supprime aussi la photo.
-
-Si tu ajoutes une donnée persistante, passe par `load` et `save` de `lib/storage.js`. Ajoute-la aussi à la sauvegarde `.json` de `Settings.jsx` si l'utilisateur doit pouvoir l'exporter. Cette sauvegarde inclut déjà `nutrition: {profile, weights, gym, journal}`, mais ni la clé IA ni les photos.
+Photos des repas : IndexedDB `velonoevpt-photos`. Les anciennes clés du plan 12 semaines (`tests`, `checkins`, `fuel`) ne sont plus utilisées.
 
 ## Strava (`lib/strava.js`)
 
@@ -183,62 +165,31 @@ Si tu ajoutes une donnée persistante, passe par `load` et `save` de `lib/storag
 - `slim(a)` définit les champs gardés pour une activité : `id, name, sport_type, trainer, start, start_local, distance, moving_time, avg_hr, has_hr, max_hr, avg_watts, np, device_watts, kj, cadence, elevation, polyline…`. Si tu as besoin d'un nouveau champ, ajoute-le ici. Il faudra une synchro complète pour qu'il apparaisse sur les anciennes activités.
 - `setManualRefreshToken` permet de coller un refresh token à la main (dans Réglages).
 
-## Ravito (`fuelCore.js` + `fuel.js`)
+## Ravito (`fueling.js`, `Fuel.jsx`)
 
-- **Matériel de ce plan** : uniquement des **bidons de 550 ml** (2 par défaut). L'iso ne va que dans des 550 ml, au maximum **90 g par bidon**. Gels de 30 g et de 45 g, barres de 20 g. Une prise toutes les 45 min, la première à 30 min.
-- `fuelPlan(day)` lit les glucides visés dans `day.carbs`. Il ajoute un gel 30 imposé avant les intervalles ou le test (test A au départ ; vo2 à t = 15 min ; tempo et seuil à t = 10 min). Hydratation visée : 500 ml/h, 650 ml/h à partir du 01/03/2027. Au-delà des bidons emportés, il prévoit des bidons à remplir à la pause avec un sachet d'iso (`refillIso`).
-- `buildFuel(...)` fonctionne ainsi :
-  1. il choisit la plus petite combinaison de bidons qui couvre le besoin ;
-  2. il dose l'iso pour ~55 % des glucides (tout en iso pour une sortie courte de moins de 2 h) ;
-  3. il complète par des prises solides : barres plutôt en début de sortie, gels en fin ;
-  4. il renvoie `{bottles, refill, dose, intakes[{t, items, note}], total, perHour, pack, sip}`.
+- Produits : `FUEL_PRESETS` (iso, gels 20/30/45, gels caféinés 30/45 (`caf: true`), barres 20/40), activés et dosés par l'utilisateur (`setup.fuel.items`, `fuelProducts`). Pour l'iso, `g` = glucides max par bidon.
+- Bidons : `setup.fuel.bottles` = **inventaire libre** de ce qu'on a chez soi (`owned: [{ml, n}]`, ex. 1 × 500 + 3 × 750) + nombre max emporté par sortie (`max`) ; idem `flasks` pour la course. Saisie dans `BottleEditor` (Onboarding). `bottleCfg` lit aussi les anciens formats `{n, sizes}` et `{n, ml}`.
+- `fuelFor(session, setup)` : besoin en eau (550 ml/h vélo, 450 course), bidons emportés choisis pour chaque séance parmi l'inventaire (au plus `max`, la combinaison la plus légère qui couvre le besoin à 75 ml près, sinon celle qui en couvre le plus), bidons à remplir en route, iso ~55 % des glucides (tout si < 2 h), prises toutes les 40 min (vélo) / 30 min (course), solides en début et gels en fin, gel imposé avant les séances dures (caféiné s'il y en a), au plus 2 gels caféinés par séance et seulement dans le dernier 40 % d'une séance d'au moins 1 h 15. Renvoie `{bottles, refill, intakes, total, target, perHour, pack, short, noProducts…}`.
 
 ## Review des séances (`reviewCore.js`, `reviewSpec.js`, `Review.jsx`)
 
-- **Où elle s'affiche** :
-  - à l'Accueil, carte « 📝 Review du jour » (`DayReviews` + `groupsForDate(today, …)`) ;
-  - dans la fiche d'une activité, « 📝 Review de la séance » (`ReviewCard` + `groupForActivity`).
-- **Regroupement** (`groupsForDate`) :
-  - les activités du jour qui correspondent à la séance prévue (vélo, ou course si le jour est de type `run`) forment **un** groupe « prévu » avec `spec = specFor(day, zones)` ;
-  - chaque autre activité forme un groupe « hors plan » (`spec: null`) avec `sport` (`bike | run | other`), `restDay`, `extraOnPlanned`, `otherLabel` et `otherWhy` (textes pour muscu, marche, natation…).
-- **`specFor(day, zones)`** traduit une séance en attentes :
-  - `kind, min, maxZone, capHr, reps{n, dur, zone, hrHi}, testDur, hrTarget, drills, cad` ;
-  - testA : test de 30 min (`testDur: 1800`) ;
-  - testB : Z2 à 150 bpm ;
-  - seuil 2×20 : `hrHi = Z4lo + 5` ;
-  - longue : plafond 165 ou 168 selon la cible ;
-  - souple : cadence 88–102 ;
-  - libre : `kind: 'free'` ;
-  - run : plafond `Z3lo + 5`.
-- **Pipeline** :
-  1. `binStreams` découpe les streams en tranches de 5 s de temps en mouvement, mises en cache dans `bins`. Sans streams, `summaryBins` se rabat sur le résumé Strava et la review est marquée « limited ».
-  2. `metrics` calcule la répartition par zone, la NP et le VI.
-  3. `findReps` détecte les blocs (seuil d'Otsu sur la puissance lissée sur 30 s, ou sur la FC sans capteur de puissance).
-  4. `countDrills` compte les exercices : sprints, vélocité (≥ 102 rpm) et force (< 66 rpm).
-  5. `decoupling` mesure la dérive cardiaque. `bestWindow` donne le meilleur effort pour les tests. `efFor` compare l'efficacité aérobie aux sorties similaires des 90 derniers jours.
-- **Note d'une séance prévue** : moyenne pondérée de `duration` 0,3, `intensity` 0,5 et `execution` 0,2 (avec des parties `reps` ou `test` selon les cas), arrondie à 0,5.
-  - Le temps passé au-dessus de la zone autorisée est pénalisé (facteur 3 en récup, 4 sinon).
-  - Le temps passé dans les blocs prévus n'est pas compté comme trop dur.
-  - Sans FC, la note utilise le RPE saisi.
-- **Note d'une séance hors plan** : base 7,5. Le type est déduit de la répartition par zone (`recup / endu / long / tempo / seuil / vo2`).
-  - −1,5 pour la « zone grise » : Z3 sans structure.
-  - Si au moins 2 blocs tempo d'au moins 240 s sont détectés, la sortie devient « Sortie avec N blocs tempo », sans pénalité.
-  - Jour de repos : −2, ou seulement −0,5 si la sortie est courte et facile.
-  - La note reste entre 2 et 9,5.
-- `reviewSession` renvoie `{planned, score, verdict, label, kind, kindLabel, summary, parts, share, worked, good, improve, progress, next, data, limited}`. `ReviewCard` affiche le tout avec un curseur RPE et enregistre les métriques dans `rvhist`.
+- Affichée dans Aujourd'hui (« Review du jour ») et dans ActivityDetail.
+- `groupsForDate` : pour chaque séance vélo ou course prévue ce jour-là, les activités du même sport forment un groupe « prévu » (`spec = specFor(session, zones)`) ; le reste (natation, muscu, autres) est « hors plan ».
+- `specFor` : tempo/seuil/vo2 (VMA → vo2) avec `reps` en secondes ; endurance et longue avec plafond `Z3lo + 5` ; souple avec cadence ; course facile en `kind: 'run'`.
+- Le moteur (`reviewCore.js`, partagé) n'a pas changé : note pondérée durée / intensité / exécution, zone grise, dérive cardiaque, etc.
 
 ## Nutrition (`nutrition.js`, `Nutrition.jsx`)
 
-- **Profil** : `DEFAULT_PROFILE = {weight, height, age, sex:'h', goal:'perf', pace:0.25, job:'assis', bed:true, gymDays:[], gymMin:60, gymType:'full'}`. Tant que le poids, la taille et l'âge ne sont pas remplis, `dayNeeds` renvoie `null` et l'écran affiche le formulaire de profil.
+- **Profil** : saisi dans l'onboarding (étape `body`). Tant que le poids, la taille et l'âge ne sont pas remplis, `dayNeeds` renvoie `null` et l'écran propose de compléter le profil.
 - `GOALS` : `perte` (protéines 2,2 g/kg), `perf` (1,8), `maintien` (1,6), `muscle` (2,0). `JOBS` : facteur d'activité (NEAT) de 1,35, 1,5 ou 1,65.
 - **`dayNeeds(date, profile, activities, excluded, zones, today)`** :
   - **Métabolisme de base** : Mifflin-St Jeor × facteur du métier.
   - **Dépense d'entraînement** :
     - activités Strava du jour : kJ ≈ kcal si capteur de puissance, sinon MET selon la zone de FC ;
-    - séance prévue pas encore faite (`pending`) : MET par type ;
+    - séances prévues pas encore faites (`pending`, tous sports) : MET par sport et par type ;
     - muscu : `GYM_TYPES` (haut, jambes, full, gainage) avec leur MET.
   - Les activités de muscu sont exclues des heures de vélo (`isGymAct` : WeightTraining, Workout, Crossfit, HIIT). `doneMin` ne compte que le vélo et la course.
-  - **Muscu du jour** (`resolveGym`) : par priorité, une activité Strava, puis le choix fait pour ce jour (`nutri.gym`), puis les jours habituels du profil (1 = lundi).
+  - **Muscu du jour** (`resolveGym`) : par priorité, une activité Strava, puis le choix fait pour ce jour (`nutri.gym`), puis la séance de muscu du plan.
   - **Ajustement selon l'objectif** :
     - `perte` : déficit selon le rythme (`pace × 7700 / 7`, au plus 550). Il est surtout appliqué les jours de repos ou faciles, et **presque nul le jour d'une séance clé et la veille** (×0,3). Pas de déficit si l'IMC est sous 18,5 (avertissement sous 20).
     - `muscle` : +250, ou +400 si `pace ≥ 0,5`.
@@ -246,25 +197,15 @@ Si tu ajoutes une donnée persistante, passe par `load` et `save` de `lib/storag
     - protéines : g/kg de l'objectif, +0,2 un jour de muscu, 2,4 au maximum ;
     - glucides : 3 à 9 g/kg selon les heures d'entraînement, +0,5 pour une séance dure, + la valeur de `GYM_TYPES.carbs`, +1 si une grosse séance arrive demain, −0,5 en perte un jour facile ;
     - lipides : le reste, entre 0,8 et 1,4 g/kg. S'il faut remonter les lipides, un plancher de glucides s'applique et peut faire remonter les kcal.
-  - **Eau** : `max(1800, 30 ml/kg)` + ce qu'on boit sur le vélo (d'après `fuelPlan`) + 300 ml par heure d'entraînement.
-  - Renvoie aussi `bikeCarbs` (les glucides du ravito, retirés des repas dans le calculateur) et des `notes` (alertes : jambes la veille d'une séance clé, etc.).
+  - **Eau** : `max(1800, 30 ml/kg)` + ce qu'on boit pendant les séances (d'après `fuelFor`) + 300 ml par heure d'entraînement.
+  - Renvoie aussi `bikeCarbs` (glucides du ravito de toutes les séances du jour, retirés des repas dans le calculateur), `planned` et des `notes`.
 - **Repas** :
   - `slotPlan` répartit la journée entre pdj, dej, col, din et soir : 25/30/15/25/5 % un jour d'entraînement, 25/33/10/27/5 sinon ; sans collation du soir, sa part va au dîner.
   - `pickMeal` choisit une idée de `MEALS` selon ses tags `hc/lc/pre/post` et la met à l'échelle de la cible (×0,6 à ×1,8). Le bouton 🔄 passe à l'idée suivante.
   - `fmtItem` formate les quantités et gère l'élision « d' ».
 - **Poids** : `weightTrend` compare la moyenne des 7 derniers jours à celle de la semaine d'avant. `projection` estime le poids à la fin du plan.
-- **Ordre des sections dans l'écran** :
-  1. profil ;
-  2. choix du jour (aujourd'hui, demain, +2) ;
-  3. kcal, avec la répartition et le choix de muscu (GymPicker), et « Mangé X kcal · reste Y kcal » dès qu'il y a des entrées dans le journal ;
-  4. **MealLog** (journal des repas) ;
-  5. eau ;
-  6. autour de la séance ;
-  7. **MealCalc** (calculateur de portions, avec un bouton « ✅ J'ai mangé ça » qui ajoute le résultat au journal) ;
-  8. idées de repas ;
-  9. suivi du poids ;
-  10. « Rester performant ».
-- À l'Accueil, une carte compacte « 🍽️ Nutrition du jour » affiche l'objectif et ce qui reste à manger, et renvoie vers l'onglet `food`.
+- **Ordre des sections dans l'écran** : choix du jour → carte kcal (anneau « reste », macros, détail du calcul et choix de muscu repliés) → journal des repas → eau (une ligne) → autour de la séance → calculateur → idées de repas → poids.
+- À l'Accueil, une carte compacte « Nutrition du jour » renvoie vers l'onglet `food` (visible seulement si `setup.nutrition`).
 
 ## Journal des repas (`MealLog.jsx`, `journal.js`, `photos.js`, `ai.js`)
 
@@ -304,25 +245,10 @@ Si tu ajoutes une donnée persistante, passe par `load` et `save` de `lib/storag
 
 ## Autres écrans
 
-- **Accueil** (`Dashboard.jsx`) :
-  - semaine et phase en cours (anneau des heures) ;
-  - séance du jour avec `DayDetail` et le ravito ;
-  - **Review du jour** ;
-  - « prochaine séance » ;
-  - carte Nutrition du jour (objectif et reste à manger) ;
-  - `CheckIn` du matin (FC au réveil comparée à `settings.restHr`, malade, douleurs → règles d'adaptation) ;
-  - part du temps en Z1+Z2 (objectif ~80 %) ;
-  - graphique des 12 semaines ;
-  - dernière sortie.
-- **Plan** (`PlanView.jsx`) : semaines par bloc, lignes `DayRow` avec statut (`STATUS`), et `DayDetail` (fiches `SESSIONS` + `<Fuel/>`).
-- **Activités** (`Activities.jsx`) : liste et filtre, exclusion d'une sortie du plan. `ActivityDetail` affiche la carte, les courbes, le temps par zone, les laps et la review.
-- **Progrès** (`Progress.jsx`) :
-  - saisie des tests A et B (S1, S8, S12) et comparaison à S1 ;
-  - test A : FCS = FC moyenne des 20 dernières minutes, avec un bouton pour recalculer les zones ;
-  - test B : vitesse à 150 bpm ;
-  - historique sur 12 semaines.
-- **Guide** : contenu statique tiré de `plan.js` (zones calculées avec la FCS de l'utilisateur).
-- **Réglages** : identifiants Strava et connexion, FCS / FC max / FC au réveil, préférences de ravito, clé API Anthropic pour l'analyse IA (optionnelle), installation de la PWA, exports `.ics` (calendrier des séances), `.csv` (activités) et `.json` (sauvegarde complète).
+- **Aujourd'hui** (`Today.jsx`) : salutation et phase, compte à rebours si le plan n'a pas commencé, grande carte par séance du jour (ou « Jour de repos »), review du jour, nutrition, prochaine séance, récap de la semaine.
+- **Calendrier** (`CalendarView.jsx`) : mois avec un point par séance (couleur du sport, plein = fait, contour = à venir), jour sélectionné et semaine surlignés ; en dessous, la semaine (volume, distance, séances faites, barre par sport) et la liste des séances. Un clic ouvre `SessionSheet`.
+- **Activités** : liste Strava filtrable par sport, fiche détaillée avec review.
+- **Profil** : modifier le plan (rouvre l'onboarding à une étape), ravito, FC et zones, nutrition on/off, Strava, clé IA, installation, exports `.ics` / `.csv` / `.json`, « Recommencer de zéro ».
 
 ## Conventions de code
 
@@ -335,17 +261,20 @@ Si tu ajoutes une donnée persistante, passe par `load` et `save` de `lib/storag
 
 ## Où toucher pour…
 
-- **Changer une séance ou une date du plan** : `S` dans `data/plan.js`. Garde le format des glucides `(NN g)` et le `×` dans les titres à blocs.
-- **Changer la logique du ravito** : `fuel.js` pour ce plan, `fuelCore.js` pour le calcul lui-même (partagé avec planV-lo).
-- **Changer ce qu'une séance attend dans la review** : `reviewSpec.js`. Pour changer la notation elle-même : `reviewCore.js` (partagé avec planV-lo).
+- **Changer la logique du plan** (durées, séries, placement, phases) : `lib/planGen.js`.
+- **Ajouter une question à l'onboarding** : `steps` et le bloc `if (step === …)` dans `Onboarding.jsx`, valeur par défaut dans `DEFAULT_SETUP` (`setup.js`).
+- **Ajouter un split ou un type de séance de muscu** : `GYM_SPLITS` / `GYM_DAYS` dans `data/sports.js`. Les séances de muscu n'ont volontairement pas d'exercices (`steps: []`) : l'utilisateur fait ses propres séances, l'app ne donne que le type et la durée.
+- **Ajouter un produit de ravito** : `FUEL_PRESETS` dans `data/sports.js` ; la logique est dans `fueling.js`.
+- **Changer l'évaluation du niveau** : `lib/level.js`.
+- **Changer ce qu'une séance attend dans la review** : `reviewSpec.js` (notation : `reviewCore.js`, partagé).
 - **Changer le calcul des calories, macros ou de l'eau** : `dayNeeds` dans `nutrition.js`.
-- **Ajouter une idée de repas** : `MEALS` dans `data/meals.js`. Ses aliments doivent exister dans `FOODS`, la liste des idées de repas, distincte de `FOOD_DB`.
-- **Ajouter un aliment ou un plat (calculateur et journal)** : `FOOD_DB` / `DISH_DB` dans `data/foodDb.js`.
-- **Changer l'analyse IA des repas** : `lib/ai.js` (prompt, schéma JSON, modèle).
-- **Ajouter un onglet** : `TABS` et le rendu conditionnel dans `App.jsx`.
+- **Ajouter un aliment ou un plat** : `foodDb.js`. **Une idée de repas** : `meals.js`.
+- **Changer l'analyse IA des repas** : `lib/ai.js`.
+- **Ajouter un onglet** : `tabs` et le rendu conditionnel dans `App.jsx` (+ icône dans `ICONS`).
 - **Ajouter un champ Strava** : `slim()` dans `strava.js`.
 
 ## Vérifié et non vérifié
 
-- **Vérifié** : le build passe. Ont été testés dans l'aperçu avec des données fictives : les reviews (séances prévues et hors plan), la nutrition (objectifs, muscu via Strava, jours habituels et choix du jour) et le calculateur (une quinzaine de plats). Le déploiement est en ligne.
-- **Non vérifié** : le parcours avec un vrai compte Strava de bout en bout depuis les dernières fonctionnalités, le fonctionnement hors ligne, et l'analyse IA avec une vraie clé (le journal, l'IA et les photos ont été ajoutés dans les commits du 14 et du 15/12).
+- **Vérifié** (refonte du 16/12/2026) : le build passe ; onboarding complet testé dans l'aperçu mobile sans Strava (vélo + course + muscu, nutrition activée) jusqu'au plan, calendrier, fiche séance avec ravito, Nutrition et Profil, sans erreur console. Générateur testé en script (vélo/course/muscu et natation).
+- **Non vérifié** : la connexion Strava réelle et l'évaluation du niveau sur de vraies données, la review avec les nouvelles séances, le parcours « Modifier mon plan », l'analyse IA avec une vraie clé, le hors-ligne, l'affichage en thème clair.
+

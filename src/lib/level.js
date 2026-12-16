@@ -1,0 +1,66 @@
+// Évaluation du niveau par sport à partir de l'historique Strava (12 dernières semaines)
+import { addDays, todayISO } from './dates'
+
+export const sportOf = (a) => {
+  const t = a.sport_type || ''
+  if (/Ride$/.test(t)) return 'bike'
+  if (/Run$/.test(t)) return 'run'
+  if (/Swim/.test(t)) return 'swim'
+  if (['WeightTraining', 'Workout', 'Crossfit', 'HighIntensityIntervalTraining'].includes(t)) return 'gym'
+  return 'other'
+}
+
+const median = (a) => { if (!a.length) return 0; const s = [...a].sort((x, y) => x - y); return s[Math.floor(s.length / 2)] }
+const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v))
+
+export function evaluateLevels(activities, today = todayISO()) {
+  const from = addDays(today, -84)
+  const recent = activities.filter((a) => a.start_local.slice(0, 10) >= from)
+  const out = {}
+  for (const sport of ['bike', 'run', 'swim', 'gym']) {
+    const acts = recent.filter((a) => sportOf(a) === sport)
+    if (!acts.length) continue
+    const weeks = 12
+    const secs = acts.reduce((s, a) => s + (a.moving_time || 0), 0)
+    const dist = acts.reduce((s, a) => s + (a.distance || 0), 0)
+    const weeklyMin = Math.round(secs / 60 / weeks)
+    const perWeek = Math.round((acts.length / weeks) * 10) / 10
+    const longest = Math.round(Math.max(...acts.map((a) => a.moving_time || 0)) / 60)
+    const r = { sessions: acts.length, perWeek, weeklyMin, longest, weeklyKm: Math.round(dist / 1000 / weeks * 10) / 10 }
+    let n = 2
+    if (sport === 'bike') {
+      const outdoor = acts.filter((a) => !a.trainer && a.moving_time >= 2400 && a.distance > 0)
+      const speed = median(outdoor.map((a) => (a.distance / a.moving_time) * 3.6))
+      const h = secs / 3600 / weeks
+      n = h < 2 ? 1 : h < 4 ? 2 : h < 7 ? 3 : 4
+      if (speed >= 30) n++
+      else if (speed && speed < 22) n--
+      Object.assign(r, { speed: speed ? Math.round(speed * 10) / 10 : null })
+    } else if (sport === 'run') {
+      const runs = acts.filter((a) => a.distance > 2000 && a.moving_time > 0)
+      const pace = median(runs.map((a) => a.moving_time / (a.distance / 1000)))
+      const k = dist / 1000 / weeks
+      n = k < 10 ? 1 : k < 25 ? 2 : k < 45 ? 3 : 4
+      if (pace && pace < 285) n++
+      else if (pace > 390) n--
+      Object.assign(r, { pace: pace ? Math.round(pace) : null })
+    } else if (sport === 'swim') {
+      const swims = acts.filter((a) => a.distance > 300 && a.moving_time > 0)
+      const pace = median(swims.map((a) => a.moving_time / (a.distance / 100)))
+      const m = dist / weeks
+      n = m < 1500 ? 1 : m < 4000 ? 2 : m < 8000 ? 3 : 4
+      if (pace && pace < 105) n++
+      else if (pace > 150) n--
+      Object.assign(r, { swimPace: pace ? Math.round(pace) : null })
+    } else {
+      n = perWeek < 1 ? 1 : perWeek < 2.5 ? 2 : perWeek < 4 ? 3 : 4
+    }
+    out[sport] = { ...r, n: clamp(n, 1, 4), source: 'strava' }
+  }
+  // FC max observée (sports d'endurance) → estimation de la FC au seuil
+  const hrs = recent.filter((a) => ['bike', 'run'].includes(sportOf(a)) && a.max_hr).map((a) => a.max_hr).sort((a, b) => b - a)
+  const fcmax = hrs.length >= 3 ? Math.round(hrs[1]) : null // 2e valeur : écarte un pic aberrant
+  return { levels: out, fcmax, fcs: fcmax ? Math.round(fcmax * 0.91) : null, count: recent.length }
+}
+
+export const fmtPace = (s) => (s ? `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}` : '—')

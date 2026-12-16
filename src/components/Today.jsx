@@ -1,0 +1,129 @@
+import { useMemo } from 'react'
+import { SPORTS, PHASES, KIND, fmtMin } from '../data/sports'
+import { addDays, dayLong, ddmm, diffDays, fmtKm } from '../lib/stats'
+import { DayReviews } from './Review'
+import { groupsForDate } from '../lib/reviewSpec'
+import { WeekSummary, SessionRow } from './CalendarView'
+import { getProfile, dayNeeds } from '../lib/nutrition'
+import { dayLog, totals } from '../lib/journal'
+import SportIcon, { SportLabel } from './SportIcon'
+
+const nf = (v) => Math.round(v).toLocaleString('fr-BE')
+
+function HeroSession({ s, onOpen }) {
+  const sp = SPORTS[s.sport]
+  const done = s.status === 'done'
+  return (
+    <button className={'hero-s ' + (done ? 'done' : '')} style={{ '--c': sp.color }} onClick={() => onOpen(s)}>
+      <div className="hero-s-top"><SportLabel sport={s.sport} label={sp.label} />{done ? <span className="status ok">✓ Fait</span> : <span className="hero-kind">{s.sport === 'gym' ? 'Muscu' : KIND[s.type]?.label}</span>}</div>
+      <div className="hero-s-title">{s.title}</div>
+      <div className="hero-s-kpis">
+        <div><b>{fmtMin(s.min)}</b><small>durée</small></div>
+        {s.km ? <div><b>{fmtKm(s.km, s.sport === 'run' ? 1 : 0)} km</b><small>distance</small></div> : null}
+        {s.m ? <div><b>{nf(s.m)} m</b><small>distance</small></div> : null}
+        {s.sport !== 'gym' && <div><b>{s.target}</b><small>intensité</small></div>}
+        {s.carbs > 0 && <div><b>{s.carbs} g</b><small>glucides</small></div>}
+      </div>
+      <span className="hero-s-cta">Voir le détail ›</span>
+    </button>
+  )
+}
+
+export default function Today({ stats, plan, setup, activities, excluded, onOpen, onOpenActivity, goTo }) {
+  const t = stats.today
+  const todays = stats.sessions.filter((s) => s.date === t)
+  const next = stats.sessions.find((s) => s.date > t)
+  const w = stats.curWeek
+  const groups = useMemo(() => groupsForDate(t, activities, excluded, stats.zones), [t, activities, excluded, stats.zones])
+  const open = (s) => onOpen(s, todays.includes(s) ? todays : null)
+
+  const nutri = useMemo(() => {
+    if (!setup.nutrition) return null
+    const n = dayNeeds(t, getProfile(), activities, excluded, stats.zones, t)
+    if (!n) return null
+    return { n, eaten: totals(dayLog(t)).kcal }
+  }, [setup.nutrition, t, activities, excluded, stats.zones])
+
+  const h = new Date().getHours()
+  const hello = h < 12 ? 'Bonjour' : h < 18 ? 'Bon après-midi' : 'Bonsoir'
+
+  return (
+    <div className="stack">
+      <div className="today-head">
+        <div>
+          <div className="muted small cap">{dayLong(t)}</div>
+          <h1>{hello} 👋</h1>
+        </div>
+        {w && <span className="phase-tag" style={{ '--c': PHASES[w.phase]?.color }}>S{w.n} · {w.phase}</span>}
+      </div>
+
+      {!stats.started && plan.start && (
+        <section className="card accent-card">
+          <div className="eyebrow">Ton plan commence</div>
+          <div className="big-num">{dayLong(plan.start)}</div>
+          <p className="muted small">Dans {diffDays(t, plan.start)} jour{diffDays(t, plan.start) > 1 ? 's' : ''}. En attendant, regarde ta première semaine dans le calendrier.</p>
+          <button className="btn small" onClick={() => goTo('cal')}>Voir le calendrier</button>
+        </section>
+      )}
+      {stats.finished && (
+        <section className="card accent-card">
+          <div className="eyebrow">Plan terminé 🎉</div>
+          <p>{stats.sessionsDone} séances faites sur {stats.sessions.length}. Tu peux créer un nouveau plan depuis ton profil.</p>
+          <button className="btn small" onClick={() => goTo('profile')}>Nouveau plan</button>
+        </section>
+      )}
+
+      {stats.started && !stats.finished && (
+        todays.length ? (
+          <div className="stack">
+            {todays.map((s) => <HeroSession key={s.id} s={s} onOpen={open} />)}
+          </div>
+        ) : (
+          <section className="card rest-card">
+            <div className="rest-icon">😴</div>
+            <div><b>Jour de repos</b><p className="muted small">Le repos fait partie de l'entraînement : c'est là que le corps progresse. Marche, étirements, bonne nuit.</p></div>
+          </section>
+        )
+      )}
+
+      {groups.length > 0 && <DayReviews groups={groups} zones={stats.zones} all={activities} title="Review du jour" />}
+
+      {nutri && (
+        <button className="card nutri-mini" onClick={() => goTo('food')}>
+          <div>
+            <div className="eyebrow">Nutrition du jour</div>
+            <b>{nf(nutri.n.kcal)} kcal</b>
+            <span className="muted small"> · P {nutri.n.P} g · G {nutri.n.C} g · L {nutri.n.F} g</span>
+          </div>
+          <div className="nutri-left">
+            <b>{nf(Math.max(0, nutri.n.kcal - nutri.eaten))}</b><small>reste</small>
+          </div>
+          <div className="nutri-bar"><i style={{ width: `${Math.min(100, (nutri.eaten / nutri.n.kcal) * 100)}%` }} /></div>
+        </button>
+      )}
+
+      {next && (
+        <section className="card">
+          <div className="sec-head"><h2>Prochaine séance</h2><span className="muted small">{next.date === addDays(t, 1) ? 'Demain' : ddmm(next.date)}</span></div>
+          <SessionRow s={next} onOpen={(s) => onOpen(s, stats.sessions.filter((x) => x.date === s.date))} />
+        </section>
+      )}
+
+      {w && (
+        <section className="card">
+          <div className="sec-head"><h2>Cette semaine</h2><button className="link small" onClick={() => goTo('cal')}>Calendrier ›</button></div>
+          <WeekSummary w={w} />
+        </section>
+      )}
+
+      {stats.extras.length > 0 && stats.extras[0].start_local.slice(0, 10) >= addDays(t, -3) && (
+        <section className="card">
+          <div className="sec-head"><h2>Hors plan</h2></div>
+          {stats.extras.slice(0, 2).map((a) => (
+            <button key={a.id} className="ss-act" onClick={() => onOpenActivity(a)}><span>{a.name}</span><span className="muted small">{ddmm(a.start_local.slice(0, 10))} ›</span></button>
+          ))}
+        </section>
+      )}
+    </div>
+  )
+}

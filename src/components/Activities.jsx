@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useState } from 'react'
 import { getActivity, getStreams, decodePolyline } from '../lib/strava'
-import { isCountedRide, isBike, fmtKm, fmtDur, fmtSpeed, km, localDate, dayLong } from '../lib/stats'
+import { isBike, fmtKm, fmtDur, fmtSpeed, km, localDate, dayLong, sportOf } from '../lib/stats'
 import { StreamChart, RouteMap } from './Charts'
-import { ZONE_COLORS, zoneIndex } from '../data/plan'
+import { ZONE_COLORS, zoneIndex, SPORTS } from '../data/sports'
 import { load, save } from '../lib/storage'
 import { ReviewCard } from './Review'
 import { groupForActivity } from '../lib/reviewSpec'
+import SportIcon from './SportIcon'
 
 const SPORT_LABEL = {
   Ride: 'Route', VirtualRide: 'Virtuel', GravelRide: 'Gravel', MountainBikeRide: 'VTT', EMountainBikeRide: 'VTT élec.', EBikeRide: 'Vélo élec.',
@@ -13,11 +14,10 @@ const SPORT_LABEL = {
 }
 
 export default function Activities({ activities, excluded, setExcluded, onOpen, connected, goTo }) {
-  const [filter, setFilter] = useState('counted')
+  const [filter, setFilter] = useState('all')
   const [q, setQ] = useState('')
   const list = useMemo(() => activities.filter((a) => {
-    if (filter === 'counted' && !isCountedRide(a, excluded)) return false
-    if (filter === 'run' && !/Run$/.test(a.sport_type)) return false
+    if (filter !== 'all' && sportOf(a) !== filter) return false
     if (q && !a.name.toLowerCase().includes(q.toLowerCase())) return false
     return true
   }), [activities, filter, q, excluded])
@@ -26,8 +26,8 @@ export default function Activities({ activities, excluded, setExcluded, onOpen, 
     return (
       <section className="card empty">
         <h2>Aucune activité</h2>
-        <p>Connecte ton compte Strava pour voir toutes tes sorties vélo avec leurs données (FC, puissance, cadence, tracé…).</p>
-        <button className="btn" onClick={() => goTo('settings')}>Configurer Strava</button>
+        <p className="muted">Connecte ton compte Strava pour voir tes séances avec leurs données (FC, puissance, allure, tracé…) et leur review.</p>
+        <button className="btn" onClick={() => goTo('profile')}>Connecter Strava</button>
       </section>
     )
   }
@@ -36,7 +36,7 @@ export default function Activities({ activities, excluded, setExcluded, onOpen, 
   return (
     <div className="stack">
       <div className="filters">
-        {[['counted', 'Vélo'], ['run', 'Course'], ['all', 'Tout']].map(([k, l]) => (
+        {[['all', 'Tout'], ...['bike', 'run', 'swim', 'gym'].filter((sp) => activities.some((a) => sportOf(a) === sp)).map((sp) => [sp, SPORTS[sp].short || SPORTS[sp].label])].map(([k, l]) => (
           <button key={k} className={'chip ' + (filter === k ? 'on' : '')} onClick={() => setFilter(k)}>{l}</button>
         ))}
         <input className="search" placeholder="Rechercher…" value={q} onChange={(e) => setQ(e.target.value)} />
@@ -44,11 +44,12 @@ export default function Activities({ activities, excluded, setExcluded, onOpen, 
       <p className="muted small">{list.length} activités · {fmtKm(totalKm, 0)} km</p>
       <div className="act-list">
         {list.map((a) => {
-          const counted = isCountedRide(a, excluded)
+          const counted = !excluded.includes(a.id)
+          const sp = SPORTS[sportOf(a)]
           return (
-            <button key={a.id} className={'act ' + (counted ? '' : 'dim')} onClick={() => onOpen(a)}>
+            <button key={a.id} className={'act ' + (counted ? '' : 'dim')} style={{ '--c': sp?.color || 'var(--muted)' }} onClick={() => onOpen(a)}>
               <div className="act-top">
-                <span className="act-name">{a.name}</span>
+                <span className="act-name"><SportIcon sport={sportOf(a)} size={16} /> {a.name}</span>
                 <span className="act-km">{a.distance ? `${fmtKm(km(a.distance))} km` : fmtDur(a.moving_time)}</span>
               </div>
               <div className="act-meta">
@@ -164,7 +165,7 @@ export function ActivityDetail({ activity, onClose, excluded, setExcluded, zones
         {err && <p className="alert warn">{err} (données de base affichées depuis le cache)</p>}
 
         <div className="sheet-actions">
-          {isBike(a) && (
+          {sportOf(a) !== 'other' && (
             <label className="row">
               <input type="checkbox" checked={!isEx} onChange={() => setExcluded(isEx ? excluded.filter((x) => x !== a.id) : [...excluded, a.id])} />
               Compter dans le suivi du plan

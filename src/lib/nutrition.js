@@ -1,8 +1,10 @@
 // Besoins du jour : calories, macros et eau, calés sur l'entraînement et l'objectif
 import { load, save } from './storage'
-import { DAYS, KIND, PLAN_END } from '../data/plan'
-import { fuelPlan } from './fuel'
-import { localDate, isBike, isRun, addDays, diffDays } from './stats'
+import { isHard, isKey, SPORTS } from '../data/sports'
+import { fuelFor } from './fueling'
+import { getSetup } from './setup'
+import { getPlan, sessionsOn } from './planStore'
+import { localDate, isBike, isRun, addDays, diffDays, sportOf } from './stats'
 import { FOODS, MEALS } from '../data/meals'
 
 export const DEFAULT_PROFILE = { weight: '', height: '', age: '', sex: 'h', goal: 'perf', pace: 0.25, job: 'assis', bed: true, gymDays: [], gymMin: 60, gymType: 'full' }
@@ -15,10 +17,14 @@ export const GOALS = {
   perte: { label: 'Perdre du gras', icon: '📉', protein: 2.2, desc: 'Déficit modéré, concentré sur les jours de repos et les séances faciles. Jamais de déficit la veille ni le jour d\'une séance clé.' },
   perf: { label: 'Performance', icon: '🚀', protein: 1.8, desc: 'Poids stable, glucides calés sur la charge du jour pour réussir chaque séance.' },
   maintien: { label: 'Maintenir', icon: '⚖️', protein: 1.6, desc: 'Poids stable, alimentation équilibrée.' },
-  muscle: { label: 'Prendre du muscle', icon: '💪', protein: 2.0, desc: 'Léger surplus et protéines élevées, avec 2–3 séances de muscu par semaine. Surplus limité pour ne pas alourdir le vélo.' }
+  muscle: { label: 'Prendre du muscle', icon: '💪', protein: 2.0, desc: 'Léger surplus et protéines élevées, avec 2–3 séances de muscu par semaine. Surplus limité pour ne pas alourdir le cardio.' }
 }
 export const JOBS = { assis: ['Assis (études, bureau)', 1.35], debout: ['Debout, marche', 1.5], actif: ['Travail physique', 1.65] }
-const MET = { recup: 5, souple: 6.5, endu: 7.5, longue: 7.5, tempo: 8.5, seuil: 9, vo2: 9, test: 9, libre: 8, run: 8.5 }
+const MET = {
+  bike: { recup: 5, souple: 6.5, endu: 7.5, longue: 7.5, tempo: 8.5, seuil: 9, vo2: 9 },
+  run: { recup: 7, souple: 8, endu: 8.5, longue: 9, tempo: 10, seuil: 10.5, vma: 11 },
+  swim: { recup: 5, technique: 5.5, endu: 7, longue: 7, seuil: 8.5, vo2: 9.5 }
+}
 const HR_MET = [5, 7.5, 9, 10, 11]
 
 const zoneIdx = (hr, zones) => { for (let i = zones.length - 1; i >= 0; i--) if (hr >= zones[i].bpmLo) return i; return 0 }
@@ -30,6 +36,7 @@ function actKcal(a, w, zones) {
   let met = 5
   if (isBike(a)) met = a.avg_hr ? HR_MET[zoneIdx(a.avg_hr, zones)] : 7
   else if (isRun(a)) met = 9
+  else if (sportOf(a) === 'swim') met = 7
   else if (a.sport_type === 'Walk') met = 3.5
   return Math.round(met * w * h)
 }
@@ -47,16 +54,17 @@ const GYM_SPORTS = ['WeightTraining', 'Workout', 'Crossfit', 'HighIntensityInter
 export const isGymAct = (a) => GYM_SPORTS.includes(a.sport_type)
 export const getGymDays = () => load('nutri.gym', {})
 export const setGymDay = (date, v) => { const all = getGymDays(); if (v === undefined) delete all[date]; else all[date] = v; save('nutri.gym', all) }
-const weekday = (iso) => ((new Date(iso + 'T12:00:00').getDay() + 6) % 7) + 1 // 1 = lundi
+const gymTypeOf = (g) => (!g ? 'full' : /^legs|lower/.test(g) ? 'jambes' : g.startsWith('full') ? 'full' : g === 'core' ? 'gainage' : 'haut')
 
-// Séance de muscu du jour : Strava > choix du jour > jours habituels du profil
+// Séance de muscu du jour : Strava > choix du jour > séance du plan
 export function resolveGym(date, profile, activities) {
   const o = getGymDays()[date]
   const st = activities.filter((a) => localDate(a) === date && isGymAct(a))
-  const type = o?.type || profile.gymType || 'full'
+  const planned = sessionsOn(date).find((s) => s.sport === 'gym')
+  const type = o?.type || (planned ? gymTypeOf(planned.gymDay) : 'full')
   if (st.length) return { source: 'strava', type, min: Math.round(st.reduce((s, a) => s + (a.moving_time || a.elapsed_time || 0), 0) / 60) }
-  if (o) return o.off ? null : { source: 'jour', type, min: o.min || profile.gymMin || 60 }
-  if ((profile.gymDays || []).includes(weekday(date))) return { source: 'habitude', type, min: profile.gymMin || 60 }
+  if (o) return o.off ? null : { source: 'jour', type, min: o.min || planned?.min || 60 }
+  if (planned) return { source: 'plan', type, min: planned.min, title: planned.title }
   return null
 }
 
@@ -68,23 +76,27 @@ export function dayNeeds(date, profile, activities, excluded, zones, today) {
   const base = bmr * JOBS[profile.job || 'assis'][1]
   const bmi = w / (h / 100) ** 2
 
-  // Entraînement : réel (Strava) + séance prévue pas encore faite
-  const day = DAYS.find((d) => d.date === date)
+  // Entraînement : réel (Strava) + séances prévues pas encore faites
+  const planned = sessionsOn(date).filter((x) => x.sport !== 'gym')
   const acts = activities.filter((a) => localDate(a) === date && !excluded.includes(a.id) && !isGymAct(a))
   const gym = resolveGym(date, profile, activities)
   const gymKcal = gym ? Math.round(GYM_TYPES[gym.type].met * w * gym.min / 60) : 0
   const done = acts.reduce((s, a) => s + actKcal(a, w, zones), 0)
-  const doneMin = acts.filter((a) => isBike(a) || isRun(a)).reduce((s, a) => s + (a.moving_time || 0) / 60, 0)
-  const planMatch = day && day.type !== 'rest' && acts.some((a) => (day.type === 'run' ? isRun(a) : isBike(a)))
-  const pending = day && day.type !== 'rest' && !planMatch && date >= today
-  const planKcal = pending ? Math.round((MET[day.type] || 7) * w * (day.min / 60)) : 0
-  const trainMin = doneMin + (pending ? day.min : 0)
+  const doneMin = acts.filter((a) => ['bike', 'run', 'swim'].includes(sportOf(a))).reduce((s, a) => s + (a.moving_time || 0) / 60, 0)
+  const pendingList = date >= today ? planned.filter((x) => !acts.some((a) => sportOf(a) === x.sport)) : []
+  const doneList = planned.filter((x) => acts.some((a) => sportOf(a) === x.sport))
+  const pending = pendingList.length > 0
+  const planKcal = pendingList.reduce((t, x) => t + Math.round((MET[x.sport]?.[x.type] || 7.5) * w * (x.min / 60)), 0)
+  const trainMin = doneMin + pendingList.reduce((t, x) => t + x.min, 0)
   const train = done + planKcal + gymKcal
   const hours = trainMin / 60
-  const hard = !!(day && KIND[day.type]?.hard)
+  const hard = planned.some(isHard)
   const big = hard || hours >= 2.5
-  const tomorrow = DAYS.find((d) => d.date === addDays(date, 1))
-  const bigTomorrow = tomorrow && (tomorrow.type === 'longue' || KIND[tomorrow.type]?.hard)
+  const tomorrowList = sessionsOn(addDays(date, 1)).filter((x) => x.sport !== 'gym')
+  const tKey = tomorrowList.find(isKey)
+  const tomorrow = tKey || null
+  const bigTomorrow = !!tKey
+  const day = planned.length ? { title: planned.map((x) => x.title).join(' + '), min: planned.reduce((t, x) => t + x.min, 0), type: 'plan' } : null
 
   const maintenance = Math.round(base + train)
   const notes = []
@@ -115,12 +127,14 @@ export function dayNeeds(date, profile, activities, excluded, zones, today) {
     F = fMin
     C = (kcal - 4 * P - 9 * F) / 4
     const cFloor = (hours > 0 || gym ? 3.5 : 2.5) * w
-    if (C < cFloor) { C = cFloor; kcal = Math.round(4 * P + 4 * C + 9 * F); notes.push('Énergie remontée pour garder assez de glucides : un vélo sans carburant ne progresse pas.') }
+    if (C < cFloor) { C = cFloor; kcal = Math.round(4 * P + 4 * C + 9 * F); notes.push('Énergie remontée pour garder assez de glucides : sans carburant, on ne progresse pas.') }
   } else if (F > fMax) { C += ((F - fMax) * 9) / 4; F = fMax }
 
   // Eau
-  const fuel = day && day.type !== 'rest' && day.type !== 'run' ? fuelPlan(day) : null
-  const onBike = pending && fuel ? fuel.fluid : Math.round(hours * 500 / 50) * 50
+  const setup = getSetup()
+  const fuels = [...pendingList, ...doneList].map((x) => fuelFor(x, setup)).filter(Boolean)
+  const fuelTotal = fuels.reduce((t, f) => t + f.total, 0)
+  const onBike = pending && fuels.length ? fuels.reduce((t, f) => t + f.fluid, 0) : Math.round(hours * 500 / 50) * 50
   const waterBase = Math.max(1800, Math.round(30 * w / 50) * 50)
   const waterAfter = Math.round(hours * 300 / 50) * 50
   const water = { base: waterBase, after: waterAfter, onBike, total: waterBase + waterAfter + onBike }
@@ -130,7 +144,7 @@ export function dayNeeds(date, profile, activities, excluded, zones, today) {
     maintenance, adj, kcal: Math.round(kcal), goal, bmi,
     P: Math.round(P), C: Math.round(C), F: Math.round(F),
     cpk: C / w, ppk: P / w, fpk: F / w,
-    bikeCarbs: fuel && (pending || planMatch) ? fuel.total : null,
+    bikeCarbs: fuelTotal || null, planned,
     water, notes, w
   }
 }
@@ -190,7 +204,7 @@ export function weightTrend(weights, today) {
 
 export function projection(profile, today) {
   const w = +profile.weight
-  const weeks = Math.max(0, diffDays(today, PLAN_END) / 7)
+  const weeks = Math.max(0, diffDays(today, getPlan().end || addDays(today, 84)) / 7)
   if (!w) return null
   const delta = profile.goal === 'perte' ? -profile.pace * weeks : profile.goal === 'muscle' ? (profile.pace >= 0.5 ? 0.35 : 0.2) * weeks : 0
   return { weeks: Math.round(weeks), target: w + delta, delta }

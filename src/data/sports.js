@@ -1,0 +1,121 @@
+// Données de base : sports, types de séance, zones FC, splits de muscu, produits de ravito
+
+export const DEFAULT_FCS = 172
+export const DEFAULT_FCMAX = 190
+
+// ---------- Sports ----------
+export const SPORTS = {
+  bike: { label: 'Vélo', color: '#4f8cff', unit: 'km' },
+  run: { label: 'Course à pied', short: 'Course', color: '#ff7a45', unit: 'km' },
+  swim: { label: 'Natation', color: '#22c3d6', unit: 'm' },
+  gym: { label: 'Musculation', short: 'Muscu', color: '#b07cff', unit: '' }
+}
+export const SPORT_IDS = ['bike', 'run', 'swim', 'gym']
+export const ENDURANCE = ['bike', 'run', 'swim']
+export const sportName = (s) => SPORTS[s]?.short || SPORTS[s]?.label || s
+
+export const WEEKDAYS = ['Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi', 'Dimanche']
+export const WD_SHORT = ['L', 'M', 'M', 'J', 'V', 'S', 'D']
+
+export const LEVELS = [
+  { n: 1, label: 'Débutant', desc: 'Je débute ou je reprends' },
+  { n: 2, label: 'Intermédiaire', desc: 'Je pratique régulièrement' },
+  { n: 3, label: 'Confirmé', desc: "Je m'entraîne avec structure" },
+  { n: 4, label: 'Expert', desc: 'Gros volume, compétition' }
+]
+
+// Types de séance (communs aux sports d'endurance)
+export const KIND = {
+  endu: { label: 'Endurance', hard: false },
+  longue: { label: 'Sortie longue', hard: false, long: true },
+  tempo: { label: 'Tempo', hard: true },
+  seuil: { label: 'Seuil', hard: true },
+  vo2: { label: 'VO2max', hard: true },
+  vma: { label: 'VMA', hard: true },
+  souple: { label: 'Souple', hard: false },
+  recup: { label: 'Récupération', hard: false },
+  technique: { label: 'Technique', hard: false },
+  gym: { label: 'Muscu', hard: false }
+}
+export const isHard = (s) => !!KIND[s?.type]?.hard
+export const isKey = (s) => isHard(s) || s?.type === 'longue'
+
+// ---------- Zones FC (en % de la FC au seuil) ----------
+export const ZONE_DEFS = [
+  { id: 'Z1', name: 'Z1 récupération', lo: 0, hi: 0.81, rpe: '2–3 / 10', feel: 'Très facile' },
+  { id: 'Z2', name: 'Z2 endurance', lo: 0.81, hi: 0.895, rpe: '3–4 / 10', feel: 'On parle en phrases' },
+  { id: 'Z3', name: 'Z3 tempo', lo: 0.895, hi: 0.94, rpe: '5–6 / 10', feel: 'Soutenu, phrases courtes' },
+  { id: 'Z4', name: 'Z4 seuil', lo: 0.94, hi: 1.0, rpe: '7–8 / 10', feel: 'Dur mais tenable' },
+  { id: 'Z5', name: 'Z5 VO2max', lo: 1.0, hi: 2, rpe: '9 / 10', feel: 'Quelques mots' }
+]
+export const ZONE_COLORS = ['#7d8da8', '#3fbf7f', '#e6c229', '#f08a24', '#e5484d']
+
+export function zonesFor(fcs) {
+  const los = ZONE_DEFS.map((z) => Math.round(fcs * z.lo))
+  return ZONE_DEFS.map((z, i) => ({ ...z, bpmLo: los[i], bpmHi: i < los.length - 1 ? los[i + 1] : 250 }))
+}
+export function zoneLabel(z, i) {
+  if (i === 0) return `< ${z.bpmHi} bpm`
+  if (i === 4) return `≥ ${z.bpmLo} bpm`
+  return `${z.bpmLo}–${z.bpmHi - 1} bpm`
+}
+export function zoneIndex(hr, zones) {
+  for (let i = zones.length - 1; i >= 0; i--) if (hr >= zones[i].bpmLo) return i
+  return 0
+}
+
+export const PHASES = {
+  Base: { color: '#3fbf7f', desc: 'Construire le moteur : beaucoup d\'endurance facile, un peu de tempo.' },
+  Développement: { color: '#f08a24', desc: 'Travail au seuil : tenir plus longtemps à haute intensité.' },
+  Spécifique: { color: '#e5484d', desc: 'Intensité haute (VO2max / VMA) et séances proches de l\'objectif.' },
+  Récup: { color: '#7d8da8', desc: 'Semaine allégée : le corps assimile le travail des semaines précédentes.' },
+  Affûtage: { color: '#b07cff', desc: 'Moins de volume, un peu d\'intensité : arriver frais.' }
+}
+
+export const fmtMin = (m) => {
+  if (!m) return '—'
+  const h = Math.floor(m / 60), r = Math.round(m % 60)
+  return h ? `${h} h${r ? ' ' + String(r).padStart(2, '0') : ''}` : `${r} min`
+}
+
+// ---------- Musculation ----------
+export const GYM_SPLITS = {
+  full: { label: 'Full body', desc: 'Tout le corps à chaque séance', days: ['fullA', 'fullB'] },
+  ul: { label: 'Haut / Bas', desc: 'Upper / Lower', days: ['upper', 'lower'] },
+  ppl: { label: 'PPL', desc: 'Push / Pull / Legs', days: ['push', 'pull', 'legs'] },
+  arnold: { label: 'Arnold split', desc: 'Pecs-Dos / Épaules-Bras / Jambes', days: ['chestBack', 'shArms', 'legs'] },
+  bro: { label: 'Bro split', desc: 'Un groupe musculaire par jour', days: ['chest', 'back', 'shoulders', 'arms', 'legs'] },
+  pplul: { label: 'PPL + Haut/Bas', desc: 'Push / Pull / Legs / Upper / Lower', days: ['push', 'pull', 'legs', 'upper', 'lower'] }
+}
+
+// legs : séance qui charge les jambes (à éloigner des séances clés)
+export const GYM_DAYS = {
+  fullA: { label: 'Full body A', legs: true },
+  fullB: { label: 'Full body B', legs: true },
+  upper: { label: 'Haut du corps' },
+  lower: { label: 'Bas du corps', legs: true },
+  push: { label: 'Push (pecs, épaules, triceps)' },
+  pull: { label: 'Pull (dos, biceps)' },
+  legs: { label: 'Jambes', legs: true },
+  chestBack: { label: 'Pecs + Dos' },
+  shArms: { label: 'Épaules + Bras' },
+  chest: { label: 'Pecs' },
+  back: { label: 'Dos' },
+  shoulders: { label: 'Épaules' },
+  arms: { label: 'Bras' },
+  legsLight: { label: 'Jambes légères', legs: true, light: true },
+  core: { label: 'Gainage + mobilité' }
+}
+
+// ---------- Ravito : produits proposés ----------
+// kind : drink (dans un bidon), gel, bar, food
+export const FUEL_PRESETS = [
+  { id: 'iso', name: 'Boisson iso (poudre)', kind: 'drink', g: 60, hint: 'g de glucides max par bidon' },
+  { id: 'gel30', name: 'Gel 30 g', kind: 'gel', g: 30 },
+  { id: 'gel45', name: 'Gel 45 g', kind: 'gel', g: 45 },
+  { id: 'gelCaf30', name: 'Gel caféiné 30 g', kind: 'gel', g: 30, caf: true },
+  { id: 'gelCaf45', name: 'Gel caféiné 45 g', kind: 'gel', g: 45, caf: true },
+  { id: 'gel20', name: 'Gel 20–25 g', kind: 'gel', g: 22 },
+  { id: 'bar20', name: 'Barre 20 g', kind: 'bar', g: 20 },
+  { id: 'bar40', name: 'Barre 40 g', kind: 'bar', g: 40 }
+]
