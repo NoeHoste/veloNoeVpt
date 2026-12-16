@@ -8,9 +8,9 @@ Ce fichier suffit pour comprendre le projet sans tout relire. Lis ensuite seulem
   - le plan jour par jour ;
   - le ravito (glucides) de chaque séance ;
   - une review notée /10 des séances du jour ;
-  - un onglet Nutrition : calories, macros, eau, muscu, idées de repas, calculateur de portions et suivi du poids.
+  - un onglet Nutrition : calories, macros, eau, muscu, **journal des repas** (texte libre, photo du plat, analyse IA optionnelle), idées de repas, calculateur de portions et suivi du poids.
 - **En ligne** : https://noehoste.github.io/veloNoeVpt/. Le repo GitHub `NoeHoste/veloNoeVpt` est **public**.
-- **Pas de backend.** Tout tourne dans le navigateur : OAuth Strava, appels à l'API, calculs. Toutes les données sont dans le `localStorage` de l'appareil.
+- **Pas de backend.** Tout tourne dans le navigateur : OAuth Strava, appels à l'API, calculs. Toutes les données sont dans le `localStorage` de l'appareil (les photos de repas dans IndexedDB). Seule exception : l'analyse IA optionnelle appelle directement l'API Anthropic depuis le navigateur, avec la clé de l'utilisateur.
 - **Langue** : toute l'interface, les commentaires et les messages de commit sont en **français**, avec tutoiement. Les nombres sont formatés en `fr-BE` (virgule décimale) et les dates en `JJ/MM`.
 - **Projet frère** : `planV-lo` (repo `NoeHoste/planV-lo`, dossier voisin `../planVelo`) est la même app pour un autre plan (« 5 000 km »). Plusieurs fichiers sont **identiques** entre les deux et doivent le rester (voir « Code partagé »).
 
@@ -54,6 +54,7 @@ npm run preview   # sert dist/
 ## Règles impératives (sécurité et vie privée)
 
 - Le **Client ID**, le **Client Secret** et les **jetons Strava** restent **uniquement dans le `localStorage`** de l'appareil. Ne les mets jamais dans le code, un `.env` commité ou un log.
+- Même règle pour la **clé API Anthropic** (`ai.key`) : saisie dans Réglages, gardée uniquement dans le `localStorage`, jamais dans le code ni dans un `.env`.
 - Le repo est public : **aucune donnée personnelle en dur** (poids, taille, âge, FC réelles, e-mail…). Le profil nutrition et les mesures vivent dans `localStorage`. Les seules valeurs par défaut du plan sont `DEFAULT_FCS = 182` et `DEFAULT_FCMAX = 202` dans `plan.js`, et elles sont modifiables dans l'app.
 - Commits : utilise l'adresse noreply GitHub déjà présente dans l'historique, jamais l'e-mail personnel :
 
@@ -74,7 +75,7 @@ src/styles.css        tout le CSS (thème sombre par défaut, clair via prefers-
 src/data/
   plan.js             LE plan : dates, semaines, séances, zones, textes du guide, table des glucides, tests
   meals.js            FOODS (aliments des idées de repas), SLOTS (créneaux), MEALS (~25 idées de repas)
-  foodDb.js           FOOD_DB (~85 aliments du calculateur), CAT_BOUNDS, DISHES (plats composés)
+  foodDb.js           FOOD_DB (~85 aliments), DISH_DB (~75 plats complets), ALL_FOODS, CAT_BOUNDS
 src/lib/
   storage.js          load/save/remove avec le préfixe « velonoevpt. », downloadFile
   strava.js           OAuth navigateur, API v3, synchro, streams, histogramme FC, polyline
@@ -84,13 +85,18 @@ src/lib/
   reviewCore.js       moteur de review notée /10                                   [PARTAGÉ]
   reviewSpec.js       ce que chaque séance du plan attend (spec) + regroupement des activités du jour
   nutrition.js        besoins du jour (kcal, macros, eau), muscu, repas, tendance du poids
-  portion.js          calculateur de portions : analyse du texte + solveur de quantités
+  portion.js          analyse d'un repas en texte libre, estimation, recherche d'aliments, solveur de portions
+  journal.js          journal des repas (nutri.log) : ajout, suppression, totaux, repas récents
+  photos.js           photos des repas : compression JPEG + stockage IndexedDB
+  ai.js               analyse IA d'un repas (texte et/ou photo) avec le SDK Anthropic, chargé à la demande
+  aiKey.js            lecture/écriture de la clé API Anthropic (localStorage)
 src/components/
   Dashboard.jsx       Accueil
   PlanView.jsx        Plan (exporte aussi STATUS, DayDetail, DayRow)
   Activities.jsx      liste Strava + ActivityDetail (fiche plein écran)
   Progress.jsx        tests A/B, recalcul des zones, historique
   Nutrition.jsx       onglet Nutrition complet (dont MealCalc)
+  MealLog.jsx         carte « 📒 Ce que j'ai mangé » : saisie, photo, IA, liste du jour
   Guide.jsx           zones, glucides, principes, règles
   Settings.jsx        Strava, FC, ravito, installation, exports
   Review.jsx          ReviewCard + DayReviews                                      [PARTAGÉ]
@@ -98,7 +104,7 @@ src/components/
   Charts.jsx          Ring, ZoneBar, PlanWeeksChart, HistoryBars, StreamChart, RouteMap (SVG maison)
 ```
 
-Il n'y a aucune dépendance en dehors de React. Les graphiques et la carte sont en SVG fait main : n'ajoute pas de librairie sans bonne raison.
+Les seules dépendances sont React et `@anthropic-ai/sdk`. Le SDK n'est chargé qu'au moment d'une analyse IA (`await import('../lib/ai')` dans `MealLog.jsx`) pour ne pas alourdir le bundle principal. Les graphiques et la carte sont en SVG fait main : n'ajoute pas de librairie sans bonne raison. Après un `git pull` qui ajoute une dépendance, lance `npm ci` avant `npm run build`.
 
 ## Code partagé avec planV-lo
 
@@ -106,7 +112,7 @@ Ces fichiers sont **identiques octet pour octet** à ceux de `../planVelo` : `sr
 
 - Si tu modifies l'un d'eux, applique la même modification dans l'autre projet (et déploie les deux), ou signale l'écart.
 - Ce qui est propre à chaque plan va dans `reviewSpec.js`, `fuel.js` et `plan.js`.
-- **Propres à veloNoeVpt** (n'existent pas dans planV-lo) : `nutrition.js`, `portion.js`, `meals.js`, `foodDb.js`, `Nutrition.jsx` et `Progress.jsx`.
+- **Propres à veloNoeVpt** (n'existent pas dans planV-lo) : `nutrition.js`, `portion.js`, `journal.js`, `photos.js`, `ai.js`, `aiKey.js`, `meals.js`, `foodDb.js`, `Nutrition.jsx`, `MealLog.jsx` et `Progress.jsx`.
 
 ## Données du plan (`src/data/plan.js`)
 
@@ -162,8 +168,12 @@ Ces fichiers sont **identiques octet pour octet** à ceux de `../planVelo` : `sr
 | `nutri.gym` | muscu forcée pour un jour donné : `{date: {off:true} \| {type, min}}` |
 | `nutri.calc` | dernier texte saisi dans le calculateur, par créneau |
 | `nutri.favs` | repas favoris du calculateur (8 max) |
+| `nutri.log` | journal des repas `{date: [{id, t, slot, name, detail, foodId?, photo?, ai?, kcal, P, C, F}]}`, 180 jours gardés |
+| `ai.key` | clé API Anthropic (secret : jamais ailleurs) |
 
-Si tu ajoutes une donnée persistante, passe par `load` et `save` de `lib/storage.js`. Ajoute-la aussi à la sauvegarde `.json` de `Settings.jsx` si l'utilisateur doit pouvoir l'exporter.
+Les **photos** des repas ne sont pas dans le `localStorage` (trop lourdes) mais dans la base IndexedDB `velonoevpt-photos`, magasin `photos`. L'entrée du journal ne garde que l'identifiant de la photo. Supprimer une entrée, ou la purge des entrées de plus de 180 jours, supprime aussi la photo.
+
+Si tu ajoutes une donnée persistante, passe par `load` et `save` de `lib/storage.js`. Ajoute-la aussi à la sauvegarde `.json` de `Settings.jsx` si l'utilisateur doit pouvoir l'exporter. Cette sauvegarde inclut déjà `nutrition: {profile, weights, gym, journal}`, mais ni la clé IA ni les photos.
 
 ## Strava (`lib/strava.js`)
 
@@ -246,14 +256,26 @@ Si tu ajoutes une donnée persistante, passe par `load` et `save` de `lib/storag
 - **Ordre des sections dans l'écran** :
   1. profil ;
   2. choix du jour (aujourd'hui, demain, +2) ;
-  3. kcal, avec la répartition et le choix de muscu (GymPicker) ;
-  4. eau ;
-  5. autour de la séance ;
-  6. **MealCalc** ;
-  7. idées de repas ;
-  8. suivi du poids ;
-  9. « Rester performant ».
-- À l'Accueil, une carte compacte « 🍽️ Nutrition du jour » renvoie vers l'onglet `food`.
+  3. kcal, avec la répartition et le choix de muscu (GymPicker), et « Mangé X kcal · reste Y kcal » dès qu'il y a des entrées dans le journal ;
+  4. **MealLog** (journal des repas) ;
+  5. eau ;
+  6. autour de la séance ;
+  7. **MealCalc** (calculateur de portions, avec un bouton « ✅ J'ai mangé ça » qui ajoute le résultat au journal) ;
+  8. idées de repas ;
+  9. suivi du poids ;
+  10. « Rester performant ».
+- À l'Accueil, une carte compacte « 🍽️ Nutrition du jour » affiche l'objectif et ce qui reste à manger, et renvoie vers l'onglet `food`.
+
+## Journal des repas (`MealLog.jsx`, `journal.js`, `photos.js`, `ai.js`)
+
+- On choisit un créneau, on décrit le repas en texte libre et/ou on ajoute une **photo du plat**. L'app affiche une estimation ligne par ligne (quantités modifiables), puis on l'ajoute au journal du jour.
+- **Sans IA** : `parseMeal` puis `estimateMeal` donnent les quantités écrites, ou à défaut une portion normale ajustée par les mots « gros », « un peu »… La photo est seulement gardée avec le repas.
+- **Avec IA** (si une clé est enregistrée) : le bouton « ✨ Analyser avec l'IA » appelle `analyzeMeal({text, imageBase64})`.
+  - Modèle `claude-opus-5-5` via `client.beta.messages.create`, avec sortie JSON structurée (`output_config.format` + schéma) et `dangerouslyAllowBrowser: true` (la clé appartient à l'utilisateur et reste chez lui).
+  - Renvoie `{note, items[{name, g, kcal, P, C, F}]}`. Les erreurs de clé, de quota et de réseau sont traduites en messages français.
+  - La photo est compressée avant l'envoi (`compressImage` : 1024 px max, JPEG qualité 0,75).
+- Raccourcis : réajouter un repas récent en un tap (`recentEntries`), et « 🍌 + Ravito de la sortie » qui ajoute les glucides du ravito (`n.bikeCarbs`).
+- Avant de toucher à l'appel IA (modèle, paramètres, SDK), consulte la documentation à jour de l'API Claude plutôt que ta mémoire.
 
 ## Calculateur de portions (`portion.js`, `foodDb.js`, `MealCalc` dans `Nutrition.jsx`)
 
@@ -264,21 +286,21 @@ Si tu ajoutes une donnée persistante, passe par `load` et `save` de `lib/storag
   - C : `(C − bikeCarbs) × part` ;
   - F : `F × part`.
   - Le créneau est choisi automatiquement selon l'heure.
-- **`parseMeal(text)`** :
-  1. `norm` passe en minuscules, enlève les accents et remplace œ par oe ;
-  2. les **plats composés** (`DISHES` : bolognaise, carbonara, lasagnes, chili, burger, poke…) sont d'abord remplacés par leurs ingrédients ;
-  3. les alias d'aliments sont reconnus du plus long au plus court, avec pluriels en s/x ;
-  4. les quantités imposées sont lues : « 150 g », « 2 oeufs » (via `unit`), « 1 scoop », « 2 c a s », « 20 cl ».
-  - Renvoie `{items[{food, qty}], unknown, dishes}`. Les mots inconnus (hors `STOP`) sont affichés comme « Pas reconnu (ignoré) ».
-- **Format d'un aliment dans `FOOD_DB`** : `F(id, nom, aliases[], kcal, P, G, L /100 g, cat, {raw, rawMeat, unit:[nom, g], scoop, min, max, def})`.
-  - Catégories : `p` protéines, `c` glucides, `f` lipides, `v` légumes, `x` sauce ou condiment (quantité fixe).
+- **`parseMeal(text)`** comprend des phrases libres comme « 2 steaks au fromage de 120 g chacun avec quelques pommes de terre et de la salade » :
+  1. normalisation (`norm`, `prep`) : minuscules, sans accents, œ → oe, « 2steaks » → « 2 steaks », « c. à s. » → `cas`. Les mots de liaison (`FILLER` : de, la, au, avec…) sont ignorés et les pluriels ramenés au singulier, si bien que « pâtes à la bolognaise » = « pâtes bolognaise » ;
+  2. reconnaissance des aliments **et des plats** de `ALL_FOODS`, alias le plus long d'abord ;
+  3. quantités placées avant ou après l'aliment : poids et volumes (g, kg, ml, cl, dl, l), cuillères (`cas`, `cac`), scoop, tranche, poignée, portion, pièces (« 2 steaks », « 3 œufs », nombres en lettres), « chacun » (2 × 120 g), et multiplicateurs (`MULT` : un peu ×0,5, gros ×1,3, double ×2…).
+  - Renvoie `{items[{food, qty, count, mult, explicit}], unknown, dishes}`. Les mots inconnus (hors `STOP`) sont affichés comme « Pas reconnu (ignoré) ».
+- `estimateMeal(items)` (pour le journal) donne les quantités sans chercher à atteindre une cible. `searchFoods(query)` cherche un aliment ou un plat en tolérant une faute de frappe (les plats passent devant). `defaultGrams` et `macrosFor` donnent la portion par défaut et les macros pour un poids.
+- **Format d'un aliment dans `FOOD_DB`** : `F(id, nom, aliases[], kcal, P, G, L /100 g, cat, {raw, rawMeat, unit:[nom, g], slice, scoop, ml, min, max, def})`.
+  - Catégories : `p` protéines, `c` glucides, `f` lipides, `v` légumes, `x` sauce ou condiment (quantité fixe), `d` plat complet.
   - `CAT_BOUNDS` donne les bornes par défaut de chaque catégorie.
   - `raw` est le facteur cuit → cru (féculents). `rawMeat` sert à la viande (÷ 0,75).
-  - **Un alias ne doit pas être aussi un nom de plat dans `DISHES`.** Par exemple, « bolognaise » a été retiré des alias de `boeuf`.
-- **Format d'un plat dans `DISHES`** : `[[alias…], 'Nom affiché', 'ingrédients sous forme normalisée']`. Les ingrédients doivent être des alias existants de `FOOD_DB`. Si le plat se mange avec un féculent qui n'est pas dans la sauce (comme « pâtes au thon »), mets-le dans l'expansion.
+- **Plats complets (`DISH_DB`)** : `D(id, nom, aliases[], kcal, P, G, L /100 g, portion g, {unit, whole, ml, veg})`. Un plat (lasagnes, spaghetti bolognaise, carbonara, burger, poke…) reste **un seul aliment** avec les macros moyennes du plat entier ; il n'est plus décomposé en ingrédients. Ses bornes vont de 0,4 à 1,8 × la portion. `veg: true` signale qu'il contient déjà des légumes.
+  - Un même alias ne doit pas exister à la fois dans un plat et dans un aliment : le plus long gagne, mais l'ambiguïté donne des résultats surprenants. Mets dans les alias du plat les formes courantes (« pates bolognaise », « spaghetti bolo »…).
 - **`solvePortions(items, target)`** : moindres carrés bornés par descente coordonnée sur P, C, F et kcal (poids 1 ; 0,8 ; 0,4 ; 1,2). La solution est tirée vers les portions par défaut, fortement pour les légumes. Les quantités imposées et les `x` sont fixes. Les résultats sont ensuite arrondis à des valeurs lisibles (unités, œufs par 50 g, pas de 5 ou 10 g).
 - `portionAdvice` produit les conseils : pas de féculent, peu de protéines, pas de légumes (déjeuner et dîner), repas trop maigre (astuce huile), écart de ±15 % avec la cible.
-- **Pour ajouter un aliment ou un plat** : modifie `foodDb.js` uniquement. Teste ensuite quelques phrases, soit dans l'app, soit avec un petit script node, par exemple un bundle esbuild de `portion.js` dans le dossier scratchpad.
+- **Pour ajouter un aliment ou un plat** : modifie `foodDb.js` uniquement (`FOOD_DB` ou `DISH_DB`). Teste ensuite quelques phrases, soit dans l'app, soit avec un petit script node, par exemple un bundle esbuild de `portion.js` dans le dossier scratchpad.
 
 ## Autres écrans
 
@@ -287,7 +309,7 @@ Si tu ajoutes une donnée persistante, passe par `load` et `save` de `lib/storag
   - séance du jour avec `DayDetail` et le ravito ;
   - **Review du jour** ;
   - « prochaine séance » ;
-  - carte Nutrition du jour ;
+  - carte Nutrition du jour (objectif et reste à manger) ;
   - `CheckIn` du matin (FC au réveil comparée à `settings.restHr`, malade, douleurs → règles d'adaptation) ;
   - part du temps en Z1+Z2 (objectif ~80 %) ;
   - graphique des 12 semaines ;
@@ -300,7 +322,7 @@ Si tu ajoutes une donnée persistante, passe par `load` et `save` de `lib/storag
   - test B : vitesse à 150 bpm ;
   - historique sur 12 semaines.
 - **Guide** : contenu statique tiré de `plan.js` (zones calculées avec la FCS de l'utilisateur).
-- **Réglages** : identifiants Strava et connexion, FCS / FC max / FC au réveil, préférences de ravito, installation de la PWA, exports `.ics` (calendrier des séances), `.csv` (activités) et `.json` (sauvegarde complète).
+- **Réglages** : identifiants Strava et connexion, FCS / FC max / FC au réveil, préférences de ravito, clé API Anthropic pour l'analyse IA (optionnelle), installation de la PWA, exports `.ics` (calendrier des séances), `.csv` (activités) et `.json` (sauvegarde complète).
 
 ## Conventions de code
 
@@ -318,11 +340,12 @@ Si tu ajoutes une donnée persistante, passe par `load` et `save` de `lib/storag
 - **Changer ce qu'une séance attend dans la review** : `reviewSpec.js`. Pour changer la notation elle-même : `reviewCore.js` (partagé avec planV-lo).
 - **Changer le calcul des calories, macros ou de l'eau** : `dayNeeds` dans `nutrition.js`.
 - **Ajouter une idée de repas** : `MEALS` dans `data/meals.js`. Ses aliments doivent exister dans `FOODS`, la liste des idées de repas, distincte de `FOOD_DB`.
-- **Ajouter un aliment ou un plat au calculateur** : `FOOD_DB` / `DISHES` dans `data/foodDb.js`.
+- **Ajouter un aliment ou un plat (calculateur et journal)** : `FOOD_DB` / `DISH_DB` dans `data/foodDb.js`.
+- **Changer l'analyse IA des repas** : `lib/ai.js` (prompt, schéma JSON, modèle).
 - **Ajouter un onglet** : `TABS` et le rendu conditionnel dans `App.jsx`.
 - **Ajouter un champ Strava** : `slim()` dans `strava.js`.
 
 ## Vérifié et non vérifié
 
 - **Vérifié** : le build passe. Ont été testés dans l'aperçu avec des données fictives : les reviews (séances prévues et hors plan), la nutrition (objectifs, muscu via Strava, jours habituels et choix du jour) et le calculateur (une quinzaine de plats). Le déploiement est en ligne.
-- **Non vérifié** : le parcours avec un vrai compte Strava de bout en bout depuis les dernières fonctionnalités, et le fonctionnement hors ligne.
+- **Non vérifié** : le parcours avec un vrai compte Strava de bout en bout depuis les dernières fonctionnalités, le fonctionnement hors ligne, et l'analyse IA avec une vraie clé (le journal, l'IA et les photos ont été ajoutés dans les commits du 14 et du 15/12).
