@@ -119,7 +119,8 @@ const slice = (arr, a, b) => arr.slice(Math.max(0, a), Math.min(arr.length, b + 
 const nz = (a) => a.filter((x) => x > 0)
 
 // Détection des blocs d'effort (puissance si capteur, sinon FC)
-function findReps(B, zones, reps) {
+// pz : zones de puissance (vélo aux watts) → les blocs sont jugés en watts au lieu de la FC
+function findReps(B, zones, reps, pz) {
   const repBins = Math.round(reps.dur / BIN)
   let segs, mode
   if (B.has.w) {
@@ -138,6 +139,22 @@ function findReps(B, zones, reps) {
     segs = [...segs].sort((x, y) => score(y) - score(x)).slice(0, reps.n).sort((x, y) => x.a - y.a)
   }
   const lagBins = 12 // la FC met ~1 min à monter
+  if (mode === 'w' && pz) {
+    const zi = Math.min(reps.zone, 4)
+    const lo = pz[zi].bpmLo, hi = zi >= 4 ? null : pz[zi].bpmHi - 1
+    const list = segs.map((s) => {
+      const ws = slice(B.W, s.a, s.b), hrs = nz(slice(B.H, Math.min(s.a + lagBins, s.b), s.b + 6))
+      return {
+        a: s.a, b: s.b, dur: sum(slice(B.D, s.a, s.b)),
+        hr: hrs.length ? Math.round(mean(hrs)) : null, hrMax: hrs.length ? Math.max(...hrs) : null,
+        inZone: ws.filter((w) => w >= lo && (hi == null || w <= hi)).length / ws.length,
+        above: hi == null ? 0 : ws.filter((w) => w > hi).length / ws.length,
+        w: Math.round(mean(ws)),
+        cad: B.has.cad ? Math.round(mean(nz(slice(B.C, s.a, s.b)))) : null
+      }
+    })
+    return { mode, list, lo, hi, unit: 'W' }
+  }
   const list = segs.map((s) => {
     const dur = sum(slice(B.D, s.a, s.b)) + (mode === 'hr' ? 45 : 0)
     const hrA = mode === 'w' ? Math.min(s.a + lagBins, s.b) : s.a
@@ -154,7 +171,7 @@ function findReps(B, zones, reps) {
       cad: B.has.cad ? Math.round(mean(nz(slice(B.C, s.a, s.b)))) : null
     }
   })
-  return { mode, list, lo: reps.hrLo ?? zones[Math.min(reps.zone, 4)].bpmLo, hi: reps.hrHi ?? (reps.zone >= 4 ? null : zones[reps.zone].bpmHi - 1) }
+  return { mode, list, lo: reps.hrLo ?? zones[Math.min(reps.zone, 4)].bpmLo, hi: reps.hrHi ?? (reps.zone >= 4 ? null : zones[reps.zone].bpmHi - 1), unit: 'bpm' }
 }
 
 function countDrills(B, kind) {
@@ -170,11 +187,12 @@ function countDrills(B, kind) {
   return null
 }
 
-// Métriques globales
-function metrics(B, zones) {
+// Métriques globales (temps par zone de FC, ou de puissance lissée sur 30 s si pw)
+function metrics(B, zones, pw) {
   const dur = sum(B.D)
   const zoneSecs = zones.map(() => 0)
-  if (B.has.hr) B.H.forEach((h, i) => { if (h) zoneSecs[zoneOf(h, zones)] += B.D[i] })
+  if (pw) roll(B.W).forEach((w, i) => { zoneSecs[zoneOf(w, zones)] += B.D[i] })
+  else if (B.has.hr) B.H.forEach((h, i) => { if (h) zoneSecs[zoneOf(h, zones)] += B.D[i] })
   const zt = sum(zoneSecs)
   const share = zoneSecs.map((s) => (zt ? s / zt : 0))
   const hrs = nz(B.H)
@@ -234,13 +252,15 @@ function workedList(m, extra) {
 
 // ---------- 2. Review ----------
 // spec : séance prévue (null si hors plan) → { kind, title, min, km?, maxZone, capHr?, avgHr?, reps?, testDur?, drills?, cad?, hrTarget?, ftp? }
-// ctx  : { acts, bins, zones, rpe, ef: {now, ref, n, basis}, prev, next, restDay, sport }
+// ctx  : { acts, bins, zones, pz?, rpe, ef: {now, ref, n, basis}, prev, next, restDay, sport }
+//        pz : zones de puissance → à vélo avec capteur, l'intensité est jugée en watts
 export function reviewSession(spec, ctx) {
   const { acts, zones } = ctx
   const planned = !!spec && spec.kind !== 'rest'
   const realBins = (ctx.bins || []).filter(Boolean)
   const B = mergeBins(acts.map((a, i) => ctx.bins?.[i] || summaryBins(a)))
-  const m = metrics(B, zones)
+  const pz = ctx.sport !== 'run' && ctx.pz && B.has.w ? ctx.pz : null
+  const m = metrics(B, pz || zones, !!pz)
   const longest = acts.reduce((x, a, i) => (!x || a.moving_time > acts[x.i].moving_time ? { i } : x), null)
   const dec = longest ? decoupling(ctx.bins?.[longest.i], acts[longest.i]) : null
   const kmDone = sum(acts.map((a) => (a.distance || 0) / 1000))
@@ -251,7 +271,7 @@ export function reviewSession(spec, ctx) {
   const good = [], improve = [], next = [], progress = [], data = []
   const parts = {}
   const kind = spec?.kind === 'rest' ? null : spec?.kind
-  const z = zones
+  const z = pz || zones
 
   const drills = {
     sprints: !isRun && realBins.length ? countDrills(B, 'sprints') : null,
@@ -278,18 +298,19 @@ export function reviewSession(spec, ctx) {
 
   // --- Intensité
   const hasHr = B.has.hr
+  const hasI = hasHr || !!pz // de quoi juger l'intensité : FC ou puissance
   let I = null, repInfo = null
   const shareAbove = (zi) => sum(m.share.slice(zi))
-  if (planned && !hasHr && ctx.rpe) {
+  if (planned && !hasI && ctx.rpe) {
     I = STEADY.includes(kind) || kind === 'run' ? (ctx.rpe <= 4 ? 1 : ctx.rpe === 5 ? 0.7 : 0.4) : (ctx.rpe >= 7 ? 1 : 0.6)
     parts.intensity = { v: I, note: `Évaluée au ressenti (RPE ${ctx.rpe}) : pas de FC` }
-  } else if (planned && hasHr) {
+  } else if (planned && hasI) {
     let base = 1, baseNote = ''
     const allowed = spec.maxZone ?? 1
     let above = shareAbove(allowed + 1)
     // séances avec blocs : le temps des blocs n'est pas compté comme « trop dur »
     if (spec.reps) {
-      repInfo = findReps(B, z, spec.reps)
+      repInfo = findReps(B, zones, spec.reps, pz)
       const repSecs = sum(repInfo.list.map((r) => r.dur))
       above = Math.max(0, above - repSecs / Math.max(1, m.dur))
     }
@@ -306,12 +327,14 @@ export function reviewSession(spec, ctx) {
       baseNote = `${pct(1 - above)} du temps ${spec.reps ? 'hors blocs ' : ''}en ${allowed === 0 ? 'Z1' : 'Z1–' + zname}`
       if (above <= tol) good.push(`Intensité maîtrisée : ${pct(1 - above)} du temps${spec.reps ? ' hors blocs' : ''} en ${allowed === 0 ? 'Z1' : 'Z1–' + zname}.`)
       else improve.push(`${pct(above)} du temps${spec.reps ? ' hors blocs' : ''} au-dessus de ${zname} (objectif < ${pct(tol)}). ${kind === 'recup' ? 'Une récup doit rester vraiment facile : tout petit braquet, même en côte.' : 'Dans les bosses : petit braquet, et accepte de monter lentement.'}`)
-      if (spec.capHr && hasHr && !spec.reps) {
-        const secsOver = sum(B.H.map((h, i) => (h > spec.capHr ? B.D[i] : 0)))
-        if (secsOver > 120) { base -= Math.min(0.25, secsOver / 2400); improve.push(`${fmtSecs(secsOver)} au-dessus de ${spec.capHr} bpm (plafond de la séance).`) }
-        else good.push(`Plafond de ${spec.capHr} bpm respecté.`)
+      const cap = pz ? spec.capW : hasHr ? spec.capHr : null, unit = pz ? 'W' : 'bpm'
+      if (cap && !spec.reps) {
+        const series = pz ? roll(B.W) : B.H
+        const secsOver = sum(series.map((h, i) => (h > cap ? B.D[i] : 0)))
+        if (secsOver > 120) { base -= Math.min(0.25, secsOver / 2400); improve.push(`${fmtSecs(secsOver)} au-dessus de ${cap} ${unit} (plafond de la séance).`) }
+        else good.push(`Plafond de ${cap} ${unit} respecté.`)
       }
-      if (spec.avgHr && m.avgHr) {
+      if (spec.avgHr && m.avgHr && !pz) {
         const [lo, hi] = spec.avgHr, a = m.avgHr
         if (a >= lo && a <= hi) good.push(`FC moyenne ${Math.round(a)} bpm, dans la cible ${lo}–${hi}.`)
         else { base -= Math.min(0.3, (a > hi ? a - hi : lo - a) * 0.03); improve.push(`FC moyenne ${Math.round(a)} bpm, ${a > hi ? 'au-dessus' : 'en dessous'} de la cible ${lo}–${hi}.`) }
@@ -332,25 +355,30 @@ export function reviewSession(spec, ctx) {
       const durS = L.length ? mean(L.slice(0, n).map((r) => clamp(r.dur / (dur * 0.85)))) : 0
       const zs = L.filter((r) => r.inZone != null)
       let zoneS = null
-      if (zs.length) zoneS = spec.reps.zone >= 4 ? zs.filter((r) => r.hrMax >= repInfo.lo).length / zs.length : mean(zs.map((r) => clamp(r.inZone / 0.7)))
+      const hitRep = (r) => (repInfo.unit === 'W' ? r.w >= repInfo.lo * 0.97 : r.hrMax >= repInfo.lo)
+      if (zs.length) zoneS = spec.reps.zone >= 4 ? zs.filter(hitRep).length / zs.length : mean(zs.map((r) => clamp(r.inZone / 0.7)))
       const rep = zoneS == null ? 0.6 * cnt + 0.4 * durS : 0.4 * cnt + 0.25 * durS + 0.35 * zoneS
       I = 0.65 * rep + 0.35 * base
-      parts.reps = { v: rep, note: `${L.length} bloc${L.length > 1 ? 's' : ''} détecté${L.length > 1 ? 's' : ''} pour ${n} prévus${repInfo.mode === 'hr' ? ' (détection par FC)' : ''}` }
+      parts.reps = { v: rep, note: `${L.length} bloc${L.length > 1 ? 's' : ''} détecté${L.length > 1 ? 's' : ''} pour ${n} prévus${repInfo.mode === 'hr' ? ' (détection par FC)' : repInfo.unit === 'W' ? ' (jugés en watts)' : ''}` }
       if (!L.length) improve.push(`Aucun bloc de ${fmtRep(dur)} détecté : ${B.summary ? 'analyse détaillée indisponible (connexion Strava ou données manquantes).' : 'les blocs étaient-ils assez intenses et continus ?'}`)
       else {
         if (L.length >= n) good.push(`${n} blocs sur ${n} réalisés.`)
         else improve.push(`${L.length} bloc${L.length > 1 ? 's' : ''} sur ${n} : ${n - L.length} manquant${n - L.length > 1 ? 's' : ''} (ou pas assez marqué${n - L.length > 1 ? 's' : ''} pour être détecté${n - L.length > 1 ? 's' : ''}).`)
         const short = L.filter((r) => r.dur < dur * 0.8)
         if (short.length) improve.push(`${short.length} bloc${short.length > 1 ? 's' : ''} plus court${short.length > 1 ? 's' : ''} que ${fmtRep(dur)}.`)
+        const u = repInfo.unit
         if (spec.reps.zone >= 4) {
-          const hit = L.filter((r) => r.hrMax && r.hrMax >= repInfo.lo).length
-          if (hit === L.length) good.push(`FC ≥ ${repInfo.lo} bpm atteinte sur toutes les répétitions : la zone VO2max a bien été touchée.`)
+          const hit = L.filter((r) => (u === 'W' ? r.w : r.hrMax) && hitRep(r)).length
+          if (u === 'W') {
+            if (hit === L.length) good.push(`Toutes les répétitions à ${repInfo.lo} W ou plus : la zone VO2max a bien été touchée.`)
+            else improve.push(`${hit}/${L.length} répétitions à ${repInfo.lo} W ou plus : vise un peu plus haut, régulier du début à la fin.`)
+          } else if (hit === L.length) good.push(`FC ≥ ${repInfo.lo} bpm atteinte sur toutes les répétitions : la zone VO2max a bien été touchée.`)
           else improve.push(`FC ≥ ${repInfo.lo} bpm atteinte sur ${hit}/${L.length} répétitions : pars un peu plus fort, régulier, assis.`)
         } else if (zs.length) {
           const inZ = mean(zs.map((r) => r.inZone)), ab = mean(zs.map((r) => r.above || 0))
-          if (inZ >= 0.65) good.push(`${pct(inZ)} du temps des blocs dans la cible ${repInfo.lo}–${repInfo.hi} bpm.`)
-          else if (ab > 0.25) improve.push(`Blocs trop intenses : ${pct(ab)} du temps au-dessus de ${repInfo.hi} bpm. Pars plus prudemment, la FC monte en retard.`)
-          else improve.push(`Seulement ${pct(inZ)} du temps des blocs dans ${repInfo.lo}–${repInfo.hi} bpm : un peu trop facile, monte d'un cran.`)
+          if (inZ >= 0.65) good.push(`${pct(inZ)} du temps des blocs dans la cible ${repInfo.lo}–${repInfo.hi} ${u}.`)
+          else if (ab > 0.25) improve.push(`Blocs trop intenses : ${pct(ab)} du temps au-dessus de ${repInfo.hi} ${u}. ${u === 'W' ? 'Pars un cran plus bas et tiens la puissance jusqu\'au bout.' : 'Pars plus prudemment, la FC monte en retard.'}`)
+          else improve.push(`Seulement ${pct(inZ)} du temps des blocs dans ${repInfo.lo}–${repInfo.hi} ${u} : un peu trop facile, monte d'un cran.`)
         }
         data.push(['Blocs', L.map((r, i) => `#${i + 1} ${fmtRep(r.dur)}${r.w ? ` · ${r.w} W` : ''}${r.hr ? ` · ${r.hr} bpm` : ''}${r.hrMax && spec.reps.zone >= 4 ? ` (max ${r.hrMax})` : ''}`).join('\n')])
       }
@@ -404,8 +432,8 @@ export function reviewSession(spec, ctx) {
         ctx.out && (ctx.out.testBSpeed = Math.round(spd * 10) / 10)
       } else { I *= 0.7; improve.push(`Seulement ${fmtSecs(secs)} autour de ${t} bpm : il faut ~20 min stables pour que le test soit comparable.`) }
     }
-    parts.intensity = { v: I, note: baseNote || 'FC' }
-  } else if (planned && !hasHr) {
+    parts.intensity = { v: I, note: (baseNote || 'FC') + (pz ? ' (zones de puissance)' : '') }
+  } else if (planned && !hasI) {
     parts.intensity = null
     improve.push('Pas de fréquence cardiaque : intensité non vérifiable. Note ton ressenti (RPE) ci-dessous.')
   }
@@ -481,7 +509,7 @@ export function reviewSession(spec, ctx) {
   if (!planned) {
     const [z1, z2, z3, z4, z5] = m.share
     if (isRun) inferred = 'run'
-    else if (!hasHr) inferred = 'free'
+    else if (!hasI) inferred = 'free'
     else if (z4 + z5 >= 0.08) inferred = z5 >= 0.04 ? 'vo2' : 'seuil'
     else if (z3 >= 0.2) inferred = 'tempo'
     else if (z1 >= 0.7) inferred = 'recup'
@@ -501,8 +529,8 @@ export function reviewSession(spec, ctx) {
     let s = 7.5
     const z3 = m.share[2]
     if (ctx.sport === 'other') s = 7.5
-    else if (hasHr && !isRun) {
-      const blocks = inferred === 'tempo' && !B.summary ? findReps(B, z, { n: 12, dur: 300, zone: 2 }).list.filter((r) => r.dur >= 240) : []
+    else if (hasI && !isRun) {
+      const blocks = inferred === 'tempo' && !B.summary ? findReps(B, zones, { n: 12, dur: 300, zone: 2 }, pz).list.filter((r) => r.dur >= 240) : []
       if (blocks.length >= 2) {
         label = `Sortie avec ${blocks.length} blocs tempo`
         good.push(`${blocks.length} blocs structurés détectés (${blocks.map((r) => fmtRep(r.dur)).join(', ')}) : du vrai travail de tempo, pas de la zone grise.`)
@@ -513,7 +541,7 @@ export function reviewSession(spec, ctx) {
     }
     if (ex.length) s += (mean(ex) - 0.7) * 3
     if (ctx.restDay) {
-      const easy = m.dur <= 75 * 60 && (!hasHr || m.share[0] + m.share[1] >= 0.9)
+      const easy = m.dur <= 75 * 60 && (!hasI || m.share[0] + m.share[1] >= 0.9)
       if (easy) { good.push('Jour de repos prévu, mais sortie courte et facile : ça reste de la récupération active.'); s -= 0.5 }
       else { s -= 2; improve.push('C\'était un jour de repos : le repos fait partie de l\'entraînement, c\'est là que le corps assimile.') }
     }
@@ -535,6 +563,7 @@ export function reviewSession(spec, ctx) {
   if (B.summary) data.push(['Données', 'Résumé Strava seulement (analyse détaillée dès que les streams sont chargés)'])
   if (m.avgHr) data.push(['FC moyenne / max', `${Math.round(m.avgHr)} / ${maxHr || '—'} bpm`])
   if (m.np && B.has.w) data.push(['Puissance moy. / normalisée', `${Math.round(m.avgW)} / ${Math.round(m.np)} W`])
+  if (pz) data.push(['Zones', `Puissance (Z2 ${pz[1].bpmLo}–${pz[1].bpmHi - 1} W, seuil ${pz[3].bpmLo}–${pz[3].bpmHi - 1} W)`])
   if (m.avgCad && !isRun) data.push(['Cadence moyenne', `${Math.round(m.avgCad)} rpm`])
 
   return {

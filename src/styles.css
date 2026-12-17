@@ -530,3 +530,14 @@ textarea { resize: vertical; }
 .fold[open] > summary { margin-bottom: 10px; }
 .fold[open] .fold-chev { transform: rotate(90deg); }
 img.onb-logo { background: none; object-fit: contain; }
+
+/* ---------- Puissance (FTP) ---------- */
+.pw-set { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+.pw-head { display: flex; align-items: center; justify-content: space-between; gap: 8px 12px; flex-wrap: wrap; font-size: 14px; font-weight: 600; }
+.pw-set .field { margin-bottom: 0; max-width: 160px; }
+.pw-set p { margin: 0; }
+.ss-kpis small { font-size: 12px; }
+.check-row { display: flex; gap: 10px; align-items: flex-start; background: var(--card2); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; margin: 8px 0; cursor: pointer; }
+.check-row input { margin-top: 2px; flex-shrink: 0; }
+.check-row span { display: flex; flex-direction: column; gap: 2px; font-size: 14px; }
+.check-row small { color: var(--muted); font-size: 12px; }

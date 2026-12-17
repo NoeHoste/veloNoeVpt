@@ -54,10 +54,30 @@ export function zonesFor(fcs) {
   const los = ZONE_DEFS.map((z) => Math.round(fcs * z.lo))
   return ZONE_DEFS.map((z, i) => ({ ...z, bpmLo: los[i], bpmHi: i < los.length - 1 ? los[i + 1] : 250 }))
 }
+// ---------- Zones de puissance (en % de la FTP), mêmes 5 zones que la FC ----------
+// Même forme que les zones FC (bpmLo / bpmHi), mais en watts : le moteur de review les lit pareil
+export const POWER_DEFS = [0, 0.56, 0.76, 0.91, 1.06]
+export function powerZonesFor(ftp) {
+  if (!+ftp) return null
+  const los = POWER_DEFS.map((r) => Math.round(ftp * r))
+  return ZONE_DEFS.map((z, i) => ({ ...z, unit: 'W', bpmLo: los[i], bpmHi: i < los.length - 1 ? los[i + 1] : 3000 }))
+}
 export function zoneLabel(z, i) {
-  if (i === 0) return `< ${z.bpmHi} bpm`
-  if (i === 4) return `≥ ${z.bpmLo} bpm`
-  return `${z.bpmLo}–${z.bpmHi - 1} bpm`
+  const u = z.unit || 'bpm'
+  if (i === 0) return `< ${z.bpmHi} ${u}`
+  if (i === 4) return `≥ ${z.bpmLo} ${u}`
+  return `${z.bpmLo}–${z.bpmHi - 1} ${u}`
+}
+// Plage d'une cible « Z2 », « Z1–Z2 » ou « Z4 » en bpm ou en watts, ex. « 150–199 W »
+export function zoneRange(target, zones) {
+  const m = String(target || '').match(/Z(\d)(?:\s*[–-]\s*Z(\d))?/)
+  if (!m || !zones) return null
+  const a = zones[+m[1] - 1], b = zones[+(m[2] || m[1]) - 1]
+  if (!a || !b) return null
+  const u = a.unit || 'bpm'
+  if (+(m[2] || m[1]) === 5) return `≥ ${a.bpmLo} ${u}`
+  if (+m[1] === 1) return `< ${b.bpmHi} ${u}`
+  return `${a.bpmLo}–${b.bpmHi - 1} ${u}`
 }
 export function zoneIndex(hr, zones) {
   for (let i = zones.length - 1; i >= 0; i--) if (hr >= zones[i].bpmLo) return i

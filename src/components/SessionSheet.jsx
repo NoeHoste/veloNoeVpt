@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import Ico from './Icons'
-import { SPORTS, KIND, ZONE_COLORS, PHASES, GYM_SPLITS, GYM_DAYS, fmtMin, zoneLabel } from '../data/sports'
+import { SPORTS, KIND, ZONE_COLORS, PHASES, GYM_SPLITS, GYM_DAYS, fmtMin, zoneLabel, zoneRange } from '../data/sports'
 import { dayLong, dayLabel, ddmm, fmtKm, fmtDur, addDays, diffDays, mondayOf } from '../lib/stats'
 import { rebuildSession, EDIT_TYPES } from '../lib/planGen'
 import { replaceSession, moveSession, deleteSession, restoreSession } from '../lib/planStore'
@@ -111,7 +111,7 @@ function MovePanel({ s, plan, onPlan, onDone }) {
   )
 }
 
-export default function SessionSheet({ session: s, siblings = [], onSwitch, zones, setup, plan, onPlan, onClose, onOpenActivity, onEditFuel }) {
+export default function SessionSheet({ session: s, siblings = [], onSwitch, zones: hrZones, pzones, setup, plan, onPlan, onClose, onOpenActivity, onEditFuel }) {
   const [mode, setMode] = useState(null) // edit | move | del
   useEffect(() => setMode(null), [s.id])
   useEffect(() => {
@@ -124,6 +124,9 @@ export default function SessionSheet({ session: s, siblings = [], onSwitch, zone
   const z = zoneNum(s.target)
   const st = STATUS[s.status]
   const isGym = s.sport === 'gym'
+  // Vélo aux watts : zones de puissance ; sinon zones FC (pas de zones chiffrées en natation)
+  const zones = s.sport === 'bike' && pzones ? pzones : hrZones
+  const range = (t) => (s.sport === 'swim' ? null : zoneRange(t, zones))
 
   return (
     <div className="modal" onClick={onClose}>
@@ -144,7 +147,7 @@ export default function SessionSheet({ session: s, siblings = [], onSwitch, zone
           <div><span>Durée</span><b>{fmtMin(s.min)}</b></div>
           {s.km ? <div><span>Distance</span><b>~{fmtKm(s.km, s.sport === 'run' ? 1 : 0)} km</b></div> : null}
           {s.m ? <div><span>Distance</span><b>{(s.m / 1000).toLocaleString('fr-BE')} km</b></div> : null}
-          {!isGym && <div><span>Intensité</span><b style={{ color: ZONE_COLORS[z - 1] }}>{s.target}</b></div>}
+          {!isGym && <div><span>Intensité</span><b style={{ color: ZONE_COLORS[z - 1] }}>{s.target}</b>{range(s.target) && <small className="muted">{range(s.target)}</small>}</div>}
           {s.carbs > 0 && <div><span>Glucides</span><b>{s.carbs} g</b></div>}
         </div>
 
@@ -171,7 +174,7 @@ export default function SessionSheet({ session: s, siblings = [], onSwitch, zone
                 const n = zoneNum(x.zone)
                 return (
                   <li key={i} style={{ '--z': ZONE_COLORS[n - 1] }}>
-                    <div className="ss-step-top"><b>{x.label}</b><span>{x.min ? fmtMin(x.min) : x.dist ? `${x.dist} m` : ''} · <em>{x.zone}</em></span></div>
+                    <div className="ss-step-top"><b>{x.label}</b><span>{x.min ? fmtMin(x.min) : x.dist ? `${x.dist} m` : ''} · <em>{x.zone}</em>{range(x.zone) && <span className="muted"> · {range(x.zone)}</span>}</span></div>
                     {x.note && <div className="muted small">{x.note}</div>}
                   </li>
                 )
@@ -182,7 +185,7 @@ export default function SessionSheet({ session: s, siblings = [], onSwitch, zone
 
         {!isGym && s.sport !== 'swim' && zones && (
           <div className="ss-sec">
-            <h4>Tes zones</h4>
+            <h4>Tes zones {zones === pzones ? 'de puissance' : 'de FC'}</h4>
             <div className="zone-list">
               {zones.map((zz, i) => (
                 <div key={zz.id} className={'zone-row ' + (i === z - 1 ? 'on' : '')} style={{ '--z': ZONE_COLORS[i] }}>

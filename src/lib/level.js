@@ -60,7 +60,19 @@ export function evaluateLevels(activities, today = todayISO()) {
   // FC max observée (sports d'endurance) → estimation de la FC au seuil
   const hrs = recent.filter((a) => ['bike', 'run'].includes(sportOf(a)) && a.max_hr).map((a) => a.max_hr).sort((a, b) => b - a)
   const fcmax = hrs.length >= 3 ? Math.round(hrs[1]) : null // 2e valeur : écarte un pic aberrant
-  return { levels: out, fcmax, fcs: fcmax ? Math.round(fcmax * 0.91) : null, count: recent.length }
+  const pw = estimateFtp(recent)
+  return { levels: out, fcmax, fcs: fcmax ? Math.round(fcmax * 0.91) : null, count: recent.length, ftp: pw.ftp, powerRides: pw.rides }
+}
+
+// Estimation de la FTP à partir de la puissance normalisée des sorties avec capteur
+// (12 dernières semaines). Une sortie ne tient sa FTP que ~1 h : plus elle est longue,
+// plus sa puissance normalisée est en dessous de la FTP. On garde la meilleure estimation.
+export function estimateFtp(recent) {
+  const rides = recent.filter((a) => sportOf(a) === 'bike' && a.device_watts && (a.np || a.avg_watts) && a.moving_time >= 1200)
+  if (rides.length < 2) return { ftp: null, rides: rides.length }
+  const f = (min) => (min <= 30 ? 0.95 : min <= 70 ? 1 : min <= 150 ? 1.1 : 1.2)
+  const est = rides.map((a) => (a.np || a.avg_watts) * f(a.moving_time / 60)).sort((x, y) => y - x)
+  return { ftp: Math.round(est[Math.min(1, est.length - 1)] / 5) * 5, rides: rides.length } // 2e valeur : écarte un capteur mal calibré
 }
 
 export const fmtPace = (s) => (s ? `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}` : '—')

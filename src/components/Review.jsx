@@ -48,7 +48,7 @@ export function useReview(group, zones, all, streams) {
     const longest = [...acts].sort((a, b) => (b.moving_time || 0) - (a.moving_time || 0))[0]
     const out = {}
     const r = reviewSession(spec, {
-      acts, bins, zones, rpe, sport: group.sport, restDay: group.restDay, extraOnPlanned: group.extraOnPlanned,
+      acts, bins, zones, pz: group.pz, rpe, sport: group.sport, restDay: group.restDay, extraOnPlanned: group.extraOnPlanned,
       otherLabel: group.otherLabel, otherWhy: group.otherWhy, next: group.next,
       ef: group.sport === 'bike' ? efFor(longest, all || []) : null,
       prev: prevE ? { date: prevE[0], ...prevE[1] } : null, out

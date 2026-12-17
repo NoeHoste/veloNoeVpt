@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import { SPORTS, PHASES, KIND, fmtMin } from '../data/sports'
+import { SPORTS, PHASES, KIND, fmtMin, zoneRange } from '../data/sports'
 import { addDays, dayLong, ddmm, diffDays, fmtKm } from '../lib/stats'
 import { ReviewButton } from './Review'
 import { groupsForDate } from '../lib/reviewSpec'
@@ -11,7 +11,7 @@ import Ico from './Icons'
 
 const nf = (v) => Math.round(v).toLocaleString('fr-BE')
 
-function HeroSession({ s, onOpen, group, zones, all }) {
+function HeroSession({ s, onOpen, group, zones, pzones, all }) {
   const sp = SPORTS[s.sport]
   const done = s.status === 'done'
   return (
@@ -23,7 +23,7 @@ function HeroSession({ s, onOpen, group, zones, all }) {
           <div><b>{fmtMin(s.min)}</b><small>durée</small></div>
           {s.km ? <div><b>{fmtKm(s.km, s.sport === 'run' ? 1 : 0)} km</b><small>distance</small></div> : null}
           {s.m ? <div><b>{nf(s.m)} m</b><small>distance</small></div> : null}
-          {s.sport !== 'gym' && <div><b>{s.target}</b><small>intensité</small></div>}
+          {s.sport !== 'gym' && <div><b>{s.target}</b><small>{(s.sport === 'bike' && pzones && zoneRange(s.target, pzones)) || 'intensité'}</small></div>}
           {s.carbs > 0 && <div><b>{s.carbs} g</b><small>glucides</small></div>}
         </div>
       </button>
@@ -40,7 +40,7 @@ export default function Today({ stats, plan, setup, activities, excluded, onOpen
   const todays = stats.sessions.filter((s) => s.date === t)
   const next = stats.sessions.find((s) => s.date > t)
   const w = stats.curWeek
-  const groups = useMemo(() => groupsForDate(t, activities, excluded, stats.zones), [t, activities, excluded, stats.zones])
+  const groups = useMemo(() => groupsForDate(t, activities, excluded, stats.zones, stats.pzones), [t, activities, excluded, stats.zones, stats.pzones])
   const others = groups.filter((g) => !g.key.includes(':plan:'))
   const open = (s) => onOpen(s, todays.includes(s) ? todays : null)
 
@@ -83,7 +83,7 @@ export default function Today({ stats, plan, setup, activities, excluded, onOpen
       {stats.started && !stats.finished && (
         todays.length ? (
           <div className="stack">
-            {todays.map((s) => <HeroSession key={s.id} s={s} onOpen={open} zones={stats.zones} all={activities}
+            {todays.map((s) => <HeroSession key={s.id} s={s} onOpen={open} zones={stats.zones} pzones={stats.pzones} all={activities}
               group={todays.find((x) => x.sport === s.sport) === s ? groups.find((g) => g.key === `${t}:plan:${s.sport}`) : null} />)}
           </div>
         ) : (

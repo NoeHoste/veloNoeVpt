@@ -8,6 +8,7 @@ import { getConfig, setConfig, startAuth, isConnected, redirectUri } from '../li
 import { load, save } from '../lib/storage'
 import { ddmm, nextMonday, mondayOf, todayISO, addDays } from '../lib/dates'
 import SportIcon, { SportLabel } from './SportIcon'
+import PowerSettings from './PowerSettings'
 
 const num = (v) => (v === '' ? '' : +String(v).replace(',', '.'))
 const nf = (v, d = 0) => (+v).toLocaleString('fr-BE', { minimumFractionDigits: d, maximumFractionDigits: d })
@@ -77,7 +78,14 @@ function VolumePicker({ setup, sport, onChange }) {
       {p?.capped && <p className="alert warn small">Sur {n} jour{n > 1 ? 's' : ''}, les séances sont plafonnées : ton plan fera plutôt <b>~{fmtMin(p.total)}</b> par semaine. Ajoute un jour de {SPORTS[sport].label.toLowerCase()} pour atteindre {fmtMin(t.min)}.</p>}
       {p?.floored && <p className="alert warn small">C'est peu pour {n} séances : ton plan fera plutôt <b>~{fmtMin(p.total)}</b> par semaine. Retire un jour de {SPORTS[sport].label.toLowerCase()} ou monte le volume.</p>}
       {!t.ramp && <p className="muted small">C'est le volume de départ. Il progresse ensuite par blocs (jusqu'à +20 à 30 %), avec une semaine plus légère toutes les 4 semaines.</p>}
-      {t.tooHigh &&<p className="alert warn small">C'est <b>+{Math.round((t.min / t.cur - 1) * 100)} %</b> par rapport à ce que tu fais. {sport === 'run' ? 'En course, monter trop vite expose aux blessures. ' : ''}Le plan partira de ton volume actuel et montera progressivement{t.ramp ? ` (~${t.ramp} semaines de charge pour y arriver)` : ''}.</p>}
+      {t.rampNeeded > 0 && (
+        <label className="check-row">
+          <input type="checkbox" checked={t.fromStart} onChange={(e) => onChange({ fromStart: e.target.checked || undefined })} />
+          <span><b>Commencer directement à {fmt(cur)} par semaine</b><small>Sinon, le plan part de ce que tu fais en ce moment d'après Strava ({byKm ? fmtKmV((t.cur / 60) * t.kmh, sport) : fmtMin(t.cur)}) et monte petit à petit.</small></span>
+        </label>
+      )}
+      {t.tooHigh && !t.fromStart && <p className="alert warn small">C'est <b>+{Math.round((t.min / t.cur - 1) * 100)} %</b> par rapport à ce que tu fais. {sport === 'run' ? 'En course, monter trop vite expose aux blessures. ' : ''}Le plan partira de ton volume actuel et montera progressivement{t.ramp ? ` (~${t.ramp} semaines de charge pour y arriver)` : ''}.</p>}
+      {t.tooHigh && t.fromStart && <p className="alert warn small">C'est <b>+{Math.round((t.min / t.cur - 1) * 100)} %</b> par rapport à ce que tu fais d'après Strava, dès la 1re semaine. {sport === 'run' ? 'En course, c\'est un vrai risque de blessure. ' : ''}Si tu fais aussi du sport hors Strava, pas de souci ; sinon, écoute la fatigue.</p>}
       {!t.tooHigh && t.ramp > 0 && <p className="muted small">Le plan montera progressivement depuis ton volume actuel (~{t.ramp} semaine{t.ramp > 1 ? 's' : ''}).</p>}
     </>
   )
@@ -165,7 +173,7 @@ export default function Onboarding({ activities, connected, syncing, onSync, set
     const levels = { ...s.levels }
     s.sports.forEach((sp) => {
       const ev = evalRes?.levels?.[sp]
-      if (ev && (!levels[sp] || levels[sp].source === 'strava')) levels[sp] = { ...ev, n: levels[sp]?.source === 'strava' && levels[sp].manual ? levels[sp].n : ev.n, vol: levels[sp]?.vol, volKm: levels[sp]?.volKm, volUnit: levels[sp]?.volUnit }
+      if (ev && (!levels[sp] || levels[sp].source === 'strava')) levels[sp] = { ...ev, n: levels[sp]?.source === 'strava' && levels[sp].manual ? levels[sp].n : ev.n, vol: levels[sp]?.vol, volKm: levels[sp]?.volKm, volUnit: levels[sp]?.volUnit, fromStart: levels[sp]?.fromStart }
       else if (!levels[sp]) levels[sp] = { n: 2, source: 'self' }
     })
     upd({ levels })
@@ -402,6 +410,7 @@ export default function Onboarding({ activities, connected, syncing, onSync, set
               <label className="field">FC au seuil<input inputMode="numeric" value={settings.fcs || ''} onChange={(e) => setSettings({ ...settings, fcs: +e.target.value || '', manual: true })} /></label>
             </div>
             <p className="muted small">La FC au seuil (~91 % de la FC max) sert à calculer tes zones. Tu pourras l'affiner plus tard.</p>
+            {s.sports.includes('bike') && <PowerSettings settings={settings} setSettings={setSettings} estimate={evalRes ? { ftp: evalRes.ftp, rides: evalRes.powerRides } : null} />}
           </div>
         )}
       </div>

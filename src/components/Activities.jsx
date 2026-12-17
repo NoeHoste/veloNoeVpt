@@ -89,7 +89,10 @@ function zoneDistribution(hr, zones) {
   return counts.map((c) => c / hr.length)
 }
 
-export function ActivityDetail({ activity, onClose, excluded, setExcluded, zones: hrZones, activities = [] }) {
+// Moyenne glissante sur 30 points (≈ 30 s) : la puissance brute saute trop pour les zones
+const smooth30 = (arr) => { let s = 0; return arr.map((v, i) => { s += v || 0; if (i >= 30) s -= arr[i - 30] || 0; return s / Math.min(i + 1, 30) }) }
+
+export function ActivityDetail({ activity, onClose, excluded, setExcluded, zones: hrZones, pzones, activities = [] }) {
   const [sDone, setSDone] = useState(false)
   const [detail, setDetail] = useState(() => load('detail.' + activity.id, null))
   const [streams, setStreams] = useState(null)
@@ -109,6 +112,9 @@ export function ActivityDetail({ activity, onClose, excluded, setExcluded, zones
   const dist = streams?.distance?.data
   const hr = streams?.heartrate?.data
   const zones = hr ? zoneDistribution(hr, hrZones) : null
+  // Vélo aux watts : temps par zone de puissance
+  const pz = pzones && sportOf(activity) === 'bike' && streams?.watts?.data?.length ? pzones : null
+  const pzDist = pz ? zoneDistribution(smooth30(streams.watts.data), pz) : null
   const isEx = excluded.includes(a.id)
   const laps = detail?.laps || []
 
@@ -147,11 +153,18 @@ export function ActivityDetail({ activity, onClose, excluded, setExcluded, zones
           {stats.map(([l, v]) => <div key={l}><span>{l}</span><b>{v}</b></div>)}
         </div>
         {(() => {
-          const g = groupForActivity(activity, activities, excluded, hrZones)
+          const g = groupForActivity(activity, activities, excluded, hrZones, pzones)
           return g && sDone ? <div className="rv-wrap"><h4>Review de la séance</h4><ReviewCard group={g} zones={hrZones} all={activities} streams={streams ? { [activity.id]: streams } : null} defaultOpen /></div> : null
         })()}
         {(detail?.device_name || detail?.gear) && <p className="muted small">{[detail.gear, detail.device_name].filter(Boolean).join(' · ')}</p>}
 
+        {pzDist && (
+          <div className="zones-bar">
+            <h4>Temps par zone de puissance (FTP)</h4>
+            <div className="zbar">{pzDist.map((z, i) => z > 0 && <i key={i} style={{ width: `${z * 100}%`, background: ZONE_COLORS[i] }} title={`${pz[i].name} : ${Math.round(z * 100)} %`} />)}</div>
+            <div className="zlegend">{pzDist.map((z, i) => <span key={i}><i style={{ background: ZONE_COLORS[i] }} />Z{i + 1} {Math.round(z * 100)} %</span>)}</div>
+          </div>
+        )}
         {zones && (
           <div className="zones-bar">
             <h4>Temps par zone FC (FCS)</h4>
@@ -160,7 +173,7 @@ export function ActivityDetail({ activity, onClose, excluded, setExcluded, zones
           </div>
         )}
         {dist && hr && <StreamChart x={dist} y={hr} color="#e5484d" label="Fréquence cardiaque" unit="bpm" bands={hrZones.map((z, i) => ({ lo: z.bpmLo, hi: z.bpmHi, color: ZONE_COLORS[i] }))} />}
-        {dist && streams?.watts && <StreamChart x={dist} y={streams.watts.data} color="#e6c229" label="Puissance" unit="W" />}
+        {dist && streams?.watts && <StreamChart x={dist} y={streams.watts.data} color="#e6c229" label="Puissance" unit="W" bands={pz ? pz.map((z, i) => ({ lo: z.bpmLo, hi: Math.min(z.bpmHi, z.bpmLo * 1.5 + 50), color: ZONE_COLORS[i] })) : undefined} />}
         {dist && streams?.velocity_smooth && <StreamChart x={dist} y={streams.velocity_smooth.data.map((v) => v * 3.6)} color="#5b8def" label="Vitesse" unit="km/h" />}
         {dist && streams?.altitude && <StreamChart x={dist} y={streams.altitude.data} color="#8b95a5" label="Altitude" unit="m" />}
         {dist && streams?.cadence && <StreamChart x={dist} y={streams.cadence.data} color="#3fbf7f" label="Cadence" unit="rpm" />}

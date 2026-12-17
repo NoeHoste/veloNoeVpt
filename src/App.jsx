@@ -93,7 +93,7 @@ export default function App() {
     return () => { clearInterval(id); window.removeEventListener('hashchange', onHash); document.removeEventListener('visibilitychange', onVis); window.removeEventListener('online', on); window.removeEventListener('offline', off); window.removeEventListener('beforeinstallprompt', bip) }
   }, [sync])
 
-  const stats = useMemo(() => computeStats({ activities, excluded, hists, fcs: settings.fcs || DEFAULT_FCS, plan }), [activities, excluded, hists, settings.fcs, plan])
+  const stats = useMemo(() => computeStats({ activities, excluded, hists, fcs: settings.fcs || DEFAULT_FCS, ftp: settings.ftp, power: settings.basis === 'power', plan }), [activities, excluded, hists, settings.fcs, settings.ftp, settings.basis, plan])
   const install = async () => { if (!installPrompt) return; installPrompt.prompt(); await installPrompt.userChoice; setInstallPrompt(null) }
 
   const applyPlan = (s, p) => { setSetupState(s); storePlan(p); setPlanState(p); setEditing(null); goTo('home') }
@@ -140,10 +140,10 @@ export default function App() {
 
       {sheetSession && (
         <SessionSheet session={sheetSession} siblings={sheet.ids.map((id) => stats.sessions.find((x) => x.id === id)).filter(Boolean)}
-          onSwitch={(x) => setSheet({ ...sheet, id: x.id })} zones={stats.zones} setup={setup} plan={plan} onPlan={changePlan}
+          onSwitch={(x) => setSheet({ ...sheet, id: x.id })} zones={stats.zones} pzones={stats.pzones} setup={setup} plan={plan} onPlan={changePlan}
           onClose={() => setSheet(null)} onOpenActivity={(a) => { setSheet(null); setOpen(a) }} onEditFuel={() => { setSheet(null); editPlan('fuel') }} />
       )}
-      {open && <ActivityDetail activity={open} onClose={() => setOpen(null)} excluded={excluded} setExcluded={setExcluded} zones={stats.zones} activities={activities} />}
+      {open && <ActivityDetail activity={open} onClose={() => setOpen(null)} excluded={excluded} setExcluded={setExcluded} zones={stats.zones} pzones={stats.pzones} activities={activities} />}
 
       <nav className="tabs">
         {tabs.map(([k, l]) => (

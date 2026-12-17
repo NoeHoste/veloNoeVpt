@@ -41,8 +41,10 @@ export function weeklyTarget(setup, sport) {
   const byKm = lv.volUnit === 'km' && +lv.volKm > 0
   const min = byKm ? Math.max(15, Math.round((lv.volKm / kmh) * 60)) : +lv.vol || suggested
   const from = cur ? cur * 1.05 : min
-  const ramp = cur && min > from * 1.05 ? Math.ceil(Math.log(min / from) / Math.log(1 + RAMP[sport])) : 0 // semaines de charge pour y arriver
-  return { min, km: byKm ? +lv.volKm : (min / 60) * kmh, kmh, cur, suggested, ramp, custom: byKm || !!+lv.vol, fromStrava: !!cur, tooHigh: !!cur && min > cur * SAFE_JUMP[sport] }
+  const rampNeeded = cur && min > from * 1.05 ? Math.ceil(Math.log(min / from) / Math.log(1 + RAMP[sport])) : 0 // semaines de charge pour y arriver
+  // lv.fromStart : l'utilisateur veut son volume dès la 1re semaine, sans montée progressive
+  const ramp = lv.fromStart ? 0 : rampNeeded
+  return { min, km: byKm ? +lv.volKm : (min / 60) * kmh, kmh, cur, suggested, ramp, rampNeeded, fromStart: !!lv.fromStart && rampNeeded > 0, custom: byKm || !!+lv.vol, fromStrava: !!cur, tooHigh: !!cur && min > cur * SAFE_JUMP[sport] }
 }
 
 // Distance parcourue en 1 h d'endurance (km), pour passer d'un volume en km à un volume en temps

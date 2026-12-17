@@ -3,27 +3,29 @@ import { getPlan, sessionsOn } from './planStore'
 import { localDate, addDays, sportOf } from './stats'
 import { isKey } from '../data/sports'
 
-export function specFor(s, zones) {
+// pz : zones de puissance (vélo aux watts) → plafond en watts au lieu de la FC
+export function specFor(s, zones, pz) {
   if (!s) return null
+  const pw = s.sport === 'bike' && pz
   const b = { title: s.title, min: s.min, km: s.km || undefined }
   const keys = s.keys || []
   const drills = ['sprints', 'velo', 'force'].filter((k) => keys.includes(k))
   const reps = (zone) => (s.reps ? { n: s.reps.n, dur: s.reps.dur * 60, zone } : null)
-  const cap = zones[2].bpmLo + 5
+  const cap = pw ? { capW: pz[2].bpmLo + 10 } : { capHr: zones[2].bpmLo + 5 }
   switch (s.type) {
     case 'tempo': return { ...b, kind: 'tempo', maxZone: 1, reps: reps(2) }
     case 'seuil': {
       const r = reps(3)
-      if (r && r.dur >= 1200) r.hrHi = zones[3].bpmLo + 5
+      if (r && r.dur >= 1200 && !pw) r.hrHi = zones[3].bpmLo + 5
       return { ...b, kind: 'seuil', maxZone: 1, reps: r }
     }
     case 'vo2': case 'vma': return { ...b, kind: 'vo2', maxZone: 1, reps: reps(4) }
     case 'recup': return s.sport === 'run' ? { ...b, kind: 'run', capHr: zones[1].bpmLo + 5 } : { ...b, kind: 'recup', maxZone: 0 }
     default:
-      if (s.sport === 'run') return { ...b, kind: 'run', capHr: cap }
+      if (s.sport === 'run') return { ...b, kind: 'run', ...cap }
       if (s.type === 'souple') return { ...b, kind: 'endu', maxZone: 1, cad: [88, 102] }
-      if (s.type === 'longue') return { ...b, kind: 'long', maxZone: 1, capHr: cap, reps: reps(2), cad: [85, 95] }
-      return { ...b, kind: 'endu', maxZone: 1, capHr: cap, drills, cad: drills.includes('force') ? [75, 100] : [85, 95] }
+      if (s.type === 'longue') return { ...b, kind: 'long', maxZone: 1, ...cap, reps: reps(2), cad: [85, 95] }
+      return { ...b, kind: 'endu', maxZone: 1, ...cap, drills, cad: drills.includes('force') ? [75, 100] : [85, 95] }
   }
 }
 
@@ -43,7 +45,7 @@ function nextOf(date) {
   return { title: s.title, min: s.min, rest: false, hard: isKey(s) }
 }
 
-export function groupsForDate(date, activities, excluded = [], zones) {
+export function groupsForDate(date, activities, excluded = [], zones, pz = null) {
   const planned = sessionsOn(date).filter((s) => s.sport === 'bike' || s.sport === 'run')
   const acts = activities.filter((a) => localDate(a) === date && !excluded.includes(a.id)).sort((a, b) => a.start.localeCompare(b.start))
   if (!acts.length) return []
@@ -54,7 +56,7 @@ export function groupsForDate(date, activities, excluded = [], zones) {
     const mine = acts.filter((a) => sportOf(a) === s.sport && !taken.has(a.id))
     if (!mine.length) return
     mine.forEach((a) => taken.add(a.id))
-    groups.push({ key: `${date}:plan:${s.sport}`, date, spec: specFor(s, zones), acts: mine, sport: s.sport, next })
+    groups.push({ key: `${date}:plan:${s.sport}`, date, spec: specFor(s, zones, pz), acts: mine, sport: s.sport, next, pz: s.sport === 'bike' ? pz : null })
   })
   const anyPlan = sessionsOn(date).length > 0
   acts.filter((a) => !taken.has(a.id)).forEach((a) => {
@@ -62,12 +64,12 @@ export function groupsForDate(date, activities, excluded = [], zones) {
     const sport = sp === 'bike' || sp === 'run' ? sp : 'other'
     const [label, why] = OTHER[a.sport_type] || [a.name, 'Activité complémentaire.']
     groups.push({
-      key: `${date}:${a.id}`, date, spec: null, acts: [a], sport, next, otherLabel: label, otherWhy: why,
+      key: `${date}:${a.id}`, date, spec: null, acts: [a], sport, next, otherLabel: label, otherWhy: why, pz: sport === 'bike' ? pz : null,
       restDay: !anyPlan && sport !== 'other', extraOnPlanned: taken.size > 0
     })
   })
   return groups
 }
 
-export const groupForActivity = (a, activities, excluded, zones) =>
-  groupsForDate(localDate(a), activities, excluded, zones).find((g) => g.acts.some((x) => x.id === a.id)) || null
+export const groupForActivity = (a, activities, excluded, zones, pz) =>
+  groupsForDate(localDate(a), activities, excluded, zones, pz).find((g) => g.acts.some((x) => x.id === a.id)) || null

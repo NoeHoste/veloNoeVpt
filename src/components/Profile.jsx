@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import Ico from './Icons'
 import { getConfig, setConfig, startAuth, disconnect, redirectUri, setManualRefreshToken } from '../lib/strava'
 import { downloadFile, load } from '../lib/storage'
@@ -8,6 +8,9 @@ import { fuelFor, fmtClock, itemsLabel } from '../lib/fueling'
 import { fuelProducts, bottleCfg, bottlesLabel } from '../lib/setup'
 import { getAiKey, setAiKey } from '../lib/aiKey'
 import SportIcon from './SportIcon'
+import PowerSettings from './PowerSettings'
+import { estimateFtp } from '../lib/level'
+import { addDays, todayISO } from '../lib/dates'
 
 function AiSettings() {
   const [k, setK] = useState(getAiKey())
@@ -57,6 +60,7 @@ export default function Profile({ setup, plan, connected, athlete, activities, o
   const [manual, setManual] = useState('')
   const ready = cfg.clientId && cfg.clientSecret
   const update = (k, v) => { const c = { ...cfg, [k]: v.trim() }; setCfg(c); setConfig(c) }
+  const ftpEstimate = useMemo(() => { const from = addDays(todayISO(), -84); return estimateFtp(activities.filter((a) => a.start_local.slice(0, 10) >= from)) }, [activities])
   const products = fuelProducts(setup)
 
   return (
@@ -95,6 +99,13 @@ export default function Profile({ setup, plan, connected, athlete, activities, o
           {zones.map((z, i) => <div key={z.id} className="zone-row" style={{ '--z': ZONE_COLORS[i] }}><b>{z.id}</b><span>{z.feel}</span><span className="muted">{zoneLabel(z, i)}</span></div>)}
         </div>
       </section>
+
+      {setup.sports.includes('bike') && (
+        <section className="card">
+          <h2>Puissance à vélo</h2>
+          <PowerSettings settings={settings} setSettings={setSettings} estimate={ftpEstimate} showZones />
+        </section>
+      )}
 
       <section className="card">
         <div className="sec-head"><h2>Nutrition</h2>

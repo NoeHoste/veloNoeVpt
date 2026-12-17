@@ -1,4 +1,4 @@
-import { zonesFor, zoneIndex, SPORT_IDS } from '../data/sports'
+import { zonesFor, powerZonesFor, zoneIndex, SPORT_IDS } from '../data/sports'
 import { todayISO, addDays, mondayOf, diffDays } from './dates'
 import { sportOf } from './level'
 export { todayISO, addDays, diffDays, mondayOf, dayLabel, dayLong, monthLabel, ddmm, weekday } from './dates'
@@ -32,8 +32,10 @@ export function activityZones(a, hist, zones) {
 
 const emptyBy = () => Object.fromEntries(SPORT_IDS.map((s) => [s, { n: 0, km: 0, m: 0, min: 0 }]))
 
-export function computeStats({ activities, excluded = [], hists = {}, fcs, plan }) {
+export function computeStats({ activities, excluded = [], hists = {}, fcs, ftp, power, plan }) {
   const zones = zonesFor(fcs)
+  // Zones de puissance (vélo), seulement si l'utilisateur s'entraîne aux watts
+  const pzones = power ? powerZonesFor(ftp) : null
   const today = todayISO()
   const acts = activities.filter((a) => !excluded.includes(a.id))
   const actsByDay = {}
@@ -93,7 +95,7 @@ export function computeStats({ activities, excluded = [], hists = {}, fcs, plan 
   })
 
   return {
-    zones, today, sessions, extras, weeks, curWeek, started, finished,
+    zones, pzones, today, sessions, extras, weeks, curWeek, started, finished,
     dayIndex: plan.start ? diffDays(plan.start, today) + 1 : 0,
     planZones: zoneSum(planActs), history,
     sessionsDone: sessions.filter((s) => s.status === 'done').length,
