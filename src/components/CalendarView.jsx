@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { SPORTS, SPORT_IDS, PHASES, WD_SHORT, fmtMin } from '../data/sports'
+import { SPORTS, SPORT_IDS, PHASES, WD_SHORT, fmtMin, nb } from '../data/sports'
 import { addDays, mondayOf, monthLabel, dayLabel, fmtKm, todayISO } from '../lib/stats'
 import { STATUS } from './SessionSheet'
 import SportIcon, { SportLabel } from './SportIcon'
@@ -16,7 +16,7 @@ export function SessionRow({ s, onOpen, showDay }) {
       <span className="srow-icon"><SportIcon sport={s.sport} size={20} /></span>
       <span className="srow-main">
         {showDay && <span className="srow-day">{dayLabel(s.date)}</span>}
-        <b>{s.title}</b>
+        <b>{nb(s.title)}</b>
         <span className="srow-meta">{fmtMin(s.min)}{s.km ? ` · ${fmtKm(s.km, s.sport === 'run' ? 1 : 0)} km` : ''}{s.m ? ` · ${nf(s.m)} m` : ''}{s.carbs ? ` · ${s.carbs} g glucides` : ''}</span>
       </span>
       <span className={'srow-st ' + st[1]}>{s.status === 'done' ? '✓' : s.status === 'missed' ? '✕' : s.status === 'partial' ? '◐' : '›'}</span>

@@ -1,11 +1,12 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import Ico from './Icons'
-import { SPORTS, KIND, ZONE_COLORS, PHASES, GYM_SPLITS, GYM_DAYS, fmtMin, zoneLabel, zoneRange } from '../data/sports'
+import { SPORTS, KIND, ZONE_COLORS, PHASES, GYM_SPLITS, GYM_DAYS, fmtMin, nb, zoneLabel, zoneRange } from '../data/sports'
 import { dayLong, dayLabel, ddmm, fmtKm, fmtDur, addDays, diffDays, mondayOf } from '../lib/stats'
 import { rebuildSession, EDIT_TYPES } from '../lib/planGen'
 import { replaceSession, moveSession, deleteSession, restoreSession } from '../lib/planStore'
 import Fuel from './Fuel'
 import SportIcon, { SportLabel } from './SportIcon'
+import Sheet from './Sheet'
 
 const zoneNum = (z) => { const m = String(z || '').match(/Z(\d)(?!.*Z\d)/); return m ? +m[1] : 2 }
 export const STATUS = {
@@ -75,7 +76,7 @@ function EditPanel({ s, plan, setup, onPlan, onDone }) {
       )}
       {preview && (
         <p className="edit-preview">
-          <b>{preview.title}</b><br />
+          <b>{nb(preview.title)}</b><br />
           {fmtMin(preview.min)}{!isGym && <> · {preview.target}</>}{preview.carbs > 0 && <> · {preview.carbs} g de glucides</>}
           {!isGym && <span className="muted"> — durée, déroulé, zones et ravito recalculés.</span>}
         </p>
@@ -113,13 +114,10 @@ function MovePanel({ s, plan, onPlan, onDone }) {
 
 export default function SessionSheet({ session: s, siblings = [], onSwitch, zones: hrZones, pzones, setup, plan, onPlan, onClose, onOpenActivity, onEditFuel }) {
   const [mode, setMode] = useState(null) // edit | move | del
+  const actRef = useRef(null)
   useEffect(() => setMode(null), [s.id])
-  useEffect(() => {
-    const k = (e) => e.key === 'Escape' && onClose()
-    window.addEventListener('keydown', k)
-    document.body.style.overflow = 'hidden'
-    return () => { window.removeEventListener('keydown', k); document.body.style.overflow = '' }
-  }, [onClose])
+  // Le panneau Modifier / Décaler / Supprimer s'ouvre en bas de la fiche : on le fait apparaître
+  useEffect(() => { if (mode) actRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }) }, [mode])
   const sp = SPORTS[s.sport]
   const z = zoneNum(s.target)
   const st = STATUS[s.status]
@@ -129,104 +127,101 @@ export default function SessionSheet({ session: s, siblings = [], onSwitch, zone
   const range = (t) => (s.sport === 'swim' ? null : zoneRange(t, zones))
 
   return (
-    <div className="modal" onClick={onClose}>
-      <div className="sheet" onClick={(e) => e.stopPropagation()}>
-        {siblings.length > 1 && (
-          <div className="ss-tabs">
-            {siblings.map((x) => <button key={x.id} className={x.id === s.id ? 'on' : ''} style={{ '--c': SPORTS[x.sport].color }} onClick={() => onSwitch(x)}><SportLabel sport={x.sport} label={SPORTS[x.sport].short || SPORTS[x.sport].label} /></button>)}
-          </div>
-        )}
-        <div className="ss-hero" style={{ '--c': sp.color }}>
-          <button className="ss-close" onClick={onClose} aria-label="Fermer">✕</button>
-          <div className="ss-kicker"><SportLabel sport={s.sport} label={sp.label + (isGym ? '' : ` · ${KIND[s.type]?.label}`)} /></div>
-          <h2>{s.title}</h2>
-          <div className="ss-date">{dayLong(s.date)} · S{s.week} {s.phase}{st && <span className={'status ' + st[1]}>{st[0]}</span>}</div>
+    <Sheet onClose={onClose} label={s.title}>
+      {siblings.length > 1 && (
+        <div className="ss-tabs">
+          {siblings.map((x) => <button key={x.id} className={x.id === s.id ? 'on' : ''} style={{ '--c': SPORTS[x.sport].color }} onClick={() => onSwitch(x)}><SportLabel sport={x.sport} label={SPORTS[x.sport].short || SPORTS[x.sport].label} /></button>)}
         </div>
+      )}
+      <div className="ss-hero" style={{ '--c': sp.color }}>
+        <div className="ss-kicker"><SportLabel sport={s.sport} label={sp.label + (isGym ? '' : ` · ${KIND[s.type]?.label}`)} /></div>
+        <h2>{nb(s.title)}</h2>
+        <div className="ss-date">{dayLong(s.date)} · S{s.week} {s.phase}{st && <span className={'status ' + st[1]}>{st[0]}</span>}</div>
+      </div>
 
-        <div className="ss-kpis">
-          <div><span>Durée</span><b>{fmtMin(s.min)}</b></div>
-          {s.km ? <div><span>Distance</span><b>~{fmtKm(s.km, s.sport === 'run' ? 1 : 0)} km</b></div> : null}
-          {s.m ? <div><span>Distance</span><b>{(s.m / 1000).toLocaleString('fr-BE')} km</b></div> : null}
-          {!isGym && <div><span>Intensité</span><b style={{ color: ZONE_COLORS[z - 1] }}>{s.target}</b>{range(s.target) && <small className="muted">{range(s.target)}</small>}</div>}
-          {s.carbs > 0 && <div><span>Glucides</span><b>{s.carbs} g</b></div>}
+      <div className="ss-kpis">
+        <div><span>Durée</span><b>{fmtMin(s.min)}</b></div>
+        {s.km ? <div><span>Distance</span><b>~{fmtKm(s.km, s.sport === 'run' ? 1 : 0)} km</b></div> : null}
+        {s.m ? <div><span>Distance</span><b>{(s.m / 1000).toLocaleString('fr-BE')} km</b></div> : null}
+        {!isGym && <div><span>Intensité</span><b style={{ color: ZONE_COLORS[z - 1] }}>{s.target}</b>{range(s.target) && <small className="muted">{range(s.target)}</small>}</div>}
+        {s.carbs > 0 && <div><span>Glucides</span><b>{s.carbs} g</b></div>}
+      </div>
+
+      {s.acts?.length > 0 && (
+        <div className="ss-sec">
+          <h4>Réalisé</h4>
+          {s.acts.map((a) => (
+            <button key={a.id} className="ss-act" onClick={() => onOpenActivity(a)}>
+              <span>{a.name}</span>
+              <span className="muted small">{a.distance ? `${fmtKm(a.distance / 1000)} km · ` : ''}{fmtDur(a.moving_time)} ›</span>
+            </button>
+          ))}
         </div>
+      )}
 
-        {s.acts?.length > 0 && (
-          <div className="ss-sec">
-            <h4>Réalisé</h4>
-            {s.acts.map((a) => (
-              <button key={a.id} className="ss-act" onClick={() => onOpenActivity(a)}>
-                <span>{a.name}</span>
-                <span className="muted small">{a.distance ? `${fmtKm(a.distance / 1000)} km · ` : ''}{fmtDur(a.moving_time)} ›</span>
-              </button>
+      {s.warn && <p className="alert warn">{s.warn}</p>}
+
+      {!isGym ? (
+        <div className="ss-sec">
+          <h4>Déroulé</h4>
+          <Profile steps={s.steps} />
+          <ol className="ss-steps">
+            {s.steps.map((x, i) => {
+              const n = zoneNum(x.zone)
+              return (
+                <li key={i} style={{ '--z': ZONE_COLORS[n - 1] }}>
+                  <div className="ss-step-top"><b>{x.label}</b><span>{x.min ? fmtMin(x.min) : x.dist ? `${x.dist} m` : ''} · <em>{x.zone}</em>{range(x.zone) && <span className="muted"> · {range(x.zone)}</span>}</span></div>
+                  {x.note && <div className="muted small">{x.note}</div>}
+                </li>
+              )
+            })}
+          </ol>
+        </div>
+      ) : null}
+
+      {!isGym && s.sport !== 'swim' && zones && (
+        <div className="ss-sec">
+          <h4>Tes zones {zones === pzones ? 'de puissance' : 'de FC'}</h4>
+          <div className="zone-list">
+            {zones.map((zz, i) => (
+              <div key={zz.id} className={'zone-row ' + (i === z - 1 ? 'on' : '')} style={{ '--z': ZONE_COLORS[i] }}>
+                <b>{zz.id}</b><span>{zz.feel}</span><span className="muted">{zoneLabel(zz, i)}</span>
+              </div>
             ))}
           </div>
-        )}
+        </div>
+      )}
+      {s.sport === 'swim' && <p className="tip">En natation, fie-toi aux sensations : Z2 = tu pourrais nager longtemps, Z4 = soutenu et régulier, Z5 = rapide.</p>}
 
-        {s.warn && <p className="alert warn">{s.warn}</p>}
+      <Fuel session={s} setup={setup} onEdit={onEditFuel} />
 
-        {!isGym ? (
-          <div className="ss-sec">
-            <h4>Déroulé</h4>
-            <Profile steps={s.steps} />
-            <ol className="ss-steps">
-              {s.steps.map((x, i) => {
-                const n = zoneNum(x.zone)
-                return (
-                  <li key={i} style={{ '--z': ZONE_COLORS[n - 1] }}>
-                    <div className="ss-step-top"><b>{x.label}</b><span>{x.min ? fmtMin(x.min) : x.dist ? `${x.dist} m` : ''} · <em>{x.zone}</em>{range(x.zone) && <span className="muted"> · {range(x.zone)}</span>}</span></div>
-                    {x.note && <div className="muted small">{x.note}</div>}
-                  </li>
-                )
-              })}
-            </ol>
-          </div>
-        ) : null}
+      {s.why && <div className="ss-sec"><h4>Pourquoi cette séance</h4><p className="small">{s.why}</p></div>}
+      {PHASES[s.phase] && <p className="muted small">Phase {s.phase} : {PHASES[s.phase].desc}</p>}
 
-        {!isGym && s.sport !== 'swim' && zones && (
-          <div className="ss-sec">
-            <h4>Tes zones {zones === pzones ? 'de puissance' : 'de FC'}</h4>
-            <div className="zone-list">
-              {zones.map((zz, i) => (
-                <div key={zz.id} className={'zone-row ' + (i === z - 1 ? 'on' : '')} style={{ '--z': ZONE_COLORS[i] }}>
-                  <b>{zz.id}</b><span>{zz.feel}</span><span className="muted">{zoneLabel(zz, i)}</span>
-                </div>
-              ))}
+      {onPlan && (
+        <div className="ss-sec ss-actions-wrap" ref={actRef}>
+          {s.edited && <p className="muted small">Séance modifiée à la main. <button className="link small" onClick={() => onPlan(restoreSession(plan, s.id), 'solo')}>Rétablir l'originale</button></p>}
+          {mode === 'edit' && <EditPanel s={s} plan={plan} setup={setup} onPlan={onPlan} onDone={() => setMode(null)} />}
+          {mode === 'move' && <MovePanel s={s} plan={plan} onPlan={onPlan} onDone={() => setMode(null)} />}
+          {mode === 'del' && (
+            <div className="ss-edit">
+              <h4>Supprimer cette séance ?</h4>
+              <p className="muted small">Elle disparaît du plan (les autres séances ne bougent pas).</p>
+              <div className="edit-btns">
+                <button className="btn ghost" onClick={() => setMode(null)}>Annuler</button>
+                <button className="btn danger" onClick={() => onPlan(deleteSession(plan, s.id), 'close')}>Supprimer</button>
+              </div>
             </div>
-          </div>
-        )}
-        {s.sport === 'swim' && <p className="tip">En natation, fie-toi aux sensations : Z2 = tu pourrais nager longtemps, Z4 = soutenu et régulier, Z5 = rapide.</p>}
-
-        <Fuel session={s} setup={setup} onEdit={onEditFuel} />
-
-        {s.why && <div className="ss-sec"><h4>Pourquoi cette séance</h4><p className="small">{s.why}</p></div>}
-        {PHASES[s.phase] && <p className="muted small">Phase {s.phase} : {PHASES[s.phase].desc}</p>}
-
-        {onPlan && (
-          <div className="ss-sec ss-actions-wrap">
-            {s.edited && <p className="muted small">Séance modifiée à la main. <button className="link small" onClick={() => onPlan(restoreSession(plan, s.id), 'solo')}>Rétablir l'originale</button></p>}
-            {mode === 'edit' && <EditPanel s={s} plan={plan} setup={setup} onPlan={onPlan} onDone={() => setMode(null)} />}
-            {mode === 'move' && <MovePanel s={s} plan={plan} onPlan={onPlan} onDone={() => setMode(null)} />}
-            {mode === 'del' && (
-              <div className="ss-edit">
-                <h4>Supprimer cette séance ?</h4>
-                <p className="muted small">Elle disparaît du plan (les autres séances ne bougent pas).</p>
-                <div className="edit-btns">
-                  <button className="btn ghost" onClick={() => setMode(null)}>Annuler</button>
-                  <button className="btn danger" onClick={() => onPlan(deleteSession(plan, s.id), 'close')}>Supprimer</button>
-                </div>
-              </div>
-            )}
-            {!mode && (
-              <div className="ss-actions">
-                <button className="btn ghost" onClick={() => setMode('edit')}><Ico n="edit" size={16} />Modifier</button>
-                <button className="btn ghost" onClick={() => setMode('move')}><Ico n="calendar" size={16} />Décaler</button>
-                <button className="btn ghost danger-txt" onClick={() => setMode('del')}><Ico n="trash" size={16} />Supprimer</button>
-              </div>
-            )}
-          </div>
-        )}
-      </div>
-    </div>
+          )}
+          {!mode && (
+            <div className="ss-actions">
+              <button className="btn ghost" onClick={() => setMode('edit')}><Ico n="edit" size={16} />Modifier</button>
+              <button className="btn ghost" onClick={() => setMode('move')}><Ico n="calendar" size={16} />Décaler</button>
+              <button className="btn ghost danger-txt" onClick={() => setMode('del')}><Ico n="trash" size={16} />Supprimer</button>
+            </div>
+          )}
+        </div>
+      )}
+    </Sheet>
   )
 }

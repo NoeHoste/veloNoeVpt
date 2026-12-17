@@ -8,6 +8,7 @@ import { ReviewCard } from './Review'
 import { groupForActivity } from '../lib/reviewSpec'
 import SportIcon from './SportIcon'
 import Ico from './Icons'
+import Sheet from './Sheet'
 
 const SPORT_LABEL = {
   Ride: 'Route', VirtualRide: 'Virtuel', GravelRide: 'Gravel', MountainBikeRide: 'VTT', EMountainBikeRide: 'VTT élec.', EBikeRide: 'Vélo élec.',
@@ -64,7 +65,7 @@ export default function Activities({ activities, excluded, setExcluded, onOpen, 
             <button key={a.id} className={'act ' + (counted ? '' : 'dim')} style={{ '--c': sp?.color || 'var(--muted)' }} onClick={() => onOpen(a)}>
               <div className="act-top">
                 <span className="act-name"><SportIcon sport={sportOf(a)} size={16} /> {a.name}</span>
-                <span className="act-km">{a.distance ? `${fmtKm(km(a.distance))} km` : fmtDur(a.moving_time)}</span>
+                <span className="act-km">{a.distance ? `${fmtKm(km(a.distance))} km` : fmtDur(a.moving_time)}</span>
               </div>
               <div className="act-meta">
                 <span>{dayLong(localDate(a))}</span>
@@ -102,9 +103,7 @@ export function ActivityDetail({ activity, onClose, excluded, setExcluded, zones
     let alive = true
     getActivity(activity.id).then((d) => { if (alive) { setDetail(d); save('detail.' + activity.id, { description: d.description, calories: d.calories, device_name: d.device_name, gear: d.gear?.name, laps: (d.laps || []).map((l) => ({ name: l.name, distance: l.distance, moving_time: l.moving_time, average_heartrate: l.average_heartrate, average_watts: l.average_watts, average_speed: l.average_speed, average_cadence: l.average_cadence })) }) } }).catch((e) => alive && setErr(e.message))
     getStreams(activity.id).then((s) => alive && setStreams(s)).catch(() => {}).finally(() => alive && setSDone(true))
-    const onKey = (e) => e.key === 'Escape' && onClose()
-    window.addEventListener('keydown', onKey)
-    return () => { alive = false; window.removeEventListener('keydown', onKey) }
+    return () => { alive = false }
   }, [activity.id])
 
   const a = activity
@@ -138,69 +137,66 @@ export function ActivityDetail({ activity, onClose, excluded, setExcluded, zones
   ]
 
   return (
-    <div className="modal" role="dialog" aria-modal="true" onClick={onClose}>
-      <div className="sheet" onClick={(e) => e.stopPropagation()}>
-        <div className="sheet-head">
-          <div>
-            <div className="eyebrow">{dayLong(localDate(a))} · {a.start_local.slice(11, 16)}</div>
-            <h2>{a.name}</h2>
-          </div>
-          <button className="icon-btn" onClick={onClose} aria-label="Fermer">✕</button>
-        </div>
-        {detail?.description && <p className="desc">{detail.description}</p>}
-        {coords && <RouteMap coords={coords} />}
-        <div className="stat-grid">
-          {stats.map(([l, v]) => <div key={l}><span>{l}</span><b>{v}</b></div>)}
-        </div>
-        {(() => {
-          const g = groupForActivity(activity, activities, excluded, hrZones, pzones)
-          return g && sDone ? <div className="rv-wrap"><h4>Review de la séance</h4><ReviewCard group={g} zones={hrZones} all={activities} streams={streams ? { [activity.id]: streams } : null} defaultOpen /></div> : null
-        })()}
-        {(detail?.device_name || detail?.gear) && <p className="muted small">{[detail.gear, detail.device_name].filter(Boolean).join(' · ')}</p>}
-
-        {pzDist && (
-          <div className="zones-bar">
-            <h4>Temps par zone de puissance (FTP)</h4>
-            <div className="zbar">{pzDist.map((z, i) => z > 0 && <i key={i} style={{ width: `${z * 100}%`, background: ZONE_COLORS[i] }} title={`${pz[i].name} : ${Math.round(z * 100)} %`} />)}</div>
-            <div className="zlegend">{pzDist.map((z, i) => <span key={i}><i style={{ background: ZONE_COLORS[i] }} />Z{i + 1} {Math.round(z * 100)} %</span>)}</div>
-          </div>
-        )}
-        {zones && (
-          <div className="zones-bar">
-            <h4>Temps par zone FC (FCS)</h4>
-            <div className="zbar">{zones.map((z, i) => z > 0 && <i key={i} style={{ width: `${z * 100}%`, background: ZONE_COLORS[i] }} title={`${hrZones[i].name} : ${Math.round(z * 100)} %`} />)}</div>
-            <div className="zlegend">{zones.map((z, i) => <span key={i}><i style={{ background: ZONE_COLORS[i] }} />Z{i + 1} {Math.round(z * 100)} %</span>)}</div>
-          </div>
-        )}
-        {dist && hr && <StreamChart x={dist} y={hr} color="#e5484d" label="Fréquence cardiaque" unit="bpm" bands={hrZones.map((z, i) => ({ lo: z.bpmLo, hi: z.bpmHi, color: ZONE_COLORS[i] }))} />}
-        {dist && streams?.watts && <StreamChart x={dist} y={streams.watts.data} color="#e6c229" label="Puissance" unit="W" bands={pz ? pz.map((z, i) => ({ lo: z.bpmLo, hi: Math.min(z.bpmHi, z.bpmLo * 1.5 + 50), color: ZONE_COLORS[i] })) : undefined} />}
-        {dist && streams?.velocity_smooth && <StreamChart x={dist} y={streams.velocity_smooth.data.map((v) => v * 3.6)} color="#5b8def" label="Vitesse" unit="km/h" />}
-        {dist && streams?.altitude && <StreamChart x={dist} y={streams.altitude.data} color="#8b95a5" label="Altitude" unit="m" />}
-        {dist && streams?.cadence && <StreamChart x={dist} y={streams.cadence.data} color="#3fbf7f" label="Cadence" unit="rpm" />}
-
-        {laps.length > 1 && (
-          <div className="laps">
-            <h4>Tours</h4>
-            <table>
-              <thead><tr><th>#</th><th>km</th><th>Temps</th><th>Vit.</th><th>FC</th><th>W</th></tr></thead>
-              <tbody>{laps.map((l, i) => (
-                <tr key={i}><td>{i + 1}</td><td>{fmtKm(km(l.distance))}</td><td>{fmtDur(l.moving_time)}</td><td>{l.average_speed ? (l.average_speed * 3.6).toFixed(1) : '—'}</td><td>{l.average_heartrate ? Math.round(l.average_heartrate) : '—'}</td><td>{l.average_watts ? Math.round(l.average_watts) : '—'}</td></tr>
-              ))}</tbody>
-            </table>
-          </div>
-        )}
-        {err && <p className="alert warn">{err} (données de base affichées depuis le cache)</p>}
-
-        <div className="sheet-actions">
-          {sportOf(a) !== 'other' && (
-            <label className="row">
-              <input type="checkbox" checked={!isEx} onChange={() => setExcluded(isEx ? excluded.filter((x) => x !== a.id) : [...excluded, a.id])} />
-              Compter dans le suivi du plan
-            </label>
-          )}
-          <a className="btn ghost" href={`https://www.strava.com/activities/${a.id}`} target="_blank" rel="noreferrer">Voir sur Strava ↗</a>
+    <Sheet onClose={onClose} label={a.name}>
+      <div className="sheet-head">
+        <div>
+          <div className="eyebrow">{dayLong(localDate(a))} · {a.start_local.slice(11, 16)}</div>
+          <h2>{a.name}</h2>
         </div>
       </div>
-    </div>
+      {detail?.description && <p className="desc">{detail.description}</p>}
+      {coords && <RouteMap coords={coords} />}
+      <div className="stat-grid">
+        {stats.map(([l, v]) => <div key={l}><span>{l}</span><b>{v}</b></div>)}
+      </div>
+      {(() => {
+        const g = groupForActivity(activity, activities, excluded, hrZones, pzones)
+        return g && sDone ? <div className="rv-wrap"><h4>Review de la séance</h4><ReviewCard group={g} zones={hrZones} all={activities} streams={streams ? { [activity.id]: streams } : null} defaultOpen /></div> : null
+      })()}
+      {(detail?.device_name || detail?.gear) && <p className="muted small">{[detail.gear, detail.device_name].filter(Boolean).join(' · ')}</p>}
+
+      {pzDist && (
+        <div className="zones-bar">
+          <h4>Temps par zone de puissance (FTP)</h4>
+          <div className="zbar">{pzDist.map((z, i) => z > 0 && <i key={i} style={{ width: `${z * 100}%`, background: ZONE_COLORS[i] }} title={`${pz[i].name} : ${Math.round(z * 100)} %`} />)}</div>
+          <div className="zlegend">{pzDist.map((z, i) => <span key={i}><i style={{ background: ZONE_COLORS[i] }} />Z{i + 1} {Math.round(z * 100)} %</span>)}</div>
+        </div>
+      )}
+      {zones && (
+        <div className="zones-bar">
+          <h4>Temps par zone FC (FCS)</h4>
+          <div className="zbar">{zones.map((z, i) => z > 0 && <i key={i} style={{ width: `${z * 100}%`, background: ZONE_COLORS[i] }} title={`${hrZones[i].name} : ${Math.round(z * 100)} %`} />)}</div>
+          <div className="zlegend">{zones.map((z, i) => <span key={i}><i style={{ background: ZONE_COLORS[i] }} />Z{i + 1} {Math.round(z * 100)} %</span>)}</div>
+        </div>
+      )}
+      {dist && hr && <StreamChart x={dist} y={hr} color="#e5484d" label="Fréquence cardiaque" unit="bpm" bands={hrZones.map((z, i) => ({ lo: z.bpmLo, hi: z.bpmHi, color: ZONE_COLORS[i] }))} />}
+      {dist && streams?.watts && <StreamChart x={dist} y={streams.watts.data} color="#e6c229" label="Puissance" unit="W" bands={pz ? pz.map((z, i) => ({ lo: z.bpmLo, hi: Math.min(z.bpmHi, z.bpmLo * 1.5 + 50), color: ZONE_COLORS[i] })) : undefined} />}
+      {dist && streams?.velocity_smooth && <StreamChart x={dist} y={streams.velocity_smooth.data.map((v) => v * 3.6)} color="#5b8def" label="Vitesse" unit="km/h" />}
+      {dist && streams?.altitude && <StreamChart x={dist} y={streams.altitude.data} color="#8b95a5" label="Altitude" unit="m" />}
+      {dist && streams?.cadence && <StreamChart x={dist} y={streams.cadence.data} color="#3fbf7f" label="Cadence" unit="rpm" />}
+
+      {laps.length > 1 && (
+        <div className="laps">
+          <h4>Tours</h4>
+          <table>
+            <thead><tr><th>#</th><th>km</th><th>Temps</th><th>Vit.</th><th>FC</th><th>W</th></tr></thead>
+            <tbody>{laps.map((l, i) => (
+              <tr key={i}><td>{i + 1}</td><td>{fmtKm(km(l.distance))}</td><td>{fmtDur(l.moving_time)}</td><td>{l.average_speed ? (l.average_speed * 3.6).toFixed(1) : '—'}</td><td>{l.average_heartrate ? Math.round(l.average_heartrate) : '—'}</td><td>{l.average_watts ? Math.round(l.average_watts) : '—'}</td></tr>
+            ))}</tbody>
+          </table>
+        </div>
+      )}
+      {err && <p className="alert warn">{err} (données de base affichées depuis le cache)</p>}
+
+      <div className="sheet-actions">
+        {sportOf(a) !== 'other' && (
+          <label className="row">
+            <input type="checkbox" checked={!isEx} onChange={() => setExcluded(isEx ? excluded.filter((x) => x !== a.id) : [...excluded, a.id])} />
+            Compter dans le suivi du plan
+          </label>
+        )}
+        <a className="btn ghost" href={`https://www.strava.com/activities/${a.id}`} target="_blank" rel="noreferrer">Voir sur Strava ↗</a>
+      </div>
+    </Sheet>
   )
 }

@@ -14,7 +14,7 @@ export const fmtKm = (v, d = 1) => (+v || 0).toLocaleString('fr-BE', { minimumFr
 export const fmtDur = (s) => {
   if (!s) return '—'
   const h = Math.floor(s / 3600), m = Math.round((s % 3600) / 60)
-  return h ? `${h} h ${String(m).padStart(2, '0')}` : `${m} min`
+  return h ? `${h} h ${String(m).padStart(2, '0')}` : `${m} min`
 }
 export const fmtH = (h) => fmtDur(h * 3600)
 export const fmtSpeed = (ms) => (ms ? (ms * 3.6).toFixed(1).replace('.', ',') + ' km/h' : '—')

@@ -311,7 +311,8 @@ function swimSession({ type, min, L, wk, profile, want }) {
     const n = Math.max(2, Math.round(main / 200))
     steps.push({ label: type === 'longue' ? `${n * 200} m continu` : `${n} × 200 m`, dist: n * 200, zone: type === 'recup' ? 'Z1' : 'Z2', note: type === 'longue' ? 'Régulier, respiration tous les 3 temps' : '20 s de récup, allure régulière' })
     main = n * 200
-    title = type === 'longue' ? `Nage longue ${n * 200} m` : type === 'recup' ? 'Nage récupération' : `Endurance ${n}×200 m`
+    // le titre donne le bloc principal ; la distance affichée à côté est le total (échauffement et retour au calme compris)
+    title = type === 'longue' ? `Nage longue · ${n * 200} m continu` : type === 'recup' ? 'Nage récupération' : `Endurance ${n}×200 m`
     why = "L'endurance en natation améliore l'efficacité respiratoire et la régularité."
   }
   steps.push({ label: 'Retour au calme', dist: cool, zone: 'Z1', note: 'Dos ou brasse coulée' })

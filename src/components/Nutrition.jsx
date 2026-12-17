@@ -4,7 +4,7 @@ import { GOALS, JOBS, GYM_TYPES, setGymDay, getGymDays, getProfile, setProfile, 
 import { SLOTS } from '../data/meals'
 import { parseMeal, solvePortions, qtyLabel, rawHint, portionAdvice } from '../lib/portion'
 import { load, save } from '../lib/storage'
-import { fmtMin } from '../data/sports'
+import { fmtMin, nb } from '../data/sports'
 import { getPlan } from '../lib/planStore'
 import { addDays, dayLong, ddmm } from '../lib/stats'
 import { getLog, dayLog, addEntry, removeEntry, totals, recentEntries } from '../lib/journal'
@@ -174,7 +174,7 @@ export default function Nutrition({ stats, activities, excluded, onEditProfile }
         <div className="kcal-hero">
           <div>
             <div className="kcal-big"><b>{nf(n.kcal)}</b> kcal</div>
-            <div className="muted small">{n.day ? `${n.day.title}` : n.hours > 0 ? `Séance hors plan (${fmtMin(Math.round(n.trainMin))})` : 'Jour de repos'}{n.gym ? ' · muscu' : ''}</div>
+            <div className="muted small">{n.day ? nb(n.day.title) : n.hours > 0 ? `Séance hors plan (${fmtMin(Math.round(n.trainMin))})` : 'Jour de repos'}{n.gym ? ' · muscu' : ''}</div>
           </div>
           <div className={'kcal-ring ' + (left >= 0 ? '' : 'over')} style={{ '--p': Math.min(100, (eaten / n.kcal) * 100) }}>
             <b>{nf(Math.abs(left))}</b><small>{left >= 0 ? 'reste' : 'en trop'}</small>
@@ -252,7 +252,7 @@ export default function Nutrition({ stats, activities, excluded, onEditProfile }
           <button className="btn small" onClick={logWeight}>Noter</button>
         </div>
         <div className="grid3" style={{ marginTop: 10 }}>
-          <div className="kpi"><span>Moyenne 7 j</span><b>{trend.now ? nf(trend.now, 1) : '—'}</b><small>kg</small></div>
+          <div className="kpi"><span>Moyenne 7{'\u00a0'}j</span><b>{trend.now ? nf(trend.now, 1) : '—'}</b><small>kg</small></div>
           <div className="kpi"><span>Tendance</span><b>{trend.perWeek != null ? `${trend.perWeek >= 0 ? '+' : ''}${nf(trend.perWeek, 2)}` : '—'}</b><small>kg / sem.</small></div>
           <div className="kpi"><span>Cible au {ddmm(getPlan().end || today)}</span><b>{proj ? nf(proj.target, 1) : '—'}</b><small>kg</small></div>
         </div>

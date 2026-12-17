@@ -386,7 +386,7 @@ export default function Onboarding({ activities, connected, syncing, onSync, set
               <div className="onb-block-head"><SportLabel sport={sp} label={SPORTS[sp].label} />{ev && <span className="badge">Strava</span>}</div>
               {ev && (
                 <div className="lv-stats">
-                  <div><b>{ev.perWeek}</b><small>séances / sem.</small></div>
+                  <div><b>{nf(ev.perWeek, ev.perWeek % 1 ? 1 : 0)}</b><small>séances / sem.</small></div>
                   <div><b>{fmtMin(ev.weeklyMin)}</b><small>par semaine</small></div>
                   {sp === 'bike' && <div><b>{ev.speed ? nf(ev.speed, 1) : '—'}</b><small>km/h moyen</small></div>}
                   {sp === 'run' && <div><b>{fmtPace(ev.pace)}</b><small>min/km</small></div>}

@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import { SPORTS, PHASES, KIND, fmtMin, zoneRange } from '../data/sports'
+import { SPORTS, PHASES, KIND, fmtMin, nb, zoneRange } from '../data/sports'
 import { addDays, dayLong, ddmm, diffDays, fmtKm } from '../lib/stats'
 import { ReviewButton } from './Review'
 import { groupsForDate } from '../lib/reviewSpec'
@@ -18,7 +18,7 @@ function HeroSession({ s, onOpen, group, zones, pzones, all }) {
     <div className={'hero-s ' + (done ? 'done' : '')} style={{ '--c': sp.color }}>
       <button className="hero-s-main" onClick={() => onOpen(s)}>
         <div className="hero-s-top"><SportLabel sport={s.sport} label={sp.label} />{done ? <span className="status ok">✓ Fait</span> : <span className="hero-kind">{s.sport === 'gym' ? 'Muscu' : KIND[s.type]?.label}</span>}</div>
-        <div className="hero-s-title">{s.title}</div>
+        <div className="hero-s-title">{nb(s.title)}</div>
         <div className="hero-s-kpis">
           <div><b>{fmtMin(s.min)}</b><small>durée</small></div>
           {s.km ? <div><b>{fmtKm(s.km, s.sport === 'run' ? 1 : 0)} km</b><small>distance</small></div> : null}
@@ -108,7 +108,7 @@ export default function Today({ stats, plan, setup, activities, excluded, onOpen
           <div>
             <div className="eyebrow">Nutrition du jour</div>
             <b>{nf(nutri.n.kcal)} kcal</b>
-            <span className="muted small"> · P {nutri.n.P} g · G {nutri.n.C} g · L {nutri.n.F} g</span>
+            <span className="muted small">{` · P ${nutri.n.P}\u00a0g · G ${nutri.n.C}\u00a0g · L ${nutri.n.F}\u00a0g`}</span>
           </div>
           <div className="nutri-left">
             <b>{nf(Math.max(0, nutri.n.kcal - nutri.eaten))}</b><small>reste</small>

@@ -92,11 +92,14 @@ export const PHASES = {
   Affûtage: { color: '#b07cff', desc: 'Moins de volume, un peu d\'intensité : arriver frais.' }
 }
 
+// Espaces insécables ( ) : « 1 h 30 » ou « 45 min » ne sont jamais coupés en fin de ligne
 export const fmtMin = (m) => {
   if (!m) return '—'
   const h = Math.floor(m / 60), r = Math.round(m % 60)
-  return h ? `${h} h${r ? ' ' + String(r).padStart(2, '0') : ''}` : `${r} min`
+  return h ? `${h} h${r ? ' ' + String(r).padStart(2, '0') : ''}` : `${r} min`
 }
+// Colle les unités à leur nombre dans un texte libre (titres de séance…) : « 2200 m », « 5×1 min »
+export const nb = (t) => String(t ?? '').replace(/(\d) (?=(?:km|m|min|h|s|g|ml|cl|L|kg|bpm|W|kcal|rpm|%)(?![\p{L}]))/gu, '$1 ')
 
 // ---------- Musculation ----------
 export const GYM_SPLITS = {

@@ -53,7 +53,7 @@ export default function Fuel({ session, setup, onEdit }) {
           {f.short && <p className="muted small">Il manque ~{f.target - f.total} g par rapport à l'objectif ({f.target} g) : ajoute un produit ou un bidon d'iso.</p>}
         </>
       )}
-      <p className="muted small">Boire ~{f.rate} ml/h, soit <b>~{f.sip} ml toutes les 15 min</b>. Commence à manger tôt, avant d'avoir faim.</p>
+      <p className="muted small">Boire ~{f.rate} ml/h, soit <b>~{f.sip}{'\u00a0'}ml toutes les 15{'\u00a0'}min</b>. Commence à manger tôt, avant d'avoir faim.</p>
     </div>
   )
 }

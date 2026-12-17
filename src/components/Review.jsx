@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
+import Sheet from './Sheet'
 import { getStreams, isConnected } from '../lib/strava'
 import { load, save } from '../lib/storage'
 import { binStreams, reviewSession, efFor } from '../lib/reviewCore'
@@ -128,21 +129,18 @@ export function ReviewCard({ group, zones, all, streams, defaultOpen = false }) 
 // Fiche plein écran avec la review complète
 function ReviewSheet({ title, r, loading, rpe, setRpe, onClose }) {
   return (
-    <div className="modal" role="dialog" aria-modal="true" onClick={onClose}>
-      <div className="sheet rv-sheet" onClick={(e) => e.stopPropagation()}>
-        <div className="rv-sheet-head">
-          <div className="rv-score big" style={{ '--c': scoreColor(r.score) }}><b>{fmtScore(r.score)}</b><small>/10</small></div>
-          <div className="rv-info">
-            <div className="rv-tag">{title || (r.planned ? 'Séance prévue' : 'Hors plan')} · {r.label}</div>
-            <div className="rv-verdict">{r.verdict}</div>
-            <div className="muted small">{r.summary}</div>
-          </div>
-          <button className="icon-btn" onClick={onClose} aria-label="Fermer">✕</button>
+    <Sheet onClose={onClose} className="rv-sheet" label="Review de la séance">
+      <div className="rv-sheet-head">
+        <div className="rv-score big" style={{ '--c': scoreColor(r.score) }}><b>{fmtScore(r.score)}</b><small>/10</small></div>
+        <div className="rv-info">
+          <div className="rv-tag">{title || (r.planned ? 'Séance prévue' : 'Hors plan')} · {r.label}</div>
+          <div className="rv-verdict">{r.verdict}</div>
+          <div className="muted small">{r.summary}</div>
         </div>
-        {loading && <p className="muted small">Analyse détaillée en cours (streams Strava)…</p>}
-        <ReviewBody r={r} rpe={rpe} setRpe={setRpe} />
       </div>
-    </div>
+      {loading && <p className="muted small">Analyse détaillée en cours (streams Strava)…</p>}
+      <ReviewBody r={r} rpe={rpe} setRpe={setRpe} />
+    </Sheet>
   )
 }
 
