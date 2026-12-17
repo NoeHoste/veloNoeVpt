@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import Ico from './Icons'
 import { SPORTS, KIND, ZONE_COLORS, PHASES, GYM_SPLITS, GYM_DAYS, fmtMin, zoneLabel } from '../data/sports'
 import { dayLong, dayLabel, ddmm, fmtKm, fmtDur, addDays, diffDays, mondayOf } from '../lib/stats'
 import { rebuildSession, EDIT_TYPES } from '../lib/planGen'
@@ -200,7 +201,7 @@ export default function SessionSheet({ session: s, siblings = [], onSwitch, zone
 
         {onPlan && (
           <div className="ss-sec ss-actions-wrap">
-            {s.edited && <p className="muted small">✏️ Séance modifiée à la main. <button className="link small" onClick={() => onPlan(restoreSession(plan, s.id), 'solo')}>Rétablir l'originale</button></p>}
+            {s.edited && <p className="muted small">Séance modifiée à la main. <button className="link small" onClick={() => onPlan(restoreSession(plan, s.id), 'solo')}>Rétablir l'originale</button></p>}
             {mode === 'edit' && <EditPanel s={s} plan={plan} setup={setup} onPlan={onPlan} onDone={() => setMode(null)} />}
             {mode === 'move' && <MovePanel s={s} plan={plan} onPlan={onPlan} onDone={() => setMode(null)} />}
             {mode === 'del' && (
@@ -215,9 +216,9 @@ export default function SessionSheet({ session: s, siblings = [], onSwitch, zone
             )}
             {!mode && (
               <div className="ss-actions">
-                <button className="btn ghost" onClick={() => setMode('edit')}>✏️ Modifier</button>
-                <button className="btn ghost" onClick={() => setMode('move')}>📅 Décaler</button>
-                <button className="btn ghost danger-txt" onClick={() => setMode('del')}>🗑️ Supprimer</button>
+                <button className="btn ghost" onClick={() => setMode('edit')}><Ico n="edit" size={16} />Modifier</button>
+                <button className="btn ghost" onClick={() => setMode('move')}><Ico n="calendar" size={16} />Décaler</button>
+                <button className="btn ghost danger-txt" onClick={() => setMode('del')}><Ico n="trash" size={16} />Supprimer</button>
               </div>
             )}
           </div>

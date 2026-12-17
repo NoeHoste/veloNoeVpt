@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import Ico from './Icons'
 import { getConfig, setConfig, startAuth, disconnect, redirectUri, setManualRefreshToken } from '../lib/strava'
 import { downloadFile, load } from '../lib/storage'
 import { SPORTS, LEVELS, fmtMin, zoneLabel, ZONE_COLORS } from '../data/sports'
@@ -17,7 +18,7 @@ function AiSettings() {
       <p className="muted small">Optionnel. Avec une clé API Anthropic, le journal estime un repas à partir de sa photo et de ta description. Sans clé, l'estimation se fait à partir du texte.</p>
       <div className="calc-input">
         <input type={show ? 'text' : 'password'} value={k} onChange={(e) => { setK(e.target.value); setAiKey(e.target.value) }} placeholder="sk-ant-…" autoComplete="off" />
-        <button className="icon-btn" onClick={() => setShow(!show)} aria-label="Afficher la clé">{show ? '🙈' : '👁️'}</button>
+        <button className="icon-btn" onClick={() => setShow(!show)} aria-label={show ? 'Masquer la clé' : 'Afficher la clé'}><Ico n={show ? 'eyeOff' : 'eye'} /></button>
       </div>
       <p className="muted small">Crée la clé sur <a href="https://platform.claude.com/settings/keys" target="_blank" rel="noreferrer">platform.claude.com</a> (facturée à l'usage, quelques centimes par analyse). Elle reste dans ce navigateur. La photo et la description sont envoyées à Anthropic.</p>
       {k && <button className="btn ghost small" onClick={() => { setK(''); setAiKey('') }}>Effacer la clé</button>}
@@ -146,7 +147,7 @@ export default function Profile({ setup, plan, connected, athlete, activities, o
 
       <section className="card">
         <h2>Installer l'app</h2>
-        {installPrompt ? <button className="btn" onClick={onInstall}>📲 Installer</button> : (
+        {installPrompt ? <button className="btn" onClick={onInstall}>Installer</button> : (
           <ul className="small tight">
             <li><b>iPhone</b> : Partager → « Sur l'écran d'accueil ».</li>
             <li><b>Android</b> : menu ⋮ → « Installer l'application ».</li>
@@ -157,9 +158,9 @@ export default function Profile({ setup, plan, connected, athlete, activities, o
       <section className="card">
         <h2>Mes données</h2>
         <div className="btn-col">
-          <button className="btn ghost" onClick={() => exportICS(plan, setup)}>📅 Exporter le plan (.ics)</button>
-          <button className="btn ghost" disabled={!activities.length} onClick={() => exportCSV(activities)}>📊 Activités Strava (.csv)</button>
-          <button className="btn ghost" onClick={() => downloadFile('plan-sauvegarde.json', JSON.stringify({ setup, settings, plan, excluded: load('excluded', []), nutrition: { profile: load('nutri.profile', {}), weights: load('nutri.weights', {}), gym: load('nutri.gym', {}), journal: load('nutri.log', {}) } }, null, 2))}>💾 Sauvegarde complète (.json)</button>
+          <button className="btn ghost" onClick={() => exportICS(plan, setup)}>Exporter le plan (.ics)</button>
+          <button className="btn ghost" disabled={!activities.length} onClick={() => exportCSV(activities)}>Activités Strava (.csv)</button>
+          <button className="btn ghost" onClick={() => downloadFile('plan-sauvegarde.json', JSON.stringify({ setup, settings, plan, excluded: load('excluded', []), nutrition: { profile: load('nutri.profile', {}), weights: load('nutri.weights', {}), gym: load('nutri.gym', {}), journal: load('nutri.log', {}) } }, null, 2))}>Sauvegarde complète (.json)</button>
           <button className="btn ghost danger" onClick={() => { if (confirm('Supprimer ton plan et recommencer l\'onboarding ? Tes activités Strava et ton journal des repas sont gardés.')) onReset() }}>Recommencer de zéro</button>
         </div>
       </section>

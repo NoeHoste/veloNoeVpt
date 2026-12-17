@@ -14,10 +14,10 @@ export const getWeights = () => load('nutri.weights', {})
 export const setWeights = (w) => save('nutri.weights', w)
 
 export const GOALS = {
-  perte: { label: 'Perdre du gras', icon: '📉', protein: 2.2, desc: 'Déficit modéré, concentré sur les jours de repos et les séances faciles. Jamais de déficit la veille ni le jour d\'une séance clé.' },
-  perf: { label: 'Performance', icon: '🚀', protein: 1.8, desc: 'Poids stable, glucides calés sur la charge du jour pour réussir chaque séance.' },
-  maintien: { label: 'Maintenir', icon: '⚖️', protein: 1.6, desc: 'Poids stable, alimentation équilibrée.' },
-  muscle: { label: 'Prendre du muscle', icon: '💪', protein: 2.0, desc: 'Léger surplus et protéines élevées, avec 2–3 séances de muscu par semaine. Surplus limité pour ne pas alourdir le cardio.' }
+  perte: { label: 'Perdre du gras', protein: 2.2, desc: 'Déficit modéré, concentré sur les jours de repos et les séances faciles. Jamais de déficit la veille ni le jour d\'une séance clé.' },
+  perf: { label: 'Performance', protein: 1.8, desc: 'Poids stable, glucides calés sur la charge du jour pour réussir chaque séance.' },
+  maintien: { label: 'Maintenir', protein: 1.6, desc: 'Poids stable, alimentation équilibrée.' },
+  muscle: { label: 'Prendre du muscle', protein: 2.0, desc: 'Léger surplus et protéines élevées, avec 2–3 séances de muscu par semaine. Surplus limité pour ne pas alourdir le cardio.' }
 }
 export const JOBS = { assis: ['Assis (études, bureau)', 1.35], debout: ['Debout, marche', 1.5], actif: ['Travail physique', 1.65] }
 const MET = {

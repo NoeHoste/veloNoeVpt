@@ -7,7 +7,7 @@ export default function Fuel({ session, setup, onEdit }) {
   if (!f.target) {
     return (
       <div className="fuel">
-        <div className="fuel-head"><h4>🍌 Ravito</h4><span className="fuel-total">0 g</span></div>
+        <div className="fuel-head"><h4>Ravito</h4><span className="fuel-total">0 g</span></div>
         <p className="muted small">Séance courte : {f.bottles.length || f.sport === 'bike' ? "de l'eau suffit" : 'pas besoin de boire ni de manger'}. Mange normalement 2–3 h avant.</p>
       </div>
     )
@@ -17,7 +17,7 @@ export default function Fuel({ session, setup, onEdit }) {
   return (
     <div className="fuel">
       <div className="fuel-head">
-        <h4>🍌 Ravito</h4>
+        <h4>Ravito</h4>
         <span className="fuel-total">{f.total} g{f.perHour ? ` · ${f.perHour} g/h` : ''}</span>
       </div>
       {f.noProducts ? (
@@ -53,7 +53,7 @@ export default function Fuel({ session, setup, onEdit }) {
           {f.short && <p className="muted small">Il manque ~{f.target - f.total} g par rapport à l'objectif ({f.target} g) : ajoute un produit ou un bidon d'iso.</p>}
         </>
       )}
-      <p className="muted small">💧 ~{f.rate} ml/h, soit <b>~{f.sip} ml toutes les 15 min</b>. Commence à manger tôt, avant d'avoir faim.</p>
+      <p className="muted small">Boire ~{f.rate} ml/h, soit <b>~{f.sip} ml toutes les 15 min</b>. Commence à manger tôt, avant d'avoir faim.</p>
     </div>
   )
 }

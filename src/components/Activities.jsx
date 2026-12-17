@@ -7,13 +7,26 @@ import { load, save } from '../lib/storage'
 import { ReviewCard } from './Review'
 import { groupForActivity } from '../lib/reviewSpec'
 import SportIcon from './SportIcon'
+import Ico from './Icons'
 
 const SPORT_LABEL = {
   Ride: 'Route', VirtualRide: 'Virtuel', GravelRide: 'Gravel', MountainBikeRide: 'VTT', EMountainBikeRide: 'VTT élec.', EBikeRide: 'Vélo élec.',
   Run: 'Course', TrailRun: 'Trail', Walk: 'Marche', WeightTraining: 'Muscu', Workout: 'Séance'
 }
 
-export default function Activities({ activities, excluded, setExcluded, onOpen, connected, goTo }) {
+// Bouton de synchro Strava, avec l'heure de la dernière mise à jour
+function SyncBar({ onSync, syncing, lastSync }) {
+  const when = lastSync ? new Date(lastSync) : null
+  const label = !when ? 'Jamais synchronisé' : (when.toDateString() === new Date().toDateString() ? "Mis à jour aujourd'hui à " : `Mis à jour le ${when.toLocaleDateString('fr-BE', { day: '2-digit', month: '2-digit' })} à `) + when.toLocaleTimeString('fr-BE', { hour: '2-digit', minute: '2-digit' })
+  return (
+    <div className="syncbar">
+      <div><b>Strava</b><span className="muted small">{syncing ? 'Synchronisation en cours…' : label}</span></div>
+      <button className={'btn ghost small ' + (syncing ? 'spinning' : '')} onClick={onSync} disabled={syncing}><Ico n="sync" size={16} />{syncing ? 'Synchro…' : 'Synchroniser'}</button>
+    </div>
+  )
+}
+
+export default function Activities({ activities, excluded, setExcluded, onOpen, connected, goTo, onSync, syncing, lastSync }) {
   const [filter, setFilter] = useState('all')
   const [q, setQ] = useState('')
   const list = useMemo(() => activities.filter((a) => {
@@ -35,6 +48,7 @@ export default function Activities({ activities, excluded, setExcluded, onOpen, 
   const totalKm = list.reduce((s, a) => s + km(a.distance), 0)
   return (
     <div className="stack">
+      <SyncBar onSync={onSync} syncing={syncing} lastSync={lastSync} />
       <div className="filters">
         {[['all', 'Tout'], ...['bike', 'run', 'swim', 'gym'].filter((sp) => activities.some((a) => sportOf(a) === sp)).map((sp) => [sp, SPORTS[sp].short || SPORTS[sp].label])].map(([k, l]) => (
           <button key={k} className={'chip ' + (filter === k ? 'on' : '')} onClick={() => setFilter(k)}>{l}</button>
@@ -58,8 +72,8 @@ export default function Activities({ activities, excluded, setExcluded, onOpen, 
                 {a.distance > 0 && <span>{fmtDur(a.moving_time)}</span>}
                 {a.avg_speed > 0 && isBike(a) && <span>{fmtSpeed(a.avg_speed)}</span>}
                 {a.elevation > 0 && <span>{Math.round(a.elevation)} m D+</span>}
-                {a.avg_hr && <span>♥ {Math.round(a.avg_hr)}</span>}
-                {a.avg_watts && <span>⚡ {Math.round(a.avg_watts)} W</span>}
+                {a.avg_hr && <span>{Math.round(a.avg_hr)} bpm</span>}
+                {a.avg_watts && <span>{Math.round(a.avg_watts)} W</span>}
               </div>
             </button>
           )
@@ -134,7 +148,7 @@ export function ActivityDetail({ activity, onClose, excluded, setExcluded, zones
         </div>
         {(() => {
           const g = groupForActivity(activity, activities, excluded, hrZones)
-          return g && sDone ? <div className="rv-wrap"><h4>📝 Review de la séance</h4><ReviewCard group={g} zones={hrZones} all={activities} streams={streams ? { [activity.id]: streams } : null} defaultOpen /></div> : null
+          return g && sDone ? <div className="rv-wrap"><h4>Review de la séance</h4><ReviewCard group={g} zones={hrZones} all={activities} streams={streams ? { [activity.id]: streams } : null} defaultOpen /></div> : null
         })()}
         {(detail?.device_name || detail?.gear) && <p className="muted small">{[detail.gear, detail.device_name].filter(Boolean).join(' · ')}</p>}
 

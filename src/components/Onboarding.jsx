@@ -163,14 +163,14 @@ export default function Onboarding({ activities, connected, syncing, onSync, set
   let body
   if (step === 'welcome') body = (
     <div className="onb-hero">
-      <div className="onb-logo">◆</div>
+      <img className="onb-logo" src={import.meta.env.BASE_URL + 'icon.svg'} alt="" />
       <h1>Ton plan d'entraînement, sur mesure</h1>
       <p className="muted">Vélo, course, natation, muscu : réponds à quelques questions et l'app construit un plan semaine par semaine, avec le ravito de chaque séance et, si tu veux, tes objectifs nutrition.</p>
       <ul className="onb-list">
-        <li>📅 Un calendrier clair de toutes tes séances</li>
-        <li>🍌 Les glucides à prendre, avec <b>tes</b> produits</li>
-        <li>📈 Un niveau évalué avec ton historique Strava</li>
-        <li>🔒 Tout reste sur ton téléphone</li>
+        <li>Un calendrier clair de toutes tes séances</li>
+        <li>Les glucides à prendre, avec <b>tes</b> produits</li>
+        <li>Un niveau évalué avec ton historique Strava</li>
+        <li>Tout reste sur ton téléphone</li>
       </ul>
     </div>
   )
@@ -228,9 +228,9 @@ export default function Onboarding({ activities, connected, syncing, onSync, set
     <>
       <h2>Ton objectif</h2>
       <div className="choices">
-        <Choice on={s.goal.type === 'health'} icon="🌱" title="Être en forme" desc="Bouger régulièrement, sans trop d'intensité" onClick={() => upd({ goal: { ...s.goal, type: 'health' } })} />
-        <Choice on={s.goal.type === 'progress'} icon="📈" title="Progresser" desc="Devenir plus endurant et plus rapide" onClick={() => upd({ goal: { ...s.goal, type: 'progress' } })} />
-        <Choice on={s.goal.type === 'event'} icon="🏁" title="Préparer une course" desc="Un plan qui se termine le jour J" onClick={() => upd({ goal: { ...s.goal, type: 'event' } })} />
+        <Choice on={s.goal.type === 'health'} title="Être en forme" desc="Bouger régulièrement, sans trop d'intensité" onClick={() => upd({ goal: { ...s.goal, type: 'health' } })} />
+        <Choice on={s.goal.type === 'progress'} title="Progresser" desc="Devenir plus endurant et plus rapide" onClick={() => upd({ goal: { ...s.goal, type: 'progress' } })} />
+        <Choice on={s.goal.type === 'event'} title="Préparer une course" desc="Un plan qui se termine le jour J" onClick={() => upd({ goal: { ...s.goal, type: 'event' } })} />
       </div>
       {s.goal.type === 'event' ? (
         <div className="onb-block">
@@ -275,8 +275,8 @@ export default function Onboarding({ activities, connected, syncing, onSync, set
       <h2>Un plan nutrition ?</h2>
       <p className="muted">Calories et macros calées sur chaque jour : plus les jours de grosse séance, moins les jours de repos. Avec un journal des repas et un calculateur de portions.</p>
       <div className="choices">
-        <Choice on={s.nutrition} icon="🍽️" title="Oui, je veux la nutrition" desc="Objectif, poids, taille… (2 min)" onClick={() => upd({ nutrition: true })} />
-        <Choice on={!s.nutrition} icon="🙅" title="Non merci" desc="Seulement le plan sportif et le ravito" onClick={() => upd({ nutrition: false })} />
+        <Choice on={s.nutrition} title="Oui, je veux la nutrition" desc="Objectif, poids, taille… (2 min)" onClick={() => upd({ nutrition: true })} />
+        <Choice on={!s.nutrition} title="Non merci" desc="Seulement le plan sportif et le ravito" onClick={() => upd({ nutrition: false })} />
       </div>
     </>
   )
@@ -294,7 +294,7 @@ export default function Onboarding({ activities, connected, syncing, onSync, set
       <div className="field-row col"><span>En dehors du sport</span><Seg value={p.job} onChange={(v) => updP('job', v)} options={Object.entries(JOBS).map(([k, [l]]) => [k, l.replace(/ \(.*\)/, '')])} /></div>
       <h3>Objectif</h3>
       <div className="choices two">
-        {Object.entries(GOALS).map(([k, g]) => <Choice key={k} on={p.goal === k} icon={g.icon} title={g.label} onClick={() => updP('goal', k)} />)}
+        {Object.entries(GOALS).map(([k, g]) => <Choice key={k} on={p.goal === k} title={g.label} onClick={() => updP('goal', k)} />)}
       </div>
       <p className="muted small">{GOALS[p.goal]?.desc}</p>
       {(p.goal === 'perte' || p.goal === 'muscle') && (
@@ -366,7 +366,7 @@ export default function Onboarding({ activities, connected, syncing, onSync, set
         })}
         {endu.length > 0 && (
           <div className="onb-block">
-            <div className="onb-block-head"><span>❤️ Fréquence cardiaque</span>{evalRes?.fcmax && <span className="badge">Strava</span>}</div>
+            <div className="onb-block-head"><span>Fréquence cardiaque</span>{evalRes?.fcmax && <span className="badge">Strava</span>}</div>
             <div className="grid3">
               <label className="field">FC max<input inputMode="numeric" value={settings.fcmax || ''} onChange={(e) => { const v = +e.target.value || ''; setSettings({ ...settings, fcmax: v, fcs: v ? Math.round(v * 0.91) : settings.fcs, manual: true }) }} /></label>
               <label className="field">FC au seuil<input inputMode="numeric" value={settings.fcs || ''} onChange={(e) => setSettings({ ...settings, fcs: +e.target.value || '', manual: true })} /></label>

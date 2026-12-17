@@ -13,7 +13,7 @@ Ce fichier suffit pour comprendre le projet sans tout relire. Lis ensuite seulem
 - **Pas de backend.** Tout tourne dans le navigateur. Toutes les données sont dans le `localStorage` (photos dans IndexedDB). Seule exception : l'analyse IA optionnelle appelle l'API Anthropic avec la clé de l'utilisateur.
 - **Limite connue** : sans backend, chaque utilisateur doit créer sa propre application API Strava (Client ID / Secret) pour se connecter.
 - **Langue** : interface, commentaires et commits en **français**, avec tutoiement. Nombres en `fr-BE`, dates en `JJ/MM`.
-- **Projet frère** : `planV-lo` (dossier voisin `../planVelo`). Depuis la refonte, seuls `reviewCore.js`, `Review.jsx` et `main.jsx` restent partagés (voir « Code partagé »).
+- **Projet frère** : `planV-lo` (dossier voisin `../planVelo`). Seul `main.jsx` reste identique ; `reviewCore.js` et `Review.jsx` ont divergé (voir « Code partagé »).
 
 ## Commandes
 
@@ -88,7 +88,7 @@ src/lib/
   strava.js           OAuth navigateur, API v3, synchro (26 semaines), streams, histogramme FC
   stats.js            statut de chaque séance, stats par semaine et par sport, zones ; ré-exporte dates.js
   fueling.js          ravito d'une séance avec les produits et bidons de l'utilisateur
-  reviewCore.js       moteur de review notée /10                                    [PARTAGÉ]
+  reviewCore.js       moteur de review notée /10 (même moteur que planV-lo)
   reviewSpec.js       ce que chaque séance attend (spec) + regroupement des activités du jour
   nutrition.js        besoins du jour (kcal, macros, eau), muscu, repas, poids
   portion.js, journal.js, photos.js, ai.js, aiKey.js   calculateur, journal, photos, IA
@@ -101,7 +101,8 @@ src/components/
   Activities.jsx      liste Strava (filtre par sport) + ActivityDetail
   Nutrition.jsx       onglet Nutrition (dont MealCalc), MealLog.jsx (journal)
   Profile.jsx         plan, ravito, FC, nutrition on/off, Strava, clé IA, installation, exports, reset
-  Review.jsx          ReviewCard + DayReviews                                       [PARTAGÉ]
+  Review.jsx          useReview, ReviewBody, ReviewCard, ReviewButton (bouton note → fiche plein écran), DayReviews
+  Icons.jsx           icônes d'interface au trait (Ico) : pas d'emoji dans l'interface
   Charts.jsx          StreamChart, RouteMap… (SVG maison)
   SportIcon.jsx       icônes de sport en SVG au trait (SportIcon, SportLabel) : pas d'emoji pour les sports
 ```
@@ -110,7 +111,8 @@ Dépendances : React et `@anthropic-ai/sdk` (chargé seulement au moment d'une a
 
 ## Code partagé avec planV-lo
 
-- Restent **identiques octet pour octet** à `../planVelo` : `src/lib/reviewCore.js`, `src/components/Review.jsx` et `src/main.jsx`. Si tu modifies l'un d'eux, reporte la modification dans l'autre projet ou signale l'écart.
+- Reste **identique octet pour octet** à `../planVelo` : `src/main.jsx`. Si tu le modifies, reporte la modification dans l'autre projet ou signale l'écart.
+- `Review.jsx` (hook `useReview`, `ReviewBody`, `ReviewButton`, emoji retirés) et `reviewCore.js` (emoji retiré d'un verdict) ont divergé de planV-lo le 17/12/2026 : le moteur de notation reste le même.
 - `Fuel.jsx` a été réécrit et `fuelCore.js` supprimé lors de la refonte multi-sport : ils ne sont **plus** partagés.
 
 ## Générateur de plan (`lib/planGen.js`)
@@ -175,7 +177,7 @@ Photos des repas : IndexedDB `velonoevpt-photos`. Les anciennes clés du plan 12
 
 ## Review des séances (`reviewCore.js`, `reviewSpec.js`, `Review.jsx`)
 
-- Affichée dans Aujourd'hui (« Review du jour ») et dans ActivityDetail.
+- Dans Aujourd'hui : un bouton « note /10 · Voir la review » dans la carte de la séance du jour (`ReviewButton`), qui ouvre la review complète en fiche plein écran (portail) ; les activités hors plan du jour ont aussi leur bouton. Dans ActivityDetail : `ReviewCard` dépliable.
 - `groupsForDate` : pour chaque séance vélo ou course prévue ce jour-là, les activités du même sport forment un groupe « prévu » (`spec = specFor(session, zones)`) ; le reste (natation, muscu, autres) est « hors plan ».
 - `specFor` : tempo/seuil/vo2 (VMA → vo2) avec `reps` en secondes ; endurance et longue avec plafond `Z3lo + 5` ; souple avec cadence ; course facile en `kind: 'run'`.
 - Le moteur (`reviewCore.js`, partagé) n'a pas changé : note pondérée durée / intensité / exécution, zone grise, dérive cardiaque, etc.
@@ -206,7 +208,7 @@ Photos des repas : IndexedDB `velonoevpt-photos`. Les anciennes clés du plan 12
   - `pickMeal` choisit une idée de `MEALS` selon ses tags `hc/lc/pre/post` et la met à l'échelle de la cible (×0,6 à ×1,8). Le bouton 🔄 passe à l'idée suivante.
   - `fmtItem` formate les quantités et gère l'élision « d' ».
 - **Poids** : `weightTrend` compare la moyenne des 7 derniers jours à celle de la semaine d'avant. `projection` estime le poids à la fin du plan.
-- **Ordre des sections dans l'écran** : choix du jour → carte kcal (anneau « reste », macros, détail du calcul et choix de muscu repliés) → journal des repas → eau (une ligne) → autour de la séance → calculateur → idées de repas → poids.
+- **Ordre des sections dans l'écran** : choix du jour → carte kcal (anneau « reste », macros, eau du jour, détail du calcul et choix de muscu repliés) → journal des repas → autour de la séance → calculateur → idées de repas (repliées, `details.fold`) → poids.
 - À l'Accueil, une carte compacte « Nutrition du jour » renvoie vers l'onglet `food` (visible seulement si `setup.nutrition`).
 
 ## Journal des repas (`MealLog.jsx`, `journal.js`, `photos.js`, `ai.js`)
@@ -247,8 +249,10 @@ Photos des repas : IndexedDB `velonoevpt-photos`. Les anciennes clés du plan 12
 
 ## Autres écrans
 
-- **Aujourd'hui** (`Today.jsx`) : salutation et phase, compte à rebours si le plan n'a pas commencé, grande carte par séance du jour (ou « Jour de repos »), review du jour, nutrition, prochaine séance, récap de la semaine.
-- **Calendrier** (`CalendarView.jsx`) : mois avec un point par séance (couleur du sport, plein = fait, contour = à venir), jour sélectionné et semaine surlignés ; en dessous, la semaine (volume, distance, séances faites, barre par sport) et la liste des séances. Un clic ouvre `SessionSheet`.
+- **Pas d'en-tête** : l'app n'a plus de barre du haut. La synchro Strava (bouton + heure de la dernière mise à jour) n'est que dans **Activités** (`SyncBar`) et dans Profil ; « Hors ligne » s'affiche en bandeau.
+- **Pas d'emoji** dans l'interface : icônes de sport (`SportIcon`) et d'interface (`Ico`, `Icons.jsx`) dessinées au trait, sinon du texte.
+- **Aujourd'hui** (`Today.jsx`) : salutation et phase, compte à rebours si le plan n'a pas commencé, grande carte par séance du jour (bouton « Voir le détail » + bouton de review avec la note), ou « Jour de repos », autres activités du jour, nutrition, prochaine séance, récap de la semaine.
+- **Calendrier** (`CalendarView.jsx`) : mois avec une petite icône du sport par séance (pleine = fait, contour = à venir, pâle = manqué) et une légende sport + statut, jour sélectionné et semaine surlignés ; en dessous, la semaine (volume, distance, séances faites, barre par sport) et la liste des séances. Un clic ouvre `SessionSheet`.
 - **Activités** : liste Strava filtrable par sport, fiche détaillée avec review.
 - **Profil** : modifier le plan (rouvre l'onboarding à une étape), ravito, FC et zones, nutrition on/off, Strava, clé IA, installation, exports `.ics` / `.csv` / `.json`, « Recommencer de zéro ».
 

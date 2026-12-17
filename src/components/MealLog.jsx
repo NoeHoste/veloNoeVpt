@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import Ico from './Icons'
 import { SLOTS } from '../data/meals'
 import { parseMeal, estimateMeal, qtyLabel, sumRows } from '../lib/portion'
 import { totals } from '../lib/journal'
@@ -83,19 +84,19 @@ function Composer({ slot, onAdd }) {
       <textarea rows={3} value={text} onChange={(e) => changeText(e.target.value)} placeholder="Écris ce que tu as mangé, ex. « 2 steaks au fromage de 120 g chacun avec quelques pommes de terre et de la salade »" />
       <div className="log-compose-bar">
         <input ref={fileRef} type="file" accept="image/*" capture="environment" hidden onChange={pickPhoto} />
-        <button className="btn ghost small" onClick={() => fileRef.current?.click()}>📷 {photo ? 'Changer la photo' : 'Photo du plat'}</button>
-        {hasKey && (text.trim() || photo) && <button className="btn ghost small" disabled={busy} onClick={runAi}>{busy ? '⏳ Analyse…' : ai ? '✨ Relancer l\'IA' : '✨ Analyser avec l\'IA'}</button>}
+        <button className="btn ghost small" onClick={() => fileRef.current?.click()}><Ico n="camera" size={16} />{photo ? 'Changer la photo' : 'Photo du plat'}</button>
+        {hasKey && (text.trim() || photo) && <button className="btn ghost small" disabled={busy} onClick={runAi}>{busy ? 'Analyse…' : ai ? 'Relancer l\'IA' : 'Analyser avec l\'IA'}</button>}
       </div>
       {photo && (
         <div className="log-photo"><img src={photo.url} alt="Photo du repas" /><button className="x" onClick={dropPhoto} aria-label="Retirer la photo">×</button></div>
       )}
-      {photo && !hasKey && !rows.length && <p className="muted small">La photo est gardée avec ton repas. Pour que l'app estime les calories à partir de la photo, ajoute une clé IA dans ⚙️ Réglages ; sinon décris le plat en quelques mots.</p>}
+      {photo && !hasKey && !rows.length && <p className="muted small">La photo est gardée avec ton repas. Pour que l'app estime les calories à partir de la photo, ajoute une clé IA dans ton profil ; sinon décris le plat en quelques mots.</p>}
       {err && <p className="alert warn">{err}</p>}
       {!ai && parsed.unknown.length > 0 && <p className="muted small">Pas reconnu : {parsed.unknown.join(', ')}{hasKey ? ' — « Analyser avec l\'IA » peut les estimer.' : ''}</p>}
 
       {rows.length > 0 && (
         <>
-          <div className="eyebrow" style={{ marginTop: 8 }}>{ai ? '✨ Estimation de l\'IA' : 'Estimation'} · modifie les quantités si besoin</div>
+          <div className="eyebrow" style={{ marginTop: 8 }}>{ai ? 'Estimation de l\'IA' : 'Estimation'} · modifie les quantités si besoin</div>
           <table className="calc-table">
             <tbody>
               {rows.map((r) => (
@@ -130,7 +131,7 @@ export default function MealLog({ n, slots, entries, recent, onAdd, onRemove }) 
 
   return (
     <section className="card">
-      <h2>📒 Ce que j'ai mangé</h2>
+      <h2>Ce que j'ai mangé</h2>
       <div className="grid3">
         <div className="kpi"><span>Objectif</span><b>{nf(n.kcal)}</b><small>kcal</small></div>
         <div className="kpi"><span>Mangé</span><b>{nf(eaten.kcal)}</b><small>kcal</small></div>
@@ -156,7 +157,7 @@ export default function MealLog({ n, slots, entries, recent, onAdd, onRemove }) 
         </div>
       )}
       {n.bikeCarbs > 0 && !ravitoDone && (
-        <button className="btn ghost small" style={{ marginTop: 8 }} onClick={() => onAdd({ slot: cur, name: 'Ravito de la sortie', foodId: 'ravito', detail: `${n.bikeCarbs} g de glucides`, kcal: n.bikeCarbs * 4, P: 0, C: n.bikeCarbs, F: 0 })}>🍌 + Ravito de la sortie ({n.bikeCarbs} g de glucides)</button>
+        <button className="btn ghost small" style={{ marginTop: 8 }} onClick={() => onAdd({ slot: cur, name: 'Ravito de la sortie', foodId: 'ravito', detail: `${n.bikeCarbs} g de glucides`, kcal: n.bikeCarbs * 4, P: 0, C: n.bikeCarbs, F: 0 })}>+ Ravito de la sortie ({n.bikeCarbs} g de glucides)</button>
       )}
 
       {entries.length > 0 ? (
@@ -171,7 +172,7 @@ export default function MealLog({ n, slots, entries, recent, onAdd, onRemove }) 
                 {es.map((e) => (
                   <div key={e.id} className="log-entry">
                     {e.photo ? <PhotoThumb id={e.photo} onOpen={setBig} /> : <span />}
-                    <div><b>{e.name}</b>{e.ai && <span className="muted small"> ✨</span>}{e.detail && <div className="muted small">{e.detail}</div>}<div className="muted small">P {nf(e.P)} · G {nf(e.C)} · L {nf(e.F)} g</div></div>
+                    <div><b>{e.name}</b>{e.ai && <span className="muted small"> · IA</span>}{e.detail && <div className="muted small">{e.detail}</div>}<div className="muted small">P {nf(e.P)} · G {nf(e.C)} · L {nf(e.F)} g</div></div>
                     <span className="small">{nf(e.kcal)} kcal</span>
                     <button className="x" onClick={() => onRemove(e.id)} aria-label="Supprimer">×</button>
                   </div>

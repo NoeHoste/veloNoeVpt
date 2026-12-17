@@ -1,31 +1,37 @@
 import { useMemo } from 'react'
 import { SPORTS, PHASES, KIND, fmtMin } from '../data/sports'
 import { addDays, dayLong, ddmm, diffDays, fmtKm } from '../lib/stats'
-import { DayReviews } from './Review'
+import { ReviewButton } from './Review'
 import { groupsForDate } from '../lib/reviewSpec'
 import { WeekSummary, SessionRow } from './CalendarView'
 import { getProfile, dayNeeds } from '../lib/nutrition'
 import { dayLog, totals } from '../lib/journal'
 import SportIcon, { SportLabel } from './SportIcon'
+import Ico from './Icons'
 
 const nf = (v) => Math.round(v).toLocaleString('fr-BE')
 
-function HeroSession({ s, onOpen }) {
+function HeroSession({ s, onOpen, group, zones, all }) {
   const sp = SPORTS[s.sport]
   const done = s.status === 'done'
   return (
-    <button className={'hero-s ' + (done ? 'done' : '')} style={{ '--c': sp.color }} onClick={() => onOpen(s)}>
-      <div className="hero-s-top"><SportLabel sport={s.sport} label={sp.label} />{done ? <span className="status ok">✓ Fait</span> : <span className="hero-kind">{s.sport === 'gym' ? 'Muscu' : KIND[s.type]?.label}</span>}</div>
-      <div className="hero-s-title">{s.title}</div>
-      <div className="hero-s-kpis">
-        <div><b>{fmtMin(s.min)}</b><small>durée</small></div>
-        {s.km ? <div><b>{fmtKm(s.km, s.sport === 'run' ? 1 : 0)} km</b><small>distance</small></div> : null}
-        {s.m ? <div><b>{nf(s.m)} m</b><small>distance</small></div> : null}
-        {s.sport !== 'gym' && <div><b>{s.target}</b><small>intensité</small></div>}
-        {s.carbs > 0 && <div><b>{s.carbs} g</b><small>glucides</small></div>}
+    <div className={'hero-s ' + (done ? 'done' : '')} style={{ '--c': sp.color }}>
+      <button className="hero-s-main" onClick={() => onOpen(s)}>
+        <div className="hero-s-top"><SportLabel sport={s.sport} label={sp.label} />{done ? <span className="status ok">✓ Fait</span> : <span className="hero-kind">{s.sport === 'gym' ? 'Muscu' : KIND[s.type]?.label}</span>}</div>
+        <div className="hero-s-title">{s.title}</div>
+        <div className="hero-s-kpis">
+          <div><b>{fmtMin(s.min)}</b><small>durée</small></div>
+          {s.km ? <div><b>{fmtKm(s.km, s.sport === 'run' ? 1 : 0)} km</b><small>distance</small></div> : null}
+          {s.m ? <div><b>{nf(s.m)} m</b><small>distance</small></div> : null}
+          {s.sport !== 'gym' && <div><b>{s.target}</b><small>intensité</small></div>}
+          {s.carbs > 0 && <div><b>{s.carbs} g</b><small>glucides</small></div>}
+        </div>
+      </button>
+      <div className="hero-s-foot">
+        <button className="hero-s-cta" onClick={() => onOpen(s)}>Voir le détail ›</button>
+        {group && <ReviewButton group={group} zones={zones} all={all} className="on-color" />}
       </div>
-      <span className="hero-s-cta">Voir le détail ›</span>
-    </button>
+    </div>
   )
 }
 
@@ -35,6 +41,7 @@ export default function Today({ stats, plan, setup, activities, excluded, onOpen
   const next = stats.sessions.find((s) => s.date > t)
   const w = stats.curWeek
   const groups = useMemo(() => groupsForDate(t, activities, excluded, stats.zones), [t, activities, excluded, stats.zones])
+  const others = groups.filter((g) => !g.key.includes(':plan:'))
   const open = (s) => onOpen(s, todays.includes(s) ? todays : null)
 
   const nutri = useMemo(() => {
@@ -52,7 +59,7 @@ export default function Today({ stats, plan, setup, activities, excluded, onOpen
       <div className="today-head">
         <div>
           <div className="muted small cap">{dayLong(t)}</div>
-          <h1>{hello} 👋</h1>
+          <h1>{hello}</h1>
         </div>
         {w && <span className="phase-tag" style={{ '--c': PHASES[w.phase]?.color }}>S{w.n} · {w.phase}</span>}
       </div>
@@ -67,7 +74,7 @@ export default function Today({ stats, plan, setup, activities, excluded, onOpen
       )}
       {stats.finished && (
         <section className="card accent-card">
-          <div className="eyebrow">Plan terminé 🎉</div>
+          <div className="eyebrow">Plan terminé</div>
           <p>{stats.sessionsDone} séances faites sur {stats.sessions.length}. Tu peux créer un nouveau plan depuis ton profil.</p>
           <button className="btn small" onClick={() => goTo('profile')}>Nouveau plan</button>
         </section>
@@ -76,17 +83,25 @@ export default function Today({ stats, plan, setup, activities, excluded, onOpen
       {stats.started && !stats.finished && (
         todays.length ? (
           <div className="stack">
-            {todays.map((s) => <HeroSession key={s.id} s={s} onOpen={open} />)}
+            {todays.map((s) => <HeroSession key={s.id} s={s} onOpen={open} zones={stats.zones} all={activities}
+              group={todays.find((x) => x.sport === s.sport) === s ? groups.find((g) => g.key === `${t}:plan:${s.sport}`) : null} />)}
           </div>
         ) : (
           <section className="card rest-card">
-            <div className="rest-icon">😴</div>
+            <div className="rest-icon"><Ico n="moon" size={26} /></div>
             <div><b>Jour de repos</b><p className="muted small">Le repos fait partie de l'entraînement : c'est là que le corps progresse. Marche, étirements, bonne nuit.</p></div>
           </section>
         )
       )}
 
-      {groups.length > 0 && <DayReviews groups={groups} zones={stats.zones} all={activities} title="Review du jour" />}
+      {others.length > 0 && (
+        <section className="card">
+          <div className="sec-head"><h2>Autres activités du jour</h2></div>
+          <div className="stack">
+            {others.map((g) => <ReviewButton key={g.key} group={g} zones={stats.zones} all={activities} title={g.acts[0].name} />)}
+          </div>
+        </section>
+      )}
 
       {nutri && (
         <button className="card nutri-mini" onClick={() => goTo('food')}>

@@ -125,23 +125,14 @@ export default function App() {
 
   return (
     <div className="app">
-      <header className="top">
-        <div className="brand"><span className="logo">◆</span> Mon plan</div>
-        <div className="sync">
-          {!online && <span className="pill off">Hors ligne</span>}
-          {connected && (
-            <button className={'pill ' + (syncing ? 'spin' : '')} onClick={() => sync(false)} title="Synchroniser avec Strava">
-              <span className="strava-dot" />{syncing ? 'Synchro…' : lastSync ? new Date(lastSync).toLocaleTimeString('fr-BE', { hour: '2-digit', minute: '2-digit' }) : 'Strava'}
-            </button>
-          )}
-        </div>
-      </header>
+      {!online && <div className="alert warn banner">Hors ligne : les données Strava ne seront pas mises à jour.</div>}
       {error && <div className="alert danger banner" onClick={() => setError('')}>{error}</div>}
 
       <main>
         {cur === 'home' && <Today stats={stats} plan={plan} setup={setup} activities={activities} excluded={excluded} onOpen={openSession} onOpenActivity={setOpen} goTo={goTo} />}
         {cur === 'cal' && <CalendarView stats={stats} plan={plan} onOpen={openSession} />}
-        {cur === 'acts' && <Activities activities={activities} excluded={excluded} setExcluded={setExcluded} onOpen={setOpen} connected={connected && activities.length > 0} goTo={goTo} />}
+        {cur === 'acts' && <Activities activities={activities} excluded={excluded} setExcluded={setExcluded} onOpen={setOpen} connected={connected && activities.length > 0} goTo={goTo}
+          onSync={() => sync(false)} syncing={syncing} lastSync={lastSync} />}
         {cur === 'food' && <Nutrition stats={stats} activities={activities} excluded={excluded} onEditProfile={() => editPlan('body')} />}
         {cur === 'profile' && <Profile setup={setup} plan={plan} connected={connected} athlete={athlete} activities={activities} onSync={sync} syncing={syncing} lastSync={lastSync} installPrompt={installPrompt} onInstall={install} settings={settings} setSettings={setSettings} zones={stats.zones}
           onEditPlan={editPlan} onToggleNutrition={toggleNutrition} onReset={reset} />}

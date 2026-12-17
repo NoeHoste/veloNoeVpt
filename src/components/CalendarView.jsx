@@ -103,8 +103,8 @@ export default function CalendarView({ stats, plan, onOpen }) {
             return (
               <button key={d} className={cls} onClick={() => tap(d)}>
                 <span className="cal-n">{+d.slice(8)}</span>
-                <span className="cal-dots">
-                  {list.map((s) => <i key={s.id} className={'cd st-' + s.status} style={{ '--c': SPORTS[s.sport].color }} />)}
+                <span className="cal-ics">
+                  {list.map((s) => <i key={s.id} className={'ci st-' + s.status} style={{ '--c': SPORTS[s.sport].color }} title={`${SPORTS[s.sport].label} · ${s.title}`}><SportIcon sport={s.sport} size={list.length > 2 ? 11 : 13} /></i>)}
                   {!list.length && extraDates.has(d) && <i className="cd extra" />}
                 </span>
               </button>
@@ -112,7 +112,14 @@ export default function CalendarView({ stats, plan, onOpen }) {
           })}
         </div>
         <div className="cal-legend">
-          {SPORT_IDS.filter((sp) => plan.sessions.some((s) => s.sport === sp)).map((sp) => <span key={sp}><i style={{ background: SPORTS[sp].color }} />{SPORTS[sp].short || SPORTS[sp].label}</span>)}
+          <div className="cal-legend-sp">
+            {SPORT_IDS.filter((sp) => plan.sessions.some((s) => s.sport === sp)).map((sp) => <span key={sp}><i className="ci st-done" style={{ '--c': SPORTS[sp].color }}><SportIcon sport={sp} size={11} /></i>{SPORTS[sp].short || SPORTS[sp].label}</span>)}
+          </div>
+          <div className="cal-legend-st">
+            <span><i className="ci st-done" style={{ '--c': 'var(--muted)' }} />Fait</span>
+            <span><i className="ci st-upcoming" style={{ '--c': 'var(--muted)' }} />À venir</span>
+            <span><i className="ci st-missed" style={{ '--c': 'var(--muted)' }} />Manqué</span>
+          </div>
         </div>
       </section>
 

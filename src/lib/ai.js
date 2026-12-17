@@ -33,7 +33,7 @@ Règles :
 
 export async function analyzeMeal({ text, imageBase64 }) {
   const apiKey = getAiKey()
-  if (!apiKey) throw new Error('Ajoute ta clé API dans ⚙️ Réglages pour utiliser l\'analyse IA.')
+  if (!apiKey) throw new Error('Ajoute ta clé API dans ton profil pour utiliser l\'analyse IA.')
   // La clé appartient à l'utilisateur et reste dans son navigateur : appel direct depuis l'app
   const client = new Anthropic({ apiKey, dangerouslyAllowBrowser: true })
   const content = []
@@ -50,7 +50,7 @@ export async function analyzeMeal({ text, imageBase64 }) {
       messages: [{ role: 'user', content }]
     })
   } catch (e) {
-    if (e instanceof Anthropic.AuthenticationError) throw new Error('Clé API refusée : vérifie-la dans ⚙️ Réglages.')
+    if (e instanceof Anthropic.AuthenticationError) throw new Error('Clé API refusée : vérifie-la dans ton profil.')
     if (e instanceof Anthropic.RateLimitError) throw new Error('Trop de demandes d\'un coup : réessaie dans une minute.')
     if (e instanceof Anthropic.APIConnectionError) throw new Error('Pas de connexion : l\'analyse IA a besoin d\'internet.')
     if (e instanceof Anthropic.APIError) throw new Error(`Erreur de l'IA (${e.status}) : ${e.message}`)

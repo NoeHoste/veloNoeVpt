@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import Ico from './Icons'
 import { GOALS, JOBS, GYM_TYPES, setGymDay, getGymDays, getProfile, setProfile, getWeights, setWeights, dayNeeds, slotPlan, pickMeal, fmtItem, weightTrend, projection } from '../lib/nutrition'
 import { SLOTS } from '../data/meals'
 import { parseMeal, solvePortions, qtyLabel, rawHint, portionAdvice } from '../lib/portion'
@@ -35,7 +36,7 @@ function GymPicker({ n, p, date, onChange }) {
   const cur = g ? g.type : 'off'
   return (
     <div className="gym-pick">
-      <div className="muted small">💪 Muscu ce jour-là{g?.source === 'strava' ? ' · détectée sur Strava' : g?.source === 'plan' ? ' · prévue au plan' : ''}</div>
+      <div className="muted small">Muscu ce jour-là{g?.source === 'strava' ? ' · détectée sur Strava' : g?.source === 'plan' ? ' · prévue au plan' : ''}</div>
       <div className="filters">
         {g?.source !== 'strava' && <button className={'chip ' + (cur === 'off' ? 'on' : '')} onClick={() => set({ off: true })}>Aucune</button>}
         {Object.entries(GYM_TYPES).map(([k, t]) => <button key={k} className={'chip ' + (cur === k ? 'on' : '')} onClick={() => set({ ...(o || {}), off: false, type: k, min: o?.min || g?.min || p.gymMin || 60 })}>{t.label}</button>)}
@@ -75,7 +76,7 @@ function MealCalc({ n, shares, carbsForMeals, onLog }) {
 
   return (
     <section className="card">
-      <h2>🧮 Combien en mettre dans mon assiette ?</h2>
+      <h2>Combien en mettre dans mon assiette ?</h2>
       <p className="muted small">Écris ce que tu manges : l'app calcule les quantités pour coller à ton objectif du repas.</p>
       <div className="filters">
         {slots.map((k) => <button key={k} className={'chip ' + (slot === k ? 'on' : '')} onClick={() => pickSlot(k)}>{SLOTS[k]}</button>)}
@@ -83,7 +84,7 @@ function MealCalc({ n, shares, carbsForMeals, onLog }) {
       <div className="calc-target">Objectif {SLOTS[slot].toLowerCase()} : <b>{nf(target.kcal)} kcal</b> · P {nf(target.P)} g · G {nf(target.C)} g · L {nf(target.F)} g</div>
       <div className="calc-input">
         <input value={text} onChange={(e) => changeText(e.target.value)} placeholder="ex. riz poulet brocolis" />
-        {text && <button className="icon-btn" title="Garder dans mes repas" onClick={fav}>⭐</button>}
+        {text && <button className="icon-btn" title="Garder dans mes repas" aria-label="Garder dans mes repas" onClick={fav}><Ico n="star" /></button>}
       </div>
       {favs.length > 0 && (
         <div className="filters">
@@ -111,7 +112,7 @@ function MealCalc({ n, shares, carbsForMeals, onLog }) {
             })}
           </div>
           {advice.map((a, i) => <p key={i} className="tip">{a}</p>)}
-          <button className="btn ghost small" style={{ marginTop: 10 }} disabled={logged} onClick={logIt}>{logged ? '✅ Ajouté au journal' : `✅ J'ai mangé ça (${nf(res.tot.kcal)} kcal)`}</button>
+          <button className="btn ghost small" style={{ marginTop: 10 }} disabled={logged} onClick={logIt}>{logged ? 'Ajouté au journal' : `J'ai mangé ça (${nf(res.tot.kcal)} kcal)`}</button>
         </>
       )}
       {!text && <p className="muted small">Astuce : tu peux imposer une quantité, par ex. « 2 oeufs pain avocat » ou « 150 g poulet riz ». Les féculents et viandes sont en poids cuit, avec l'équivalent cru.</p>}
@@ -165,22 +166,30 @@ export default function Nutrition({ stats, activities, excluded, onEditProfile }
     <div className="stack">
       <div className="filters">
         {[0, 1, 2].map((o) => <button key={o} className={'chip ' + (offset === o ? 'on' : '')} onClick={() => { setOffset(o); setRot({}) }}>{o === 0 ? "Aujourd'hui" : o === 1 ? 'Demain' : ddmm(addDays(today, 2))}</button>)}
-        <button className="chip" onClick={onEditProfile}>✏️ Profil</button>
+        <button className="chip" onClick={onEditProfile}>Modifier mon profil</button>
       </div>
 
       <section className="card">
-        <div className="eyebrow">{dayLong(date)} · {g.icon} {g.label}</div>
+        <div className="eyebrow">{dayLong(date)} · {g.label}</div>
         <div className="kcal-hero">
           <div>
             <div className="kcal-big"><b>{nf(n.kcal)}</b> kcal</div>
-            <div className="muted small">{n.day ? `${n.day.title}` : n.hours > 0 ? `Séance hors plan (${fmtMin(Math.round(n.trainMin))})` : '😴 Jour de repos'}{n.gym ? ` · 💪 muscu` : ''}</div>
+            <div className="muted small">{n.day ? `${n.day.title}` : n.hours > 0 ? `Séance hors plan (${fmtMin(Math.round(n.trainMin))})` : 'Jour de repos'}{n.gym ? ' · muscu' : ''}</div>
           </div>
           <div className={'kcal-ring ' + (left >= 0 ? '' : 'over')} style={{ '--p': Math.min(100, (eaten / n.kcal) * 100) }}>
             <b>{nf(Math.abs(left))}</b><small>{left >= 0 ? 'reste' : 'en trop'}</small>
           </div>
         </div>
         <MacroBar n={n} />
-        {n.bikeCarbs > 0 && <p className="tip">🍌 Dont <b>{n.bikeCarbs} g de glucides pendant l'effort</b> (ravito). Reste {nf(mealKcal)} kcal à répartir dans les repas.</p>}
+        <div className="water">
+          <div className="water-icon"><Ico n="drop" size={20} /></div>
+          <div>
+            <span className="muted small">Eau</span>
+            <b>{L(n.water.total)}</b>
+          </div>
+          <div className="muted small water-detail">{L(n.water.base)} de base{n.water.onBike > 0 ? ` + ${L(n.water.onBike)} pendant l'effort` : ''}{n.water.after > 0 ? ` + ${L(n.water.after)} après` : ''}</div>
+        </div>
+        {n.bikeCarbs > 0 && <p className="tip">Dont <b>{n.bikeCarbs} g de glucides pendant l'effort</b> (ravito). Reste {nf(mealKcal)} kcal à répartir dans les repas.</p>}
         {n.notes.map((x, i) => <p key={i} className="alert warn">{x}</p>)}
         <details className="adv">
           <summary>Comment c'est calculé</summary>
@@ -197,16 +206,8 @@ export default function Nutrition({ stats, activities, excluded, onEditProfile }
 
       <MealLog key={date} n={n} slots={Object.keys(shares)} entries={entries} recent={recentEntries(log)} onAdd={logMeal} onRemove={(id) => setLog(removeEntry(date, id))} />
 
-      <section className="card water">
-        <div className="water-icon">💧</div>
-        <div>
-          <b>{L(n.water.total)} d'eau</b>
-          <div className="muted small">{L(n.water.base)} de base{n.water.onBike > 0 ? ` + ${L(n.water.onBike)} pendant l'effort` : ''}{n.water.after > 0 ? ` + ${L(n.water.after)} après` : ''}</div>
-        </div>
-      </section>
-
       <section className="card">
-        <h2>⏱️ Autour de la séance</h2>
+        <h2>Autour de la séance</h2>
         <ul className="small tight">
           {n.hours > 0 ? (
             <>
@@ -223,8 +224,8 @@ export default function Nutrition({ stats, activities, excluded, onEditProfile }
 
       <MealCalc n={n} shares={shares} carbsForMeals={Math.max(0, n.C - (n.bikeCarbs || 0))} onLog={logMeal} />
 
-      <section className="card">
-        <h2>🍳 Idées de repas</h2>
+      <details className="card fold">
+        <summary><h2>Idées de repas</h2><span className="muted small">{Object.keys(shares).length} repas</span><span className="fold-chev"><Ico n="chevron" size={18} /></span></summary>
         <p className="muted small">Portions ajustées à ta cible du jour. Les quantités sont des repères, pas une pesée au gramme près.</p>
         <div className="stack">
           {Object.entries(shares).map(([slot, sh]) => {
@@ -233,7 +234,7 @@ export default function Nutrition({ stats, activities, excluded, onEditProfile }
               <div key={slot} className="meal">
                 <div className="meal-head">
                   <div><div className="eyebrow">{SLOTS[slot]} · ~{nf(mealKcal * sh)} kcal</div><b>{m.name}</b></div>
-                  {m.count > 1 && <button className="icon-btn" title="Autre idée" onClick={() => setRot({ ...rot, [slot]: (rot[slot] || 0) + 1 })}>🔄</button>}
+                  {m.count > 1 && <button className="icon-btn" title="Autre idée" aria-label="Autre idée" onClick={() => setRot({ ...rot, [slot]: (rot[slot] || 0) + 1 })}><Ico n="refresh" /></button>}
                 </div>
                 <ul className="small tight">{m.items.map((it) => <li key={it[0]}>{fmtItem(it)}</li>)}</ul>
                 <div className="muted small">{m.how}</div>
@@ -242,10 +243,10 @@ export default function Nutrition({ stats, activities, excluded, onEditProfile }
             )
           })}
         </div>
-      </section>
+      </details>
 
       <section className="card">
-        <h2>⚖️ Suivi du poids</h2>
+        <h2>Suivi du poids</h2>
         <div className="checkin">
           <label>Poids ce matin (à jeun)<input inputMode="decimal" value={wIn} onChange={(e) => setWIn(e.target.value)} placeholder={weights[today] ? String(weights[today]).replace('.', ',') : 'ex. 68,4'} /></label>
           <button className="btn small" onClick={logWeight}>Noter</button>

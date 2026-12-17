@@ -211,7 +211,7 @@ const HARD = ['tempo', 'seuil', 'vo2', 'test']
 
 function verdictOf(s, planned) {
   if (!planned) return s >= 8 ? 'Très bonne séance' : s >= 6.5 ? 'Séance utile' : s >= 5 ? 'Séance correcte, à mieux cibler' : 'Séance peu utile pour ta progression'
-  return s >= 9 ? 'Séance parfaitement respectée 👌' : s >= 7.5 ? 'Très bonne séance, plan respecté' : s >= 6 ? 'Séance correcte, quelques écarts' : s >= 4 ? 'Séance partiellement respectée' : 'Loin de la séance prévue'
+  return s >= 9 ? 'Séance parfaitement respectée' : s >= 7.5 ? 'Très bonne séance, plan respecté' : s >= 6 ? 'Séance correcte, quelques écarts' : s >= 4 ? 'Séance partiellement respectée' : 'Loin de la séance prévue'
 }
 
 // Qualités travaillées, d'après la répartition par zone et les efforts détectés
