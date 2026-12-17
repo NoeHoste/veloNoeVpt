@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
 import { SPORTS, PHASES, KIND, fmtMin, nb, zoneRange } from '../data/sports'
-import { addDays, dayLong, ddmm, diffDays, fmtKm } from '../lib/stats'
+import { addDays, dayLabel, dayLong, ddmm, diffDays, fmtKm } from '../lib/stats'
 import { ReviewButton } from './Review'
 import { groupsForDate } from '../lib/reviewSpec'
 import { WeekSummary, SessionRow } from './CalendarView'
@@ -119,8 +119,15 @@ export default function Today({ stats, plan, setup, activities, excluded, onOpen
 
       {next && (
         <section className="card">
-          <div className="sec-head"><h2>Prochaine séance</h2><span className="muted small">{next.date === addDays(t, 1) ? 'Demain' : ddmm(next.date)}</span></div>
+          <div className="sec-head"><h2>Prochaine séance</h2><span className="muted small">{next.date === addDays(t, 1) ? 'Demain' : dayLabel(next.date)}</span></div>
           <SessionRow s={next} onOpen={(s) => onOpen(s, stats.sessions.filter((x) => x.date === s.date))} />
+        </section>
+      )}
+
+      {!stats.started && stats.weeks[0] && (
+        <section className="card">
+          <div className="sec-head"><h2>Ta première semaine</h2><button className="link small" onClick={() => goTo('cal')}>Calendrier ›</button></div>
+          <WeekSummary w={stats.weeks[0]} />
         </section>
       )}
 

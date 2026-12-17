@@ -6,9 +6,11 @@ import { evaluateLevels, fmtPace } from '../lib/level'
 import { GOALS, JOBS, getProfile, setProfile } from '../lib/nutrition'
 import { getConfig, setConfig, startAuth, isConnected, redirectUri } from '../lib/strava'
 import { load, save } from '../lib/storage'
+import { getPlan } from '../lib/planStore'
 import { ddmm, nextMonday, mondayOf, todayISO, addDays } from '../lib/dates'
 import SportIcon, { SportLabel } from './SportIcon'
 import PowerSettings from './PowerSettings'
+import Ico from './Icons'
 
 const num = (v) => (v === '' ? '' : +String(v).replace(',', '.'))
 const nf = (v, d = 0) => (+v).toLocaleString('fr-BE', { minimumFractionDigits: d, maximumFractionDigits: d })
@@ -125,7 +127,7 @@ export function BottleEditor({ title, hint, cfg: raw, maxChoices, unit = 'bidon'
             <span className="muted">×</span>
             <input inputMode="numeric" value={o.ml} placeholder="750" onChange={(e) => setRow(i, 'ml', e.target.value)} aria-label="Contenance en ml" />
             <span className="muted">ml</span>
-            <button className="x" onClick={() => commit(rows.filter((_, j) => j !== i))} aria-label="Retirer">×</button>
+            <button className="x" onClick={() => commit(rows.filter((_, j) => j !== i))} aria-label="Retirer"><Ico n="close" size={16} /></button>
           </div>
         ))}
       </div>
@@ -438,7 +440,8 @@ export default function Onboarding({ activities, connected, syncing, onSync, set
             </div>
           ))}
         </div>
-        <p className="muted small">Tu pourras tout modifier plus tard dans Profil → Modifier mon plan.</p>
+        {editing ? (getPlan().sessions.some((x) => x.edited) && <p className="alert warn small">Les séances que tu as modifiées ou décalées à la main seront remplacées par le nouveau plan.</p>)
+          : <p className="muted small">Tu pourras tout modifier plus tard dans Profil → Modifier mon plan.</p>}
       </>
     )
   }
@@ -446,14 +449,19 @@ export default function Onboarding({ activities, connected, syncing, onSync, set
   const last = step === 'summary'
   return (
     <div className="onb">
-      {step !== 'welcome' && <div className="onb-progress"><i style={{ width: `${(idx / (steps.length - 1)) * 100}%` }} /></div>}
+      {(step !== 'welcome' || onCancel) && (
+        <div className="onb-top">
+          {step !== 'welcome' && <div className="onb-progress"><i style={{ width: `${(idx / (steps.length - 1)) * 100}%` }} /></div>}
+          {onCancel && <button className="onb-quit" onClick={onCancel} aria-label="Quitter sans modifier le plan"><Ico n="close" size={16} />Quitter</button>}
+        </div>
+      )}
       <div className="onb-body">{body}</div>
       <div className="onb-foot">
         {(idx > 0 || onCancel) && <button className="btn ghost" onClick={() => go(-1)}>Retour</button>}
         {step === 'welcome' && <button className="btn wide" onClick={() => go(1)}>Commencer</button>}
         {step === 'strava' && !connected && <button className="btn ghost" onClick={() => go(1)}>Plus tard</button>}
         {step !== 'welcome' && !last && !(step === 'strava' && !connected) && <button className="btn wide" disabled={!canNext} onClick={() => go(1)}>Continuer</button>}
-        {last && <button className="btn wide" onClick={finish}>{editing ? 'Mettre à jour mon plan' : 'Créer mon plan'}</button>}
+        {last && <button className="btn wide" onClick={finish}>{editing ? 'Mettre à jour' : 'Créer mon plan'}</button>}
       </div>
     </div>
   )

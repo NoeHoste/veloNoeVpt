@@ -61,7 +61,7 @@ function EditPanel({ s, plan, setup, onPlan, onDone }) {
       {isGym ? (
         <>
           <div className="edit-chips">{gymChoices.map((g) => <button key={g} className={'chip ' + (type === g ? 'on' : '')} onClick={() => setType(g)}>{GYM_DAYS[g].label}</button>)}</div>
-          <div className="field-row"><span>Durée</span>
+          <div className="field-row col"><span>Durée</span>
             <div className="seg">{[30, 45, 60, 75, 90].map((m) => <button key={m} className={min === m ? 'on' : ''} onClick={() => setMin(m)}>{fmtMin(m)}</button>)}</div>
           </div>
         </>

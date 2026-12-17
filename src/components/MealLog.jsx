@@ -88,7 +88,7 @@ function Composer({ slot, onAdd }) {
         {hasKey && (text.trim() || photo) && <button className="btn ghost small" disabled={busy} onClick={runAi}>{busy ? 'Analyse…' : ai ? 'Relancer l\'IA' : 'Analyser avec l\'IA'}</button>}
       </div>
       {photo && (
-        <div className="log-photo"><img src={photo.url} alt="Photo du repas" /><button className="x" onClick={dropPhoto} aria-label="Retirer la photo">×</button></div>
+        <div className="log-photo"><img src={photo.url} alt="Photo du repas" /><button className="x" onClick={dropPhoto} aria-label="Retirer la photo"><Ico n="close" size={16} /></button></div>
       )}
       {photo && !hasKey && !rows.length && <p className="muted small">La photo est gardée avec ton repas. Pour que l'app estime les calories à partir de la photo, ajoute une clé IA dans ton profil ; sinon décris le plat en quelques mots.</p>}
       {err && <p className="alert warn">{err}</p>}
@@ -104,7 +104,7 @@ function Composer({ slot, onAdd }) {
                   <td>{r.name}{!ai && r.unitLabel && !/^\d+ (g|ml)$/.test(r.unitLabel) && edits[r.key] == null && <div className="muted small">{r.unitLabel}</div>}</td>
                   <td><input className="qty" inputMode="numeric" value={Math.round(r.g)} onChange={(e) => setEdits({ ...edits, [r.key]: +e.target.value.replace(/\D/g, '') || 0 })} /> {r.ml ? 'ml' : 'g'}</td>
                   <td className="muted small">{nf(r.kcal)} kcal</td>
-                  <td><button className="x" onClick={() => setRemoved([...removed, r.key])} aria-label="Retirer">×</button></td>
+                  <td><button className="x" onClick={() => setRemoved([...removed, r.key])} aria-label="Retirer"><Ico n="close" size={16} /></button></td>
                 </tr>
               ))}
             </tbody>
@@ -174,7 +174,7 @@ export default function MealLog({ n, slots, entries, recent, onAdd, onRemove }) 
                     {e.photo ? <PhotoThumb id={e.photo} onOpen={setBig} /> : <span />}
                     <div><b>{e.name}</b>{e.ai && <span className="muted small"> · IA</span>}{e.detail && <div className="muted small">{e.detail}</div>}<div className="muted small">P {nf(e.P)} · G {nf(e.C)} · L {nf(e.F)} g</div></div>
                     <span className="small">{nf(e.kcal)} kcal</span>
-                    <button className="x" onClick={() => onRemove(e.id)} aria-label="Supprimer">×</button>
+                    <button className="x" onClick={() => onRemove(e.id)} aria-label="Supprimer"><Ico n="close" size={16} /></button>
                   </div>
                 ))}
               </div>
@@ -183,7 +183,7 @@ export default function MealLog({ n, slots, entries, recent, onAdd, onRemove }) 
         </div>
       ) : <p className="muted small">Rien d'enregistré pour ce jour.</p>}
       <p className="muted small">Estimations à partir de valeurs moyennes : un repère à ±15 %, pas une pesée exacte.</p>
-      {big && <div className="photo-view" onClick={() => setBig(null)}><img src={big} alt="Photo du repas" /></div>}
+      {big && <div className="photo-view" role="dialog" aria-modal="true" onClick={() => setBig(null)}><img src={big} alt="Photo du repas" /><button className="sheet-x-btn" aria-label="Fermer"><Ico n="close" size={22} /></button></div>}
     </section>
   )
 }

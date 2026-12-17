@@ -96,7 +96,7 @@ src/components/
   Onboarding.jsx      questionnaire (aussi utilisé pour « Modifier mon plan », à partir d'une étape)
   Today.jsx           Aujourd'hui : séance(s) du jour, review, nutrition, prochaine séance, semaine
   CalendarView.jsx    calendrier mensuel + récap de la semaine (WeekSummary) + liste (SessionRow)
-  Sheet.jsx           fiche plein écran commune (séance, activité, review) : fond bloqué, Échap, bouton Fermer collant
+  Sheet.jsx           fiche plein écran commune (séance, activité, review) : fond bloqué, Échap, gros bouton Fermer collant, glisser vers le bas pour fermer
   SessionSheet.jsx    fiche séance plein écran (onglets si plusieurs séances le même jour), STATUS
   Fuel.jsx            bloc « 🍌 Ravito » d'une séance
   Activities.jsx      liste Strava (filtre par sport) + ActivityDetail
@@ -267,7 +267,7 @@ Photos des repas : IndexedDB `velonoevpt-photos`. Les anciennes clés du plan 12
 - Mise en page mobile d'abord (largeur max 760 px), barre d'onglets en bas.
 - Textes affichés : français naturel avec tutoiement et unités espacées (« 30 g », « 150 bpm », « 1 h 30 »). Les dates sont affichées en `JJ/MM`.
 - **Pas de nombre coupé de son unité** : `fmtMin` et `fmtDur` sortent des espaces insécables ; pour un texte libre (titres de séance), passe par `nb()` (`data/sports.js`). Dans un template, écris `\u00a0` plutôt qu'une espace avant l'unité.
-- **Responsive** : tout doit tenir à 320 px de large. Dans une grille ou un flex, mets `minmax(0, 1fr)` / `min-width: 0` sur les colonnes qui contiennent du texte. Les champs restent à 16 px (sinon Safari iOS zoome). Une nouvelle fiche plein écran passe par `Sheet`. Ne réutilise pas un nom de classe générique déjà pris (`.sel` déformait le jour sélectionné du calendrier).
+- **Responsive** : tout doit tenir à 320 px de large. Dans une grille ou un flex, mets `minmax(0, 1fr)` / `min-width: 0` sur les colonnes qui contiennent du texte. Les champs restent à 16 px (sinon Safari iOS zoome). Une nouvelle fiche plein écran passe par `Sheet`. Ne retire pas `min-height` de `html` et `.app` : sur iPhone installé (barre d'état `black-translucent`), la barre d'onglets remonte sinon sur les pages courtes. Ne réutilise pas un nom de classe générique déjà pris (`.sel` déformait le jour sélectionné du calendrier).
 
 ## Où toucher pour…
 
@@ -289,5 +289,6 @@ Photos des repas : IndexedDB `velonoevpt-photos`. Les anciennes clés du plan 12
 - **Vérifié** (refonte du 16/12/2026) : le build passe ; onboarding complet testé dans l'aperçu mobile sans Strava (vélo + course + muscu, nutrition activée) jusqu'au plan, calendrier, fiche séance avec ravito, Nutrition et Profil, sans erreur console. Générateur testé en script (vélo/course/muscu et natation).
 - **Vérifié** (volume réglable, 16/12/2026) : générateur testé en script (volume par défaut, haut, bas, montée depuis Strava) ; étape Niveau testée dans l'aperçu mobile (plafond, +50 % en course, résumé).
 - **Vérifié** (responsive, 17/12/2026) : tous les onglets, la fiche séance (Modifier / Décaler / Supprimer), la review, Nutrition (journal, calculateur) et toutes les étapes de l'onboarding sans débordement à 320, 375, 768 et 1280 px (script qui cherche les éléments hors écran) ; pas de décalage horizontal à l'ouverture d'une fiche ni entre pages courtes et longues.
-- **Non vérifié** : la connexion Strava réelle et l'évaluation du niveau sur de vraies données, la review avec les nouvelles séances, le parcours « Modifier mon plan », l'analyse IA avec une vraie clé, le hors-ligne, l'affichage en thème clair.
+- **Vérifié** (17/12/2026, 2e passe) : thème clair, fermeture des fiches (croix, Échap, glissé simulé), « Modifier mon plan » → Quitter.
+- **Non vérifié** : la connexion Strava réelle et l'évaluation du niveau sur de vraies données, la review avec les nouvelles séances, le parcours « Modifier mon plan », l'analyse IA avec une vraie clé, le hors-ligne, l'affichage réel sur iPhone installé (correctif de la barre d'onglets).
 
