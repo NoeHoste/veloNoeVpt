@@ -25,24 +25,54 @@ function Choice({ on, onClick, icon, title, desc, color }) {
 // Volume hebdo d'un sport : − / + et raccourcis, avec l'aperçu par séance et les garde-fous
 const VOL_STEP = { bike: 30, run: 15, swim: 15 }
 const VOL_CHIPS = { bike: [120, 180, 240, 360, 480, 600, 720], run: [60, 90, 120, 180, 240, 300, 360], swim: [60, 90, 120, 180, 240] }
+const KM_STEP = { bike: 10, run: 5, swim: 0.5 }
+const KM_CHIPS = { bike: [50, 80, 100, 150, 200, 250, 300], run: [15, 20, 30, 40, 50, 60, 80], swim: [2, 3, 5, 8, 10, 15] }
+const fmtKmV = (v, sport) => `${(sport === 'swim' ? Math.round(v * 10) / 10 : Math.round(v)).toLocaleString('fr-BE')} km`
+
+// Volume par semaine, en heures ou en kilomètres (le plan travaille en minutes)
 function VolumePicker({ setup, sport, onChange }) {
   const t = weeklyTarget(setup, sport)
   const p = volumePreview(setup, sport, t.min)
-  const step = VOL_STEP[sport]
-  const set = (v) => onChange(v === t.suggested ? undefined : v)
+  const lv = setup.levels?.[sport] || {}
+  const byKm = lv.volUnit === 'km'
   const n = (setup.days[sport] || []).length
+  const setMin = (v) => onChange({ volUnit: 'h', vol: v === t.suggested ? undefined : v, volKm: undefined })
+  const setKm = (v) => onChange({ volUnit: 'km', volKm: Math.max(KM_STEP[sport], Math.round(v / KM_STEP[sport]) * KM_STEP[sport]), vol: undefined })
+  const reset = () => onChange({ vol: undefined, volKm: undefined })
+  // Changer d'unité garde le même volume, arrondi au pas de la nouvelle unité
+  const unit = (u) => {
+    if (u === (byKm ? 'km' : 'h')) return
+    if (u === 'h') onChange({ volUnit: 'h', volKm: undefined, vol: t.custom ? Math.max(VOL_STEP[sport], Math.round(t.min / VOL_STEP[sport]) * VOL_STEP[sport]) : undefined })
+    else onChange({ volUnit: 'km', vol: undefined, volKm: t.custom ? Math.max(KM_STEP[sport], Math.round(t.km / KM_STEP[sport]) * KM_STEP[sport]) : undefined })
+  }
+  const step = byKm ? KM_STEP[sport] : VOL_STEP[sport]
+  const cur = byKm ? (t.custom ? t.km : Math.round(t.km / KM_STEP[sport]) * KM_STEP[sport]) : t.min
+  const set = byKm ? setKm : setMin
+  const fmt = (v) => (byKm ? fmtKmV(v, sport) : fmtMin(v))
+  const chips = byKm ? KM_CHIPS[sport] : VOL_CHIPS[sport]
+  const near = (v) => (byKm ? Math.abs(v - cur) < step / 2 : v === cur)
   return (
     <>
-      <div className="lv-sub">Volume par semaine</div>
+      <div className="vol-head">
+        <div className="lv-sub">Volume par semaine</div>
+        <div className="seg small-seg">
+          <button className={byKm ? '' : 'on'} onClick={() => unit('h')}>Heures</button>
+          <button className={byKm ? 'on' : ''} onClick={() => unit('km')}>Kilomètres</button>
+        </div>
+      </div>
       <div className="vol-row">
-        <button className="vol-btn" aria-label="Moins" onClick={() => set(Math.max(step, t.min - step))}>−</button>
-        <div className="vol-val"><b>{fmtMin(t.min)}</b><small>{t.custom ? 'ton choix' : t.fromStrava ? 'proposé d\'après Strava' : 'proposé pour ton niveau'}</small></div>
-        <button className="vol-btn" aria-label="Plus" onClick={() => set(Math.min(1200, t.min + step))}>+</button>
+        <button className="vol-btn" aria-label="Moins" onClick={() => set(Math.max(step, cur - step))}>−</button>
+        <div className="vol-val">
+          <b>{fmt(cur)}</b>
+          <small>{byKm ? `≈ ${fmtMin(t.min)}` : `≈ ${fmtKmV(t.km, sport)}`} · {t.custom ? 'ton choix' : t.fromStrava ? 'proposé d\'après Strava' : 'proposé pour ton niveau'}</small>
+        </div>
+        <button className="vol-btn" aria-label="Plus" onClick={() => set(Math.min(byKm ? chips[chips.length - 1] * 2 : 1200, cur + step))}>+</button>
       </div>
       <div className="vol-chips">
-        {t.custom && <button className="chip" onClick={() => onChange(undefined)}>↺ Proposé : {fmtMin(t.suggested)}</button>}
-        {VOL_CHIPS[sport].map((v) => <button key={v} className={'chip' + (v === t.min ? ' on' : '')} onClick={() => set(v)}>{fmtMin(v)}</button>)}
+        {t.custom && <button className="chip" onClick={reset}>↺ Proposé : {byKm ? fmtKmV(Math.round((t.suggested / 60) * t.kmh / KM_STEP[sport]) * KM_STEP[sport], sport) : fmtMin(t.suggested)}</button>}
+        {chips.map((v) => <button key={v} className={'chip' + (near(v) ? ' on' : '')} onClick={() => set(v)}>{fmt(v)}</button>)}
       </div>
+      {byKm && <p className="muted small">Converti en temps avec ta vitesse d'endurance ({sport === 'bike' ? `${Math.round(t.kmh)} km/h` : sport === 'run' ? `${fmtPace(3600 / t.kmh)} /km` : `${fmtPace(2880 / t.kmh)} /100 m`}) : c'est le temps qui sert à construire les séances.</p>}
       {p && <p className="muted small">≈ <b>{fmtMin(p.avg)}</b> par séance sur {n} jour{n > 1 ? 's' : ''}{n > 1 ? ` · la plus longue ${fmtMin(p.longest)}` : ''}{t.cur ? ` · tu fais ${fmtMin(t.cur)} en ce moment` : ''}.</p>}
       {p?.capped && <p className="alert warn small">Sur {n} jour{n > 1 ? 's' : ''}, les séances sont plafonnées : ton plan fera plutôt <b>~{fmtMin(p.total)}</b> par semaine. Ajoute un jour de {SPORTS[sport].label.toLowerCase()} pour atteindre {fmtMin(t.min)}.</p>}
       {p?.floored && <p className="alert warn small">C'est peu pour {n} séances : ton plan fera plutôt <b>~{fmtMin(p.total)}</b> par semaine. Retire un jour de {SPORTS[sport].label.toLowerCase()} ou monte le volume.</p>}
@@ -135,7 +165,7 @@ export default function Onboarding({ activities, connected, syncing, onSync, set
     const levels = { ...s.levels }
     s.sports.forEach((sp) => {
       const ev = evalRes?.levels?.[sp]
-      if (ev && (!levels[sp] || levels[sp].source === 'strava')) levels[sp] = { ...ev, n: levels[sp]?.source === 'strava' && levels[sp].manual ? levels[sp].n : ev.n, vol: levels[sp]?.vol }
+      if (ev && (!levels[sp] || levels[sp].source === 'strava')) levels[sp] = { ...ev, n: levels[sp]?.source === 'strava' && levels[sp].manual ? levels[sp].n : ev.n, vol: levels[sp]?.vol, volKm: levels[sp]?.volKm, volUnit: levels[sp]?.volUnit }
       else if (!levels[sp]) levels[sp] = { n: 2, source: 'self' }
     })
     upd({ levels })
@@ -360,7 +390,7 @@ export default function Onboarding({ activities, connected, syncing, onSync, set
               <div className="lv-pick">
                 {LEVELS.map((l) => <button key={l.n} className={lv.n === l.n ? 'on' : ''} onClick={() => upd({ levels: { ...s.levels, [sp]: { ...lv, n: l.n, manual: true } } })}><b>{l.label}</b><small>{l.desc}</small></button>)}
               </div>
-              {sp !== 'gym' && <VolumePicker setup={s} sport={sp} onChange={(vol) => upd({ levels: { ...s.levels, [sp]: { ...lv, vol } } })} />}
+              {sp !== 'gym' && <VolumePicker setup={s} sport={sp} onChange={(patch) => upd({ levels: { ...s.levels, [sp]: { ...lv, ...patch } } })} />}
             </div>
           )
         })}

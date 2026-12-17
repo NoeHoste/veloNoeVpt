@@ -111,16 +111,6 @@ export default function CalendarView({ stats, plan, onOpen }) {
             )
           })}
         </div>
-        <div className="cal-legend">
-          <div className="cal-legend-sp">
-            {SPORT_IDS.filter((sp) => plan.sessions.some((s) => s.sport === sp)).map((sp) => <span key={sp}><i className="ci st-done" style={{ '--c': SPORTS[sp].color }}><SportIcon sport={sp} size={11} /></i>{SPORTS[sp].short || SPORTS[sp].label}</span>)}
-          </div>
-          <div className="cal-legend-st">
-            <span><i className="ci st-done" style={{ '--c': 'var(--muted)' }} />Fait</span>
-            <span><i className="ci st-upcoming" style={{ '--c': 'var(--muted)' }} />À venir</span>
-            <span><i className="ci st-missed" style={{ '--c': 'var(--muted)' }} />Manqué</span>
-          </div>
-        </div>
       </section>
 
       {week ? (

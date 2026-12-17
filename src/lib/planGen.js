@@ -36,10 +36,21 @@ export function weeklyTarget(setup, sport) {
   const L = (lv.n || 2) - 1
   const cur = lv.weeklyMin || null
   const suggested = Math.max(30, r15(cur ? cur * 1.05 : WEEKLY[sport][L]))
-  const min = +lv.vol || suggested
+  const kmh = kmPerHour(sport, lv)
+  // Volume choisi en km : converti en minutes avec la vitesse (ou l'allure) d'endurance
+  const byKm = lv.volUnit === 'km' && +lv.volKm > 0
+  const min = byKm ? Math.max(15, Math.round((lv.volKm / kmh) * 60)) : +lv.vol || suggested
   const from = cur ? cur * 1.05 : min
   const ramp = cur && min > from * 1.05 ? Math.ceil(Math.log(min / from) / Math.log(1 + RAMP[sport])) : 0 // semaines de charge pour y arriver
-  return { min, cur, suggested, ramp, custom: !!+lv.vol, fromStrava: !!cur, tooHigh: !!cur && min > cur * SAFE_JUMP[sport] }
+  return { min, km: byKm ? +lv.volKm : (min / 60) * kmh, kmh, cur, suggested, ramp, custom: byKm || !!+lv.vol, fromStrava: !!cur, tooHigh: !!cur && min > cur * SAFE_JUMP[sport] }
+}
+
+// Distance parcourue en 1 h d'endurance (km), pour passer d'un volume en km à un volume en temps
+export function kmPerHour(sport, lv = {}) {
+  const L = (lv.n || 2) - 1
+  if (sport === 'bike') return lv.speed || DEFAULT_SPEED[L]
+  if (sport === 'run') return 3600 / (lv.pace || DEFAULT_PACE[L])
+  return 2880 / (lv.swimPace || DEFAULT_SWIM[L]) // 100 m en swimPace × 1,25 s
 }
 
 // Volume de base de chaque semaine : montée progressive depuis le volume actuel si la cible est bien au-dessus
