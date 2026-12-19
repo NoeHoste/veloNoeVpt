@@ -68,6 +68,7 @@ npm run preview   # sert dist/
 ## Arborescence
 
 ```
+docs/                 documentation des algorithmes (niveau, objectifs, volume, séances, ravito, nutrition, portions, review) : à tenir à jour quand une formule change
 index.html            point d'entrée Vite (titre, icônes en /veloNoeVpt/)
 vite.config.js        base + manifest PWA (nom « Mon plan sport »)
 .claude/launch.json   aperçu « velonoevpt » (vite dev, port 4174)
