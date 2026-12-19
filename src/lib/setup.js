@@ -1,13 +1,15 @@
 // Réglages du plan choisis à l'onboarding (sports, jours, muscu, objectif, ravito, nutrition)
 import { load, save } from './storage'
 import { FUEL_PRESETS } from '../data/sports'
+import { migrateGoals } from './goals'
 
 export const DEFAULT_SETUP = {
   done: false,
   sports: [],
   days: { bike: [], run: [], swim: [], gym: [] },
   gym: { split: 'ppl', legs: 'yes', min: 60 },
-  goal: { type: 'progress', weeks: 12, eventDate: '', eventSport: '', eventName: '' },
+  goal: { type: 'progress', weeks: 12, eventDate: '', eventSport: '', eventName: '' }, // durée du plan (weeks) ; l'ancien objectif global n'est plus lu que pour la migration
+  goals: {}, // objectif par sport : { run: {type, km, time, date, name}, bike: {...}, swim: {...}, gym: {type} } (lib/goals.js)
   start: '',
   levels: {},
   fuel: {
@@ -21,7 +23,7 @@ export const DEFAULT_SETUP = {
 export const getSetup = () => {
   const s = load('setup', null)
   if (!s) return { ...DEFAULT_SETUP }
-  return { ...DEFAULT_SETUP, ...s, days: { ...DEFAULT_SETUP.days, ...s.days }, gym: { ...DEFAULT_SETUP.gym, ...s.gym }, goal: { ...DEFAULT_SETUP.goal, ...s.goal }, fuel: { ...DEFAULT_SETUP.fuel, ...s.fuel, items: { ...DEFAULT_SETUP.fuel.items, ...s.fuel?.items } } }
+  return { ...DEFAULT_SETUP, ...s, goals: migrateGoals(s), days: { ...DEFAULT_SETUP.days, ...s.days }, gym: { ...DEFAULT_SETUP.gym, ...s.gym }, goal: { ...DEFAULT_SETUP.goal, ...s.goal }, fuel: { ...DEFAULT_SETUP.fuel, ...s.fuel, items: { ...DEFAULT_SETUP.fuel.items, ...s.fuel?.items } } }
 }
 export const saveSetup = (s) => save('setup', s)
 

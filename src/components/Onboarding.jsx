@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
 import { SPORTS, SPORT_IDS, ENDURANCE, WEEKDAYS, WD_SHORT, LEVELS, GYM_SPLITS, GYM_DAYS, FUEL_PRESETS, fmtMin } from '../data/sports'
 import { getSetup, saveSetup, bottleCfg } from '../lib/setup'
-import { generatePlan, planRange, weeklyTarget, volumePreview } from '../lib/planGen'
+import { generatePlan, planRange, weeklyTarget, volumePreview, goalVolume } from '../lib/planGen'
+import { goalOf, goalTitle, raceList } from '../lib/goals'
+import { GoalBlock, goalMissing, RunPaces } from './GoalPicker'
 import { evaluateLevels, fmtPace } from '../lib/level'
 import { GOALS, JOBS, getProfile, setProfile } from '../lib/nutrition'
 import { getConfig, setConfig, startAuth, isConnected, redirectUri } from '../lib/strava'
@@ -11,6 +13,7 @@ import { ddmm, nextMonday, mondayOf, todayISO, addDays } from '../lib/dates'
 import SportIcon, { SportLabel } from './SportIcon'
 import PowerSettings from './PowerSettings'
 import Ico from './Icons'
+import Tile from './Tile'
 
 const num = (v) => (v === '' ? '' : +String(v).replace(',', '.'))
 const nf = (v, d = 0) => (+v).toLocaleString('fr-BE', { minimumFractionDigits: d, maximumFractionDigits: d })
@@ -36,6 +39,7 @@ const fmtKmV = (v, sport) => `${(sport === 'swim' ? Math.round(v * 10) / 10 : Ma
 function VolumePicker({ setup, sport, onChange }) {
   const t = weeklyTarget(setup, sport)
   const p = volumePreview(setup, sport, t.min)
+  const gv = t.peak ? goalVolume(setup, sport) : null
   const lv = setup.levels?.[sport] || {}
   const byKm = lv.volUnit === 'km'
   const n = (setup.days[sport] || []).length
@@ -57,7 +61,7 @@ function VolumePicker({ setup, sport, onChange }) {
   return (
     <>
       <div className="vol-head">
-        <div className="lv-sub">Volume par semaine</div>
+        <div className="lv-sub">{t.peak ? 'Volume au pic de la prépa' : 'Volume par semaine'}</div>
         <div className="seg small-seg">
           <button className={byKm ? '' : 'on'} onClick={() => unit('h')}>Heures</button>
           <button className={byKm ? 'on' : ''} onClick={() => unit('km')}>Kilomètres</button>
@@ -67,7 +71,7 @@ function VolumePicker({ setup, sport, onChange }) {
         <button className="vol-btn" aria-label="Moins" onClick={() => set(Math.max(step, cur - step))}>−</button>
         <div className="vol-val">
           <b>{fmt(cur)}</b>
-          <small>{byKm ? `≈ ${fmtMin(t.min)}` : `≈ ${fmtKmV(t.km, sport)}`} · {t.custom ? 'ton choix' : t.fromStrava ? 'proposé d\'après Strava' : 'proposé pour ton niveau'}</small>
+          <small>{byKm ? `≈ ${fmtMin(t.min)}` : `≈ ${fmtKmV(t.km, sport)}`} · {t.custom ? 'ton choix' : t.peak ? 'proposé pour ton objectif' : t.fromStrava ? 'proposé d\'après Strava' : 'proposé pour ton niveau'}</small>
         </div>
         <button className="vol-btn" aria-label="Plus" onClick={() => set(Math.min(byKm ? chips[chips.length - 1] * 2 : 1200, cur + step))}>+</button>
       </div>
@@ -76,10 +80,26 @@ function VolumePicker({ setup, sport, onChange }) {
         {chips.map((v) => <button key={v} className={'chip' + (near(v) ? ' on' : '')} onClick={() => set(v)}>{fmt(v)}</button>)}
       </div>
       {byKm && <p className="muted small">Converti en temps avec ta vitesse d'endurance ({sport === 'bike' ? `${Math.round(t.kmh)} km/h` : sport === 'run' ? `${fmtPace(3600 / t.kmh)} /km` : `${fmtPace(2880 / t.kmh)} /100 m`}) : c'est le temps qui sert à construire les séances.</p>}
-      {p && <p className="muted small">≈ <b>{fmtMin(p.avg)}</b> par séance sur {n} jour{n > 1 ? 's' : ''}{n > 1 ? ` · la plus longue ${fmtMin(p.longest)}` : ''}{t.cur ? ` · tu fais ${fmtMin(t.cur)} en ce moment` : ''}.</p>}
+      {gv && (
+        <div className="tiles three" style={{ marginTop: 10 }}>
+          <Tile label="Départ" value={byKm ? fmtKmV((gv.start / 60) * t.kmh, sport) : fmtMin(gv.start)} sub="semaine 1" c="var(--muted)" />
+          <Tile label="Pic" value={byKm ? fmtKmV((gv.reach / 60) * t.kmh, sport) : fmtMin(gv.reach)} sub={`semaine ${gv.peakWeek}`} c={SPORTS[sport].color} />
+          <Tile label="Affûtage" value={`${gv.taper}\u00a0sem.`} sub="avant le jour J" c="#b07cff" />
+        </div>
+      )}
+      {gv && <p className="foot-note">Le volume monte de 8 % au plus par semaine, avec une semaine plus légère toutes les 4 semaines, puis baisse avant la course pour arriver frais.</p>}
+      {gv && gv.reach < t.min * 0.95 && <p className="alert warn small">En partant de {fmtMin(gv.start)}, le plan n'atteint que <b>~{byKm ? fmtKmV((gv.reach / 60) * t.kmh, sport) : fmtMin(gv.reach)}</b> sans monter trop vite. Une prépa plus longue permettrait d'aller plus haut.</p>}
+      {t.peak && (t.km < t.minPeakKm) && <p className="alert warn small">Moins de {t.minPeakKm}{'\u00a0'}km/sem au pic, c'est peu pour cette distance : ça passe, mais la fin de course risque d'être dure.</p>}
+      {p && !t.peak && <p className="muted small">≈ <b>{fmtMin(p.avg)}</b> par séance sur {n} jour{n > 1 ? 's' : ''}{n > 1 ? ` · la plus longue ${fmtMin(p.longest)}` : ''}{t.cur ? ` · tu fais ${fmtMin(t.cur)} en ce moment` : ''}.</p>}
       {p?.capped && <p className="alert warn small">Sur {n} jour{n > 1 ? 's' : ''}, les séances sont plafonnées : ton plan fera plutôt <b>~{fmtMin(p.total)}</b> par semaine. Ajoute un jour de {SPORTS[sport].label.toLowerCase()} pour atteindre {fmtMin(t.min)}.</p>}
       {p?.floored && <p className="alert warn small">C'est peu pour {n} séances : ton plan fera plutôt <b>~{fmtMin(p.total)}</b> par semaine. Retire un jour de {SPORTS[sport].label.toLowerCase()} ou monte le volume.</p>}
-      {!t.ramp && <p className="muted small">C'est le volume de départ. Il progresse ensuite par blocs (jusqu'à +20 à 30 %), avec une semaine plus légère toutes les 4 semaines.</p>}
+      {!t.ramp && !t.peak && <p className="muted small">C'est le volume de départ. Il progresse ensuite par blocs (jusqu'à +20 à 30 %), avec une semaine plus légère toutes les 4 semaines.</p>}
+      {t.peak && t.cur && (
+        <label className="check-row">
+          <input type="checkbox" checked={t.fromStart} onChange={(e) => onChange({ fromStart: e.target.checked || undefined })} />
+          <span><b>Partir plus haut que mon volume Strava</b><small>Coche si tu cours aussi sans Strava : le plan part de 90 % du pic au lieu de ce que tu fais ({fmtMin(t.cur)} par semaine).</small></span>
+        </label>
+      )}
       {t.rampNeeded > 0 && (
         <label className="check-row">
           <input type="checkbox" checked={t.fromStart} onChange={(e) => onChange({ fromStart: e.target.checked || undefined })} />
@@ -175,7 +195,7 @@ export default function Onboarding({ activities, connected, syncing, onSync, set
     const levels = { ...s.levels }
     s.sports.forEach((sp) => {
       const ev = evalRes?.levels?.[sp]
-      if (ev && (!levels[sp] || levels[sp].source === 'strava')) levels[sp] = { ...ev, n: levels[sp]?.source === 'strava' && levels[sp].manual ? levels[sp].n : ev.n, vol: levels[sp]?.vol, volKm: levels[sp]?.volKm, volUnit: levels[sp]?.volUnit, fromStart: levels[sp]?.fromStart }
+      if (ev && (!levels[sp] || levels[sp].source === 'strava')) levels[sp] = { ...levels[sp], ...ev, n: levels[sp]?.source === 'strava' && levels[sp].manual ? levels[sp].n : ev.n }
       else if (!levels[sp]) levels[sp] = { n: 2, source: 'self' }
     })
     upd({ levels })
@@ -185,7 +205,8 @@ export default function Onboarding({ activities, connected, syncing, onSync, set
   const valid = {
     sports: s.sports.length > 0,
     days: s.sports.every((sp) => (s.days[sp] || []).length > 0),
-    body: p.weight && p.height && p.age
+    body: p.weight && p.height && p.age,
+    goal: s.sports.every((sp) => !goalMissing(s, sp))
   }
   const canNext = valid[step] ?? true
 
@@ -266,19 +287,16 @@ export default function Onboarding({ activities, connected, syncing, onSync, set
 
   if (step === 'goal') body = (
     <>
-      <h2>Ton objectif</h2>
-      <div className="choices">
-        <Choice on={s.goal.type === 'health'} title="Être en forme" desc="Bouger régulièrement, sans trop d'intensité" onClick={() => upd({ goal: { ...s.goal, type: 'health' } })} />
-        <Choice on={s.goal.type === 'progress'} title="Progresser" desc="Devenir plus endurant et plus rapide" onClick={() => upd({ goal: { ...s.goal, type: 'progress' } })} />
-        <Choice on={s.goal.type === 'event'} title="Préparer une course" desc="Un plan qui se termine le jour J" onClick={() => upd({ goal: { ...s.goal, type: 'event' } })} />
+      <h2>Tes objectifs</h2>
+      <p className="muted">Un objectif par sport : il décide des séances, du volume et de l'affûtage.</p>
+      <div className="stack">
+        {s.sports.map((sp) => <GoalBlock key={sp} setup={s} sport={sp} onChange={(g) => upd({ goals: { ...s.goals, [sp]: g } })} />)}
       </div>
-      {s.goal.type === 'event' ? (
-        <div className="onb-block">
-          <label className="field">Nom de l'épreuve<input value={s.goal.eventName} onChange={(e) => upd({ goal: { ...s.goal, eventName: e.target.value } })} placeholder="ex. Semi-marathon, cyclosportive…" /></label>
-          <label className="field">Date<input type="date" value={s.goal.eventDate} min={addDays(todayISO(), 21)} onChange={(e) => upd({ goal: { ...s.goal, eventDate: e.target.value } })} /></label>
-        </div>
+      <h3>Durée du plan</h3>
+      {range.race ? (
+        <p className="muted small">Le plan se termine le jour de {raceList(s, range.start).length > 1 ? 'ta dernière épreuve' : 'ton épreuve'} : {goalTitle(range.race.sport, range.race.goal)}, le {ddmm(range.race.date)}.</p>
       ) : (
-        <div className="field-row"><span>Durée du plan</span><Seg value={s.goal.weeks} onChange={(v) => upd({ goal: { ...s.goal, weeks: v } })} options={[[8, '8 sem.'], [12, '12 sem.'], [16, '16 sem.']]} /></div>
+        <div className="field-row"><span>Durée</span><Seg value={s.goal.weeks} onChange={(v) => upd({ goal: { ...s.goal, weeks: v } })} options={[[8, '8 sem.'], [12, '12 sem.'], [16, '16 sem.']]} /></div>
       )}
       <div className="field-row"><span>Début</span>
         <Seg value={s.start || nextMonday(todayISO())} onChange={(v) => upd({ start: v })} options={[[mondayOf(todayISO()), 'Cette semaine'], [nextMonday(todayISO()) === todayISO() ? addDays(todayISO(), 7) : nextMonday(todayISO()), 'Lundi prochain']]} />
@@ -400,6 +418,7 @@ export default function Onboarding({ activities, connected, syncing, onSync, set
               <div className="lv-pick">
                 {LEVELS.map((l) => <button key={l.n} className={lv.n === l.n ? 'on' : ''} onClick={() => upd({ levels: { ...s.levels, [sp]: { ...lv, n: l.n, manual: true } } })}><b>{l.label}</b><small>{l.desc}</small></button>)}
               </div>
+              {sp === 'run' && <RunPaces setup={s} onChange={(patch) => upd({ levels: { ...s.levels, run: { ...lv, ...patch } } })} />}
               {sp !== 'gym' && <VolumePicker setup={s} sport={sp} onChange={(patch) => upd({ levels: { ...s.levels, [sp]: { ...lv, ...patch } } })} />}
             </div>
           )
@@ -427,7 +446,20 @@ export default function Onboarding({ activities, connected, syncing, onSync, set
     body = (
       <>
         <h2>Ton plan est prêt</h2>
-        <p className="muted">{plan.weeks.length} semaines, du {ddmm(plan.start)} au {ddmm(plan.end)}{s.goal.type === 'event' && s.goal.eventName ? ` · objectif ${s.goal.eventName}` : ''}.</p>
+        <p className="muted">{plan.weeks.length} semaines, du {ddmm(plan.start)} au {ddmm(plan.end)}.</p>
+        <div className="onb-block">
+          <div className="onb-block-head"><span>Tes objectifs</span></div>
+          {s.sports.map((sp) => {
+            const g = goalOf(s, sp)
+            return (
+              <div key={sp} className="sum-row">
+                <SportLabel sport={sp} label={SPORTS[sp].short || SPORTS[sp].label} />
+                <span className="goal-line"><b>{goalTitle(sp, g)}</b>{g.date && <small>le {ddmm(g.date)}</small>}</span>
+              </div>
+            )
+          })}
+        </div>
+        {has('run') && goalOf(s, 'run').type === 'race' && <div className="onb-block" style={{ '--c': SPORTS.run.color }}><RunPaces setup={s} compact onChange={() => {}} /></div>}
         <div className="phase-strip">
           {plan.weeks.map((w) => <i key={w.n} className={'ph-' + w.phase.normalize('NFD').replace(/[̀-ͯ]/g, '')} title={`S${w.n} · ${w.phase}`} style={{ height: `${30 + w.load * 30}px` }} />)}
         </div>

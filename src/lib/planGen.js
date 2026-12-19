@@ -1,12 +1,15 @@
 // Générateur de plan multi-sport (vélo, course, natation, muscu)
 // Périodisation en blocs de 4 semaines (3 de charge + 1 allégée), séances placées pour
 // séparer les séances dures, et muscu jambes jamais la veille d'une séance clé.
+// Chaque sport a son objectif (lib/goals.js) : il décide des types de séances, du volume
+// (montée jusqu'à un pic avant une épreuve), de la sortie longue et de l'affûtage.
 import { addDays, diffDays, nextMonday, todayISO } from './dates'
 import { ENDURANCE, GYM_SPLITS, GYM_DAYS, KIND } from '../data/sports'
+import { goalOf, raceList, mainRace, planGoalType, taperWeeks, runContext, runPaces, runPeakKm, runLongKm, runMinPeakKm, bikeEventMin, swimMin, gymRx, goalTitle, paceRange, currentVdot } from './goals'
 
 const r5 = (v) => Math.round(v / 5) * 5
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v))
-const pick = (arr, k) => arr[Math.min(k, arr.length - 1)]
+const pick = (arr, k) => arr[clamp(k, 0, arr.length - 1)]
 
 // ---------- Repères par niveau (index 0 = débutant … 3 = expert) ----------
 const BASE = {
@@ -25,20 +28,32 @@ const MAXS = {
 // Hausse de volume jugée raisonnable par rapport à ce qu'on fait déjà (course plus prudente)
 export const SAFE_JUMP = { bike: 1.3, run: 1.2, swim: 1.3 }
 const RAMP = { bike: 0.08, run: 0.06, swim: 0.08 } // montée max par semaine pendant la mise en route
+const RACE_RAMP = { bike: 0.1, run: 0.08, swim: 0.1 } // montée max par semaine de charge vers le pic d'une prépa
 const r15 = (v) => Math.round(v / 15) * 15
+
+const isRunRace = (setup, sport) => sport === 'run' && goalOf(setup, 'run').type === 'race' && +goalOf(setup, 'run').km > 0
 
 // Volume hebdo d'un sport :
 // - cur : ce qu'on fait déjà (Strava, 12 dernières semaines), sinon null
-// - suggested : proposition par défaut (Strava +5 %, sinon repère du niveau)
+// - suggested : proposition par défaut (Strava +5 %, sinon repère du niveau ; en prépa course : le pic conseillé)
 // - min : volume visé = choix de l'utilisateur (lv.vol) ou la proposition
+// En prépa course à pied (peak: true), min est le volume de POINTE : le plan part de start et y monte.
 export function weeklyTarget(setup, sport) {
   const lv = setup.levels?.[sport] || {}
   const L = (lv.n || 2) - 1
   const cur = lv.weeklyMin || null
-  const suggested = Math.max(30, r15(cur ? cur * 1.05 : WEEKLY[sport][L]))
   const kmh = kmPerHour(sport, lv)
-  // Volume choisi en km : converti en minutes avec la vitesse (ou l'allure) d'endurance
   const byKm = lv.volUnit === 'km' && +lv.volKm > 0
+  if (isRunRace(setup, sport)) {
+    const g = goalOf(setup, 'run')
+    const suggested = Math.max(60, r15((runPeakKm(+g.km, L) / kmh) * 60))
+    const min = byKm ? Math.max(30, Math.round((lv.volKm / kmh) * 60)) : +lv.vol || suggested
+    const from = cur || Math.min(WEEKLY.run[L], min * 0.75)
+    const start = lv.fromStart ? min * 0.9 : Math.min(from, min * 0.9)
+    return { min, km: byKm ? +lv.volKm : (min / 60) * kmh, kmh, cur, suggested, ramp: 0, rampNeeded: 0, fromStart: !!lv.fromStart, custom: byKm || !!+lv.vol, fromStrava: !!cur, tooHigh: false, peak: true, start, minPeakKm: runMinPeakKm(+g.km) }
+  }
+  const suggested = Math.max(30, r15(cur ? cur * 1.05 : WEEKLY[sport][L]))
+  // Volume choisi en km : converti en minutes avec la vitesse (ou l'allure) d'endurance
   const min = byKm ? Math.max(15, Math.round((lv.volKm / kmh) * 60)) : +lv.vol || suggested
   const from = cur ? cur * 1.05 : min
   const rampNeeded = cur && min > from * 1.05 ? Math.ceil(Math.log(min / from) / Math.log(1 + RAMP[sport])) : 0 // semaines de charge pour y arriver
@@ -51,7 +66,11 @@ export function weeklyTarget(setup, sport) {
 export function kmPerHour(sport, lv = {}) {
   const L = (lv.n || 2) - 1
   if (sport === 'bike') return lv.speed || DEFAULT_SPEED[L]
-  if (sport === 'run') return 3600 / (lv.pace || DEFAULT_PACE[L])
+  if (sport === 'run') {
+    if (lv.pace) return 3600 / lv.pace
+    const E = runPaces(currentVdot(lv).vd).E
+    return 7200 / (E[0] + E[1])
+  }
   return 2880 / (lv.swimPace || DEFAULT_SWIM[L]) // 100 m en swimPace × 1,25 s
 }
 
@@ -70,7 +89,28 @@ function volumeCurve(setup, sport, weeks) {
   })
 }
 
-const roleKey = (type) => (['tempo', 'seuil', 'vo2', 'vma', 'q', 'q2'].includes(type) ? 'q' : type)
+// Montée vers un pic avant une épreuve : semaines de charge de + rate au plus, plateau sur les
+// 2 dernières, semaines de récup à −25 %, affûtage, puis reprise après l'épreuve.
+const TAPER_V = { 1: [0.55], 2: [0.75, 0.5], 3: [0.8, 0.65, 0.45] }
+function peakCurve(phases, ri, tw, start, peak, rate) {
+  start = Math.min(start, peak)
+  const loadIdx = phases.map((_, i) => i).filter((i) => i <= ri - tw && phases[i].phase !== 'Récup')
+  const nUp = Math.max(1, loadIdx.length - 2)
+  const g = Math.max(0, Math.min(rate, Math.pow(peak / start, 1 / nUp) - 1))
+  const reach = Math.min(peak, start * Math.pow(1 + g, nUp))
+  let j = 0, last = start
+  const vols = phases.map((p, i) => {
+    if (i > ri) return reach * (i === ri + 1 ? 0.55 : 0.8)
+    if (i > ri - tw) return reach * TAPER_V[tw][i - (ri - tw + 1)]
+    if (p.phase === 'Récup') return last * 0.75
+    last = Math.min(reach, start * Math.pow(1 + g, Math.min(j, nUp)))
+    j++
+    return last
+  })
+  return { vols, reach, start, peakWeek: (loadIdx[nUp] ?? loadIdx[loadIdx.length - 1] ?? 0) + 1 }
+}
+
+const roleKey = (type) => (['tempo', 'seuil', 'vo2', 'vma', 'q', 'q2', 'allure', 'cotes'].includes(type) ? 'q' : type)
 const baseFor = (sport, type, L) => (BASE[sport][roleKey(type)] || BASE[sport].endu)[L]
 const capFor = (sport, type) => MAXS[sport][roleKey(type)] || MAXS[sport].endu
 // Durée min réaliste d'une séance (échauffement + série + retour au calme pour les intervalles)
@@ -90,6 +130,21 @@ function scaleFor(setup, sport, vol) {
     k = clamp(k * vol / got, 0.4, 4)
   }
   return k
+}
+
+// Répartit un total hebdo entre les séances quand la sortie longue est fixée par sa propre progression
+function distribute(sport, types, total, longMin, L) {
+  const others = types.filter((t) => t !== 'longue')
+  const rest = Math.max(0, total - (types.includes('longue') ? longMin : 0))
+  const base = others.reduce((t, x) => t + baseFor(sport, x, L), 0) || 1
+  let k = rest / base
+  const dur = (x) => clamp(baseFor(sport, x, L) * k, floorFor(sport, x), capFor(sport, x))
+  for (let it = 0; it < 6 && others.length; it++) {
+    const got = others.reduce((t, x) => t + dur(x), 0)
+    if (Math.abs(got - rest) < rest * 0.03 || got <= 0) break
+    k *= rest / got
+  }
+  return types.map((t) => (t === 'longue' ? longMin : dur(t)))
 }
 
 // Aperçu d'une semaine type pour un volume donné : durée moyenne par séance, plafonnée ou non
@@ -122,30 +177,43 @@ const SETS = {
   }
 }
 const REC = { tempo: 5, seuil: 4, vo2: 3, vma: 2 }
+// Séries à l'allure de l'épreuve [répétitions, mètres, récup en min], par distance
+const ALLURE = {
+  5: [[6, 800, 2], [5, 1000, 2.5], [4, 1200, 3], [3, 1600, 3]],
+  10: [[5, 1000, 1.5], [4, 1600, 2], [3, 2000, 2], [3, 3000, 3]],
+  21: [[3, 2000, 2], [3, 3000, 2], [2, 5000, 3], [3, 4000, 2], [2, 6000, 3]],
+  42: [[3, 3000, 2], [2, 5000, 2], [3, 5000, 2], [2, 8000, 3], [2, 10000, 3]]
+}
+const COTES = [[6, 1], [8, 1], [6, 1.5], [10, 1], [8, 1.5]]
+const distKey = (km) => (km <= 7 ? 5 : km <= 15 ? 10 : km <= 30 ? 21 : 42)
+const RACE_NAME = { 5: '5 km', 10: '10 km', 21: 'semi', 42: 'marathon' }
 
 // ---------- Plage du plan ----------
 export function planRange(setup, today = todayISO()) {
   const start = setup.start || nextMonday(today)
   let weeks = +setup.goal?.weeks || 12
-  if (setup.goal?.type === 'event' && setup.goal.eventDate > start) weeks = clamp(Math.ceil((diffDays(start, setup.goal.eventDate) + 1) / 7), 3, 26)
-  return { start, weeks, end: addDays(start, weeks * 7 - 1) }
+  const race = mainRace(setup, start)
+  if (race) weeks = clamp(Math.ceil((diffDays(start, race.date) + 1) / 7), 3, 30)
+  return { start, weeks, end: addDays(start, weeks * 7 - 1), race }
 }
 
-function buildWeeks(W, goal) {
+const TAPER_LOAD = { 1: [0.65], 2: [0.85, 0.6], 3: [0.9, 0.75, 0.55] }
+function buildWeeks(W, goal, taperW = 1) {
   const out = []
   let blockLoad = 1
+  const tw = goal === 'event' && W >= 4 ? clamp(taperW, 1, Math.min(3, W - 3)) : 0
   for (let i = 0; i < W; i++) {
     const pos = i % 4
     let phase
-    if (goal === 'event' && i === W - 1 && W >= 4) phase = 'Affûtage'
-    else if (pos === 3 && i < W - 1) phase = 'Récup'
+    if (tw && i >= W - tw) phase = 'Affûtage'
+    else if (pos === 3 && i < W - tw - 1) phase = 'Récup' // jamais juste avant l'affûtage
     else {
       const f = W > 1 ? i / (W - 1) : 0
       phase = f < 0.4 ? 'Base' : f < 0.75 || goal === 'health' ? 'Développement' : 'Spécifique'
       if (goal === 'health' && f < 0.5) phase = 'Base'
     }
     if (pos === 0) blockLoad = 1 + 0.05 * Math.floor(i / 4)
-    const load = phase === 'Affûtage' ? 0.65 : phase === 'Récup' ? 0.68 * blockLoad : Math.min(1.3, blockLoad * [1, 1.08, 1.15, 1.15][pos])
+    const load = phase === 'Affûtage' ? TAPER_LOAD[tw][i - (W - tw)] * Math.min(1.3, blockLoad * 1.1) : phase === 'Récup' ? 0.68 * blockLoad : Math.min(1.3, blockLoad * [1, 1.08, 1.15, 1.15][pos])
     out.push({ n: i + 1, phase, load })
   }
   // index de progression dans chaque phase
@@ -154,25 +222,81 @@ function buildWeeks(W, goal) {
   return out
 }
 
+// Contexte d'un sport sur le plan : objectif, épreuve éventuelle (semaine ri), phase de chaque semaine
+// (affûtage avant SA propre épreuve, récup juste après), allures en course.
+function sportCtx(setup, weeks, sport) {
+  const goal = goalOf(setup, sport)
+  const race = raceList(setup, weeks[0]?.start || '').find((r) => r.sport === sport && r.date <= weeks[weeks.length - 1].end) || null
+  const ri = race ? weeks.findIndex((w) => race.date >= w.start && race.date <= w.end) : -1
+  const tw = ri >= 0 ? clamp(taperWeeks(race, setup), 1, Math.max(1, Math.min(3, ri - 1))) : 0
+  const k = {}
+  const phases = weeks.map((w, i) => {
+    let p = { phase: w.phase, load: w.load, k: w.k, raceWeek: false }
+    if (ri >= 0) {
+      if (i > ri - tw && i <= ri) p = { phase: 'Affûtage', load: TAPER_LOAD[tw][i - (ri - tw + 1)] * 1.15, raceWeek: i === ri }
+      else if (i === ri + 1) p = { phase: 'Récup', load: 0.6 }
+      else if (i === ri - tw && w.phase === 'Récup') p = { phase: ri - tw > weeks.length * 0.4 ? 'Spécifique' : 'Développement', load: 1.15 }
+    }
+    if (p.k == null || p.phase !== w.phase) p.k = k[p.phase] = (k[p.phase] ?? -1) + 1
+    else k[p.phase] = Math.max(k[p.phase] ?? -1, p.k)
+    return p
+  })
+  const W = ri >= 0 ? ri + 1 : weeks.length
+  return { sport, goal, race, ri, tw, phases, run: sport === 'run' ? runContext(setup, W) : null }
+}
+
 // ---------- Rôles des séances d'une semaine ----------
-function rolesFor(n, phase, level) {
+function rolesFor(n, phase, level, raceWeek = phase === 'Affûtage') {
   if (!n) return []
   const q = phase === 'Récup' ? 'endu' : 'q'
   let r
   if (n === 1) r = phase === 'Base' || phase === 'Récup' ? ['endu'] : ['q']
   else r = ['longue', q, 'endu', level >= 3 && phase === 'Spécifique' ? 'q2' : 'souple', 'recup', 'endu', 'recup'].slice(0, n)
   if (phase === 'Récup') r = r.map((x) => (x === 'q2' ? 'souple' : x))
-  if (phase === 'Affûtage') r = r.map((x) => (x === 'longue' ? 'endu' : x === 'q2' ? 'souple' : x))
+  if (phase === 'Affûtage') r = r.map((x) => (x === 'longue' && raceWeek ? 'endu' : x === 'q2' ? 'souple' : x))
   if (n === 1 && phase === 'Récup') r = ['endu']
   return r
 }
 
-function qType(sport, phase, level, goal) {
-  if (sport === 'swim') return phase === 'Base' ? 'technique' : phase === 'Spécifique' && level >= 2 ? 'vo2' : 'seuil'
+// Type de la séance de qualité selon le sport, la phase, le niveau et l'objectif du sport
+function qType(sport, phase, level, goal, wn) {
+  const alt = wn % 2 === 0
+  const t = goal.type
+  if (sport === 'swim') {
+    if (t === 'technique') return phase === 'Spécifique' ? 'seuil' : phase === 'Développement' && alt ? 'seuil' : 'technique'
+    if (t === 'health') return phase === 'Base' ? 'technique' : 'seuil'
+    if (t === 'speed') return phase === 'Base' ? 'technique' : phase === 'Spécifique' && level >= 2 ? 'vo2' : 'seuil'
+    return phase === 'Base' ? 'technique' : 'seuil' // distance
+  }
+  if (sport === 'run') {
+    if (t === 'start') return phase === 'Spécifique' && level >= 2 ? 'tempo' : 'endu'
+    if (t === 'health') return phase === 'Base' ? 'tempo' : 'seuil'
+    if (t === 'race') {
+      const d = distKey(+goal.km)
+      if (phase === 'Affûtage') return 'allure'
+      if (phase === 'Base') return d <= 10 && alt && level >= 2 ? 'cotes' : 'tempo'
+      if (phase === 'Développement') return d <= 10 ? (alt ? 'vma' : 'seuil') : d === 42 && alt ? 'tempo' : 'seuil'
+      return level <= 1 && d >= 21 ? (alt ? 'allure' : 'seuil') : 'allure' // Spécifique : allure de l'épreuve
+    }
+    if (phase === 'Base' || phase === 'Affûtage' && level <= 1) return alt && level >= 2 ? 'cotes' : 'tempo'
+    if (phase === 'Développement' || level <= 1) return alt && level >= 2 ? 'vma' : 'seuil'
+    return alt ? 'seuil' : 'vma'
+  }
+  // vélo
+  if (t === 'health') return phase === 'Base' ? 'tempo' : 'seuil'
+  if (t === 'endurance') return phase === 'Base' ? 'tempo' : phase === 'Développement' ? (alt ? 'tempo' : 'seuil') : 'seuil'
+  if (t === 'event') {
+    if (phase === 'Base' || phase === 'Affûtage' && level <= 1) return 'tempo'
+    if (phase === 'Développement' || level <= 1) return 'seuil'
+    return alt ? 'tempo' : level >= 2 ? 'vo2' : 'seuil' // spécifique : tempo long (allure d'épreuve) et VO2
+  }
+  // power / progresser
   if (phase === 'Base' || phase === 'Affûtage' && level <= 1) return 'tempo'
-  if (phase === 'Développement' || level <= 1 || goal === 'health') return 'seuil'
-  return sport === 'run' ? 'vma' : 'vo2'
+  if (phase === 'Développement' || level <= 1) return 'seuil'
+  return alt ? 'seuil' : 'vo2'
 }
+// Seconde séance de qualité (confirmés en phase spécifique)
+const q2Type = (sport, goal) => (sport === 'run' && goal.type === 'race' && distKey(+goal.km) <= 10 ? 'seuil' : sport === 'bike' && goal.type === 'power' ? 'vo2' : 'seuil')
 
 // Pénalité d'un jour pour un rôle, selon ce qui est déjà placé dans la semaine
 function penalty(day, role, sport, week, own) {
@@ -206,81 +330,208 @@ function penalty(day, role, sport, week, own) {
 }
 
 // ---------- Contenu d'une séance d'endurance ----------
-function enduranceSession({ sport, type, min, lvl, wk, profile, week, want }) {
+function enduranceSession({ sport, type, min, lvl, wk, profile, week, want, ctx, wi }) {
   const L = lvl - 1
   const steps = []
   let title = '', target = '', why = '', reps = null, keys = []
   const zone = { endu: 'Z2', longue: 'Z2', recup: 'Z1', souple: 'Z1–Z2', technique: 'Z1–Z2', tempo: 'Z3', seuil: 'Z4', vo2: 'Z5', vma: 'Z5' }[type]
 
   if (sport === 'swim') return swimSession({ type, min, L, wk, profile, want })
+  if (sport === 'run') return runSession({ type, min, lvl, wk, ctx, wi, W: week.total })
 
-  if (['tempo', 'seuil', 'vo2', 'vma'].includes(type)) {
-    const list = SETS[sport]?.[type === 'vo2' && sport === 'run' ? 'vma' : type] || SETS.bike.tempo
+  const g = ctx?.goal || {}
+  if (['tempo', 'seuil', 'vo2'].includes(type)) {
+    const list = SETS.bike[type] || SETS.bike.tempo
     let [n, dur] = pick(list[L >= 2 ? 1 : 0], wk.k)
     if (wk.phase === 'Affûtage') n = Math.max(2, Math.round(n * 0.6))
-    const rec = sport === 'run' && type === 'vma' ? dur : REC[type] || 4
-    const warm = sport === 'run' ? 15 : 20, cool = sport === 'run' ? 10 : 15
+    const rec = REC[type] || 4
+    const warm = 20, cool = 15
     // Séance longue (ex. distance choisie à la main) : on ajoute des répétitions plutôt
     // que d'allonger l'échauffement, sans dépasser un temps d'effort raisonnable
-    const capWork = { tempo: 60, seuil: 40, vo2: 24, vma: 20 }[type] * (L >= 2 ? 1.25 : 1)
-    while (min - warm - cool - (n * dur + (n - 1) * rec) > 25 + dur + rec && (n + 1) * dur <= capWork) n++
+    const capWork = { tempo: 60, seuil: 40, vo2: 24 }[type] * (L >= 2 ? 1.25 : 1)
+    while (wk.phase !== 'Affûtage' && min - warm - cool - (n * dur + (n - 1) * rec) > 25 + dur + rec && (n + 1) * dur <= capWork) n++
     const core = n * dur + (n - 1) * rec
+    if (wk.phase === 'Affûtage') min = Math.min(min, warm + core + cool + 20) // affûtage : pas de rallonge
     min = Math.max(min, warm + core + cool)
     const extra = min - warm - core - cool
-    const name = { tempo: 'Tempo', seuil: 'Seuil', vo2: 'VO2max', vma: 'VMA' }[type]
+    const name = { tempo: 'Tempo', seuil: 'Seuil', vo2: 'VO2max' }[type]
     title = `${name} ${n}×${dur} min, récup ${rec} min`
-    steps.push({ label: 'Échauffement', min: warm + Math.floor(extra / 2), zone: 'Z1–Z2', note: sport === 'run' ? 'Footing + 3 accélérations progressives' : 'Progressif, avec 2×1 min un peu plus vite' })
-    steps.push({ label: `${n} × ${dur} min`, min: core, zone, note: `Récup ${rec} min ${sport === 'run' ? 'en trottinant' : 'en Z1'} entre chaque`, reps: { n, dur, rec } })
+    const climb = g.type === 'event' && +g.elev >= 1000 && type !== 'vo2'
+    steps.push({ label: 'Échauffement', min: warm + Math.floor(extra / 2), zone: 'Z1–Z2', note: 'Progressif, avec 2×1 min un peu plus vite' })
+    steps.push({ label: `${n} × ${dur} min`, min: core, zone, note: `Récup ${rec} min en Z1 entre chaque${climb ? '. En côte si tu peux : ton épreuve grimpe' : ''}`, reps: { n, dur, rec } })
     steps.push({ label: 'Retour au calme', min: cool + Math.ceil(extra / 2), zone: 'Z1' })
     reps = { n, dur }
     target = zone
     why = {
-      tempo: "Le tempo habitue le corps à tenir une allure soutenue longtemps : c'est la base de l'endurance « rapide ».",
-      seuil: 'Le seuil repousse le moment où les jambes brûlent : tu tiendras plus vite plus longtemps.',
-      vo2: 'Les intervalles VO2max augmentent ton plafond aérobie : la séance la plus dure de la semaine.',
-      vma: 'La VMA développe la vitesse maximale aérobie : courte, intense, régulière.'
+      tempo: g.type === 'event' && wk.phase === 'Spécifique' ? "Le tempo long, c'est l'allure d'une cyclosportive bien gérée : apprends à la tenir sans te mettre dans le rouge." : g.type === 'power' ? 'Le tempo (sweet spot) monte la FTP en accumulant du temps sous le seuil, sans trop de fatigue.' : "Le tempo habitue le corps à tenir une allure soutenue longtemps : c'est la base de l'endurance « rapide ».",
+      seuil: g.type === 'power' ? 'Le seuil est la séance qui fait le plus monter la FTP : régulier, au watt près.' : 'Le seuil repousse le moment où les jambes brûlent : tu tiendras plus vite plus longtemps.',
+      vo2: 'Les intervalles VO2max augmentent ton plafond aérobie : la séance la plus dure de la semaine.'
     }[type]
-  } else if (sport === 'run' && lvl === 1 && (type === 'endu' || type === 'longue') && wk.n <= Math.max(3, Math.round(week.total / 2))) {
-    // Débutant en course : alternance course / marche
-    const run = Math.min(10, 2 + wk.n)
-    const n = Math.max(3, Math.round(min / (run + 1)))
-    min = n * (run + 1)
-    title = `Course/marche ${n}×(${run} min course + 1 min marche)`
-    steps.push({ label: `${n} × (${run} min / 1 min)`, min, zone: 'Z2', note: 'Course lente : tu dois pouvoir parler. Marche active entre chaque.' })
-    target = 'Z2'
-    why = "L'alternance laisse aux tendons et aux os le temps de s'adapter : le cardio progresse plus vite qu'eux."
   } else {
-    const lbl = { endu: 'Endurance', longue: sport === 'bike' ? 'Sortie longue' : 'Sortie longue', recup: 'Récupération', souple: 'Endurance souple' }[type] || 'Endurance'
+    const lbl = { endu: 'Endurance', longue: 'Sortie longue', recup: 'Récupération', souple: 'Endurance souple' }[type] || 'Endurance'
     title = lbl
     if (type === 'longue' && wk.phase === 'Spécifique' && lvl >= 2) {
-      const n = 2, dur = sport === 'bike' ? 15 : 10
+      const n = g.type === 'event' ? 3 : 2, dur = 15
       title = `${lbl} avec ${n}×${dur} min de tempo`
       reps = { n, dur }
-      steps.push({ label: 'Endurance', min: min - n * dur - 5 - 15, zone: 'Z2' })
-      steps.push({ label: `${n} × ${dur} min tempo`, min: n * dur + 5, zone: 'Z3', note: 'Dans la dernière heure, sur du plat. Récup 5 min.' })
+      steps.push({ label: 'Endurance', min: min - n * dur - 5 * (n - 1) - 15, zone: 'Z2', note: g.type === 'event' ? 'Mange toutes les 30 à 40 min, comme le jour J' : '' })
+      steps.push({ label: `${n} × ${dur} min tempo`, min: n * dur + 5 * (n - 1), zone: 'Z3', note: 'Dans la dernière heure, sur du plat. Récup 5 min.' })
       steps.push({ label: 'Retour au calme', min: 15, zone: 'Z1' })
     } else {
       steps.push({ label: 'Échauffement', min: 10, zone: 'Z1' })
       let main = min - 15
       if (type === 'endu' && wk.phase !== 'Affûtage') {
-        const drill = sport === 'bike' ? ['sprints', 'velo', 'force'][wk.n % 3] : wk.n % 2 ? 'lignes' : null
+        const drill = ['sprints', 'velo', 'force'][wk.n % 3]
         if (drill === 'sprints') { title += ' + 6 sprints de 10 s'; keys.push('sprints'); steps.push({ label: 'Corps de séance', min: main, zone: 'Z2', note: '6 sprints de 10 s à fond au milieu, 3 min de récup entre chaque' }); main = 0 }
         if (drill === 'velo') { title += ' + 5×1 min à 105–110 rpm'; keys.push('velo'); steps.push({ label: 'Corps de séance', min: main, zone: 'Z2', note: 'Vélocité : 5×1 min à 105–110 rpm, 2 min normal entre chaque' }); main = 0 }
         if (drill === 'force') { title += ' + force 5×1 min à 50–60 rpm'; keys.push('force'); steps.push({ label: 'Corps de séance', min: main, zone: 'Z2', note: 'Force : 5×1 min assis en côte à 50–60 rpm, 3 min de récup' }); main = 0 }
-        if (drill === 'lignes') { title += ' + 6 lignes droites'; steps.push({ label: 'Corps de séance', min: main, zone: 'Z2', note: 'À la fin : 6 accélérations de 20 s, retour en marchant' }); main = 0 }
       }
-      if (main > 0) steps.push({ label: type === 'recup' ? 'Tout en souplesse' : 'Corps de séance', min: main, zone, note: type === 'souple' && sport === 'bike' ? 'Cadence 90+ rpm' : type === 'longue' ? 'Régulier, ne force pas dans les bosses' : '' })
+      const climbNote = type === 'longue' && g.type === 'event' && +g.elev >= 800 ? `Cherche du dénivelé : ton épreuve fait ${g.elev}\u00a0m D+. ` : ''
+      if (main > 0) steps.push({ label: type === 'recup' ? 'Tout en souplesse' : 'Corps de séance', min: main, zone, note: type === 'souple' ? 'Cadence 90+ rpm' : type === 'longue' ? climbNote + 'Régulier, ne force pas dans les bosses' : '' })
       steps.push({ label: 'Retour au calme', min: 5, zone: 'Z1' })
     }
     target = zone
     why = {
       endu: "L'endurance facile construit le moteur. Elle doit rester facile : c'est elle qui fait le plus progresser.",
-      longue: 'La sortie longue développe l\'endurance et apprend au corps à utiliser les graisses. Mange et bois dès le début.',
+      longue: g.type === 'event' ? `La sortie longue prépare ton épreuve (${goalTitle('bike', g)}) : elle s'allonge semaine après semaine. Mange et bois dès le début, avec ce que tu prendras le jour J.` : 'La sortie longue développe l\'endurance et apprend au corps à utiliser les graisses. Mange et bois dès le début.',
       recup: 'Récupération active : fait circuler le sang sans fatiguer. Si tu es cuit, remplace-la par du repos.',
       souple: 'Séance facile pour accumuler du volume sans fatigue.'
     }[type] || ''
   }
   return { title, min: r5(min), target, steps, why, reps, keys }
+}
+
+// ---------- Course à pied : séances avec allures cibles ----------
+const mid = (p) => (p[0] + p[1]) / 2
+function runSession({ type, min, lvl, wk, ctx, wi, W }) {
+  const L = lvl - 1
+  const g = ctx.goal, rc = ctx.run
+  const P = runPaces(rc.vdAt(wi))
+  const steps = []
+  let title = '', why = '', reps = null, pace = null
+  const zone = { endu: 'Z2', longue: 'Z2', recup: 'Z1', souple: 'Z1–Z2', tempo: 'Z3', seuil: 'Z4', vma: 'Z5', cotes: 'Z5' }[type] || 'Z2'
+  const d = g.type === 'race' ? distKey(+g.km) : null
+  const rp = rc.racePace
+  const warm = 15, cool = 10
+  const start = g.type === 'start'
+  const walkSpan = start ? Math.max(2, Math.round(W * 0.75)) : Math.max(3, Math.round(W / 2))
+
+  if (['tempo', 'seuil', 'vma'].includes(type)) {
+    const list = SETS.run[type]
+    let [n, dur] = pick(list[L >= 2 ? 1 : 0], wk.k)
+    if (wk.phase === 'Affûtage') n = Math.max(2, Math.round(n * 0.6))
+    const rec = type === 'vma' ? dur : REC[type]
+    const capWork = { tempo: 60, seuil: 40, vma: 20 }[type] * (L >= 2 ? 1.25 : 1)
+    while (wk.phase !== 'Affûtage' && min - warm - cool - (n * dur + (n - 1) * rec) > 25 + dur + rec && (n + 1) * dur <= capWork) n++
+    const core = n * dur + (n - 1) * rec
+    if (wk.phase === 'Affûtage') min = Math.min(min, warm + core + cool + 20) // affûtage : pas de rallonge
+    min = Math.max(min, warm + core + cool)
+    const extra = min - warm - core - cool
+    pace = { tempo: P.Tp, seuil: P.T, vma: P.I }[type]
+    title = `${{ tempo: 'Tempo', seuil: 'Seuil', vma: 'VMA' }[type]} ${n}×${dur} min, récup ${rec} min`
+    steps.push({ label: 'Échauffement', min: warm + Math.floor(extra / 2), zone: 'Z1–Z2', note: 'Footing + 3 accélérations progressives', pace: P.E })
+    steps.push({ label: `${n} × ${dur} min`, min: core, zone, note: `Récup ${rec} min en trottinant entre chaque`, reps: { n, dur, rec }, pace })
+    steps.push({ label: 'Retour au calme', min: cool + Math.ceil(extra / 2), zone: 'Z1', pace: P.R })
+    reps = { n, dur }
+    why = {
+      tempo: "Le tempo habitue le corps à tenir une allure soutenue longtemps : « confortablement dur », tu peux dire quelques mots.",
+      seuil: 'Le seuil repousse le moment où les jambes brûlent : tu tiendras plus vite plus longtemps. Régulier, sans finir à bloc.',
+      vma: 'La VMA développe ta vitesse maximale aérobie : courte, intense, régulière. Le dernier bloc doit être aussi rapide que le premier.'
+    }[type]
+  } else if (type === 'allure') {
+    const list = ALLURE[d || 10]
+    let [n, m, rec] = pick(list, wk.phase === 'Affûtage' ? 0 : wk.k - (L === 0 ? 1 : 0))
+    if (wk.phase === 'Affûtage') n = Math.max(2, n - 1)
+    const p = rp || P.T[0]
+    const dur = Math.round(((m / 1000) * p) / 6) / 10 // minutes, 1 décimale
+    let core = n * dur + (n - 1) * rec
+    // pas plus de ~40 % de la séance (60 % au marathon) à l'allure de l'épreuve
+    const maxCore = Math.max(min, 60) * (d === 42 ? 0.75 : 0.7)
+    while (core > maxCore && n > 2) { n--; core = n * dur + (n - 1) * rec }
+    if (wk.phase === 'Affûtage') min = Math.min(min, warm + core + cool + 20)
+    min = Math.max(min, warm + core + cool)
+    const extra = min - warm - core - cool
+    pace = [p, p]
+    title = `Allure ${RACE_NAME[d || 10]} ${n}×${m >= 1000 && m % 1000 === 0 ? `${m / 1000} km` : `${m} m`}`
+    steps.push({ label: 'Échauffement', min: r5(warm + extra / 2), zone: 'Z1–Z2', note: 'Footing + 3 accélérations progressives', pace: P.E })
+    steps.push({ label: `${n} × ${m >= 1000 && m % 1000 === 0 ? `${m / 1000} km` : `${m} m`}`, min: Math.round(core), zone: d <= 5 ? 'Z5' : d === 10 ? 'Z4–Z5' : d === 21 ? 'Z4' : 'Z3', note: rec ? `À l'allure de ton objectif. Récup ${String(rec).replace('.', ',')} min en trottinant` : "À l'allure de ton objectif, d'une traite", reps: { n, dur, rec }, pace })
+    steps.push({ label: 'Retour au calme', min: r5(cool + extra / 2), zone: 'Z1', pace: P.R })
+    reps = { n, dur }
+    why = `Séance à l'allure de ton objectif (${paceRange(pace)}) : le corps apprend à la tenir et tu la mémorises. ${wk.phase === 'Affûtage' ? 'Peu de volume : juste pour garder les jambes vives.' : 'Elle grandit semaine après semaine.'}`
+  } else if (type === 'cotes') {
+    let [n, dur] = pick(COTES, wk.k)
+    const rec = Math.round(dur * 1.5 * 10) / 10
+    const core = n * dur + (n - 1) * rec
+    if (wk.phase === 'Affûtage') min = Math.min(min, warm + core + cool + 20) // affûtage : pas de rallonge
+    min = Math.max(min, warm + core + cool)
+    const extra = min - warm - core - cool
+    title = `Côtes ${n}×${String(dur).replace('.', ',')} min`
+    steps.push({ label: 'Échauffement', min: r5(warm + extra / 2), zone: 'Z1–Z2', note: "Footing jusqu'au pied d'une côte de 5 à 8 %", pace: P.E })
+    steps.push({ label: `${n} × ${String(dur).replace('.', ',')} min en côte`, min: Math.round(core), zone: 'Z5', note: 'Montée dynamique (genoux hauts, bras actifs), redescente en trottinant', reps: { n, dur, rec } })
+    steps.push({ label: 'Retour au calme', min: r5(cool + extra / 2), zone: 'Z1', pace: P.R })
+    reps = { n, dur }
+    why = 'Les côtes renforcent les jambes et la foulée (c\'est de la muscu spécifique) et préparent les séances de vitesse, avec peu de risque de blessure.'
+  } else if ((type === 'endu' || type === 'longue' || type === 'recup' && start) && (start || lvl === 1) && wk.n <= walkSpan) {
+    // Débutant : alternance course / marche, la part de course grandit chaque semaine
+    const seq = start ? [1, 2, 3, 4, 5, 6, 8, 10, 12, 15] : [3, 4, 5, 6, 8, 10]
+    const run = seq[Math.min(seq.length - 1, Math.floor(((wk.n - 1) / Math.max(1, walkSpan - 1)) * (seq.length - 1)))]
+    const walk = run <= 3 ? 2 : 1
+    const n = Math.max(run >= 8 ? 2 : 3, Math.round((min - 5) / (run + walk)))
+    min = n * (run + walk) + 5
+    title = `Course/marche ${n}×(${run} min course + ${walk} min marche)`
+    steps.push({ label: 'Marche rapide', min: 5, zone: 'Z1' })
+    steps.push({ label: `${n} × (${run} min / ${walk} min)`, min: n * (run + walk), zone: 'Z2', note: 'Course lente : tu dois pouvoir parler. Marche active entre chaque.', pace: [P.E[1], P.E[1] + 30] })
+    why = start ? "L'alternance laisse aux tendons et aux os le temps de s'adapter : le cardio progresse plus vite qu'eux. La part de course grandit chaque semaine." : "L'alternance laisse aux tendons et aux os le temps de s'adapter : le cardio progresse plus vite qu'eux."
+  } else if (start && type === 'longue' && wk.n === W) {
+    title = 'Objectif : 30 min sans t\'arrêter'
+    min = Math.max(min, 40)
+    steps.push({ label: 'Marche rapide', min: 5, zone: 'Z1' })
+    steps.push({ label: '30 min de course continue', min: 30, zone: 'Z2', note: 'Tout doucement : si tu peux parler, c\'est la bonne allure.', pace: [P.E[1], P.E[1] + 30] })
+    steps.push({ label: 'Marche', min: min - 35, zone: 'Z1' })
+    why = "C'est le jour de ton objectif : courir 30 minutes d'affilée. Lent, c'est parfait."
+  } else {
+    const lbl = { endu: 'Footing', longue: 'Sortie longue', recup: 'Footing récupération', souple: 'Footing souple' }[type] || 'Footing'
+    title = lbl
+    pace = type === 'recup' ? P.R : type === 'longue' ? P.L : P.E
+    const mpKm = type === 'longue' && g.type === 'race' && wk.phase === 'Spécifique' && d >= 21 && wk.n % 2 === 0 ? pick(d === 42 ? [6, 8, 10, 12, 14, 16] : [3, 4, 5, 6, 8], wk.k) : 0
+    if (mpKm && rp) {
+      let blk = (mpKm * rp) / 60
+      if (blk > min * 0.5) blk = min * 0.5
+      const km = Math.round((blk * 60) / rp)
+      blk = (km * rp) / 60
+      title = `Sortie longue dont ${km} km à allure ${RACE_NAME[d]}`
+      steps.push({ label: 'Endurance', min: r5(min - blk - 5), zone: 'Z2', pace: P.L })
+      steps.push({ label: `${km} km à allure ${RACE_NAME[d]}`, min: Math.round(blk), zone: d === 42 ? 'Z3' : 'Z4', note: 'Sur la fin, quand la fatigue est là : comme le jour J. Teste ton ravito.', pace: [rp, rp] })
+      steps.push({ label: 'Retour au calme', min: 5, zone: 'Z1', pace: P.R })
+      reps = { n: 1, dur: Math.round(blk) }
+    } else if (type === 'longue' && wk.phase === 'Spécifique' && lvl >= 2 && g.type !== 'race' && g.type !== 'health') {
+      const n = 2, dur = 10
+      title = `Sortie longue avec ${n}×${dur} min de tempo`
+      reps = { n, dur }
+      steps.push({ label: 'Endurance', min: min - n * dur - 5 - 15, zone: 'Z2', pace: P.L })
+      steps.push({ label: `${n} × ${dur} min tempo`, min: n * dur + 5, zone: 'Z3', note: 'Dans le dernier tiers. Récup 5 min.', pace: P.Tp })
+      steps.push({ label: 'Retour au calme', min: 15, zone: 'Z1', pace: P.R })
+    } else {
+      let note = type === 'longue' ? 'Régulier, à l\'aise : tu dois pouvoir parler' : type === 'recup' ? 'Vraiment lent : la récup se fait à petite allure' : 'Allure conversation'
+      if (type === 'longue' && g.type === 'race' && d <= 10 && wk.phase === 'Spécifique') note = 'Les 10 dernières minutes un peu plus vite (progressif)'
+      if (type === 'endu' && wk.phase !== 'Affûtage' && lvl >= 2 && wk.n % 2) { title += ' + 6 lignes droites'; note += '. À la fin : 6 accélérations de 20 s, retour en marchant' }
+      if (type === 'endu' && wk.phase === 'Affûtage' && ctx.phases?.[wi]?.raceWeek) { title += ' + 4 lignes droites'; note = 'Footing court pour garder les jambes vives : 4 accélérations de 15 s à la fin' }
+      steps.push({ label: type === 'recup' ? 'Tout en souplesse' : 'Footing', min, zone, note, pace })
+    }
+    why = {
+      endu: "L'endurance facile construit le moteur. Elle doit rester facile : c'est elle qui fait le plus progresser. Environ 80 % de ta semaine se court à cette allure.",
+      longue: g.type === 'race' ? `La sortie longue est la clé de ta prépa (${goalTitle('run', g)}) : elle s'allonge peu à peu jusqu'à ~${runLongKm(+g.km, L)}\u00a0km. Lente, sauf les blocs indiqués.` : "La sortie longue développe l'endurance et apprend au corps à utiliser les graisses.",
+      recup: 'Récupération active : fait circuler le sang sans fatiguer. Si tu es cuit, remplace-la par du repos.',
+      souple: 'Footing facile pour accumuler du volume sans fatigue.'
+    }[type] || ''
+  }
+  return { title, min: r5(min), target: steps.find((x) => x.reps)?.zone || zone, steps, why, reps, keys: [], pace }
+}
+
+// Distance d'une séance de course : somme des étapes à leur allure
+function runKm(steps, P) {
+  const sec = steps.reduce((t, x) => t + (x.min || 0) * 60 / (x.pace ? mid(x.pace) : x.reps ? P.I[1] * 1.1 : mid(P.R)), 0)
+  return Math.round(sec * 10) / 10
 }
 
 function swimSession({ type, min, L, wk, profile, want }) {
@@ -340,39 +591,75 @@ function distanceFor(sport, type, min, profile, L) {
     return Math.round(((v * f * min) / 60) * 2) / 2
   }
   if (sport === 'run') {
-    const p = profile.pace || DEFAULT_PACE[L]
-    const f = { recup: 1.1, souple: 1.05, longue: 1.03, tempo: 0.93, seuil: 0.92, vma: 0.95 }[type] || 1
+    const p = 3600 / kmPerHour('run', profile)
+    const f = { recup: 1.1, souple: 1.05, longue: 1.03, tempo: 0.93, seuil: 0.92, vma: 0.95, allure: 0.92, cotes: 1.05 }[type] || 1
     return Math.round(((min * 60) / (p * f)) * 10) / 10
   }
   return null
 }
 
 // ---------- Construction d'une séance (aussi utilisée pour recalculer une séance modifiée) ----------
-function buildEndurance({ sport, type, min, lvl, wk, lv, W, date, dist }) {
+function buildEndurance({ sport, type, min, lvl, wk, lv, W, date, dist, ctx, wi }) {
   const L = lvl - 1
-  const s = enduranceSession({ sport, type, min, lvl, wk, profile: lv, week: { total: W }, want: sport === 'swim' ? dist : null })
-  const d = sport === 'swim' ? s.dist : distanceFor(sport, type, s.min, lv, L)
+  const s = enduranceSession({ sport, type, min, lvl, wk, profile: lv, week: { total: W }, want: sport === 'swim' ? dist : null, ctx, wi })
+  const d = sport === 'swim' ? s.dist : sport === 'run' ? runKm(s.steps, runPaces(ctx.run.vdAt(wi))) : distanceFor(sport, type, s.min, lv, L)
   return {
     date, week: wk.n, phase: wk.phase, sport, type,
     title: s.title, min: s.min, km: sport === 'swim' ? null : dist || d, m: sport === 'swim' ? d : null,
-    target: s.target, steps: s.steps, why: s.why, reps: s.reps, keys: s.keys,
+    target: s.target, steps: s.steps, why: s.why, reps: s.reps, keys: s.keys, pace: s.pace || null,
     hard: !!KIND[type]?.hard, long: type === 'longue',
     carbs: carbsFor(sport, type, s.min, lvl)
   }
 }
 
-function buildGym({ g, min, wk, date, warn = '' }) {
+// Séance du jour J
+function buildRace({ sport, wk, date, lvl, lv, ctx }) {
+  const g = ctx.goal
+  const base = { date, week: wk.n, phase: wk.phase, sport, type: 'race', title: `Jour J · ${goalTitle(sport, g)}`, hard: true, long: true, keys: [], reps: null }
+  if (sport === 'run') {
+    const km = +g.km, rc = ctx.run, d = distKey(km)
+    const raceMin = Math.round(rc.plannedTime / 60)
+    const warm = d <= 10 ? 15 : d === 21 ? 10 : 0
+    const zone = { 5: 'Z5', 10: 'Z4–Z5', 21: 'Z4', 42: 'Z3' }[d]
+    const note = {
+      5: 'Le 1er km pas plus vite que prévu, tiens au 2e et 3e, accélère sur le dernier.',
+      10: 'Régulier : ne pars pas trop vite, relance après le 7e km.',
+      21: 'Les 3 premiers km 5 s/km plus lent que prévu, régulier ensuite, tout ce qui reste après le 16e.',
+      42: 'Pars à l\'allure prévue, jamais plus vite. Mange et bois dès le 5e km, puis toutes les 20 à 30 min.'
+    }[d]
+    const steps = [
+      ...(warm ? [{ label: 'Échauffement', min: warm, zone: 'Z1–Z2', note: d <= 10 ? 'Footing + 4 accélérations, fini 10 min avant le départ' : 'Footing très léger', pace: runPaces(rc.planned).E }] : []),
+      { label: `Course · ${String(Math.round(km * 10) / 10).replace('.', ',')}\u00a0km`, min: raceMin, zone, note, pace: [rc.racePace, rc.racePace] }
+    ]
+    const min = warm + raceMin
+    return { ...base, min, km, m: null, target: zone, steps, pace: [rc.racePace, rc.racePace], why: `Objectif ${fmtT(rc.plannedTime)} (${paceRange([rc.racePace, rc.racePace])}). La veille : repas habituel riche en glucides, rien de nouveau. Fais confiance à ta prépa.`, carbs: carbsFor('run', 'race', raceMin, lvl) }
+  }
+  if (sport === 'bike') {
+    const min = Math.max(60, r5(bikeEventMin(g, lv)))
+    const steps = [{ label: 'Épreuve', min, zone: 'Z2–Z3', note: `Pars prudemment, monte les cols à ton rythme. Mange toutes les 30 à 40 min dès le départ.${+g.elev ? ` ${g.elev}\u00a0m D+.` : ''}` }]
+    return { ...base, min, km: +g.km || null, m: null, target: 'Z2–Z3', steps, why: 'Le jour J : gère ton effort sur la durée, le ravito fait la différence sur les longues épreuves.', carbs: carbsFor('bike', 'race', min, lvl) }
+  }
+  const m = +g.m || 1500
+  const min = r5(swimMin(m, lv))
+  const steps = [{ label: 'Échauffement', dist: 200, zone: 'Z1', note: 'Quelques longueurs souples' }, { label: `${m}\u00a0m`, dist: m, zone: 'Z3', note: 'Pars calme, trouve ton rythme de respiration, accélère sur la fin.' }]
+  return { ...base, min, km: null, m: m + 200, target: 'Z3', steps, why: 'Le jour J : régularité et respiration, tu as fait le travail.', carbs: 0 }
+}
+const fmtT = (sec) => { const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = Math.round(sec % 60); return h ? `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}` : `${m}:${String(s).padStart(2, '0')}` }
+
+function buildGym({ g, min, wk, date, warn = '', goal = 'sport' }) {
   const gd = GYM_DAYS[g] || GYM_DAYS.fullA
   const light = wk.phase === 'Récup' || wk.phase === 'Affûtage'
+  const rx = gymRx(goal, wk.phase)
   return {
     date, week: wk.n, phase: wk.phase, sport: 'gym', type: 'gym', gymDay: g,
     title: gd.label, min, legs: !!gd.legs,
     steps: [], // pas d'exercices imposés : chacun fait ses propres séances
-    target: light ? 'Allégée' : 'Normale',
+    rx: { sets: rx.sets, reps: rx.reps, rest: rx.rest, rir: rx.rir }, gymGoal: goal,
+    target: `${rx.sets} × ${rx.reps}`,
     why: gd.light ? "Séance jambes allégée : garde de la marge pour ne pas arriver fatigué aux séances de cardio."
       : light ? 'Semaine allégée : un peu moins de volume que d\'habitude, charges maintenues.'
-      : gd.legs ? 'Jambes : garde 1 à 2 répétitions en réserve pour ne pas plomber les séances de cardio des jours suivants.'
-      : 'Fais ta séance habituelle, en gardant 1 à 2 répétitions en réserve.',
+      : gd.legs && goal === 'sport' ? 'Jambes : garde 1 à 2 répétitions en réserve pour ne pas plomber les séances de cardio des jours suivants.'
+      : rx.why,
     warn, hard: false, long: false, carbs: 0, keys: []
   }
 }
@@ -388,46 +675,93 @@ export function minutesFor(sport, type, dist, lv = {}) {
 // Types proposés quand on modifie une séance
 export const EDIT_TYPES = {
   bike: ['recup', 'souple', 'endu', 'longue', 'tempo', 'seuil', 'vo2'],
-  run: ['recup', 'endu', 'longue', 'tempo', 'seuil', 'vma'],
+  run: ['recup', 'endu', 'longue', 'tempo', 'seuil', 'vma', 'allure', 'cotes'],
   swim: ['recup', 'technique', 'endu', 'longue', 'seuil', 'vo2']
 }
 
 // Recalcule une séance à partir d'une modification { type, dist } (endurance) ou { gymDay, min } (muscu)
 export function rebuildSession(s, patch, setup, plan, date = s.date) {
-  const wk = plan.weeks.find((w) => date >= w.start && date <= w.end) || plan.weeks.find((w) => w.n === s.week) || { n: s.week, phase: s.phase, k: 0, load: 1 }
-  if (s.sport === 'gym') return { ...s, ...buildGym({ g: patch.gymDay || s.gymDay, min: +patch.min || s.min, wk, date, warn: s.warn }) }
+  const wi0 = plan.weeks.findIndex((w) => date >= w.start && date <= w.end)
+  const wi = wi0 >= 0 ? wi0 : Math.max(0, plan.weeks.findIndex((w) => w.n === s.week))
+  const gw = plan.weeks[wi] || { n: s.week, phase: s.phase, k: 0, load: 1 }
+  if (s.sport === 'gym') return { ...s, ...buildGym({ g: patch.gymDay || s.gymDay, min: +patch.min || s.min, wk: gw, date, warn: s.warn, goal: goalOf(setup, 'gym').type }) }
+  const ctx = plan.weeks[0]?.start ? sportCtx(setup, plan.weeks, s.sport) : { goal: goalOf(setup, s.sport), phases: [], run: s.sport === 'run' ? runContext(setup, plan.weeks.length) : null }
+  const p = ctx.phases[wi]
+  const wk = p ? { ...gw, phase: p.phase, k: p.k, load: p.load } : gw
   const lv = setup.levels?.[s.sport] || {}
   const lvl = lv.n || 2
   const type = patch.type || s.type
   const dist = +patch.dist || (s.sport === 'swim' ? s.m : s.km)
+  if (type === 'race') return { ...s, ...buildRace({ sport: s.sport, wk, date, lvl, lv, ctx }) }
   const min = minutesFor(s.sport, type, dist, lv)
-  return { ...s, ...buildEndurance({ sport: s.sport, type, min, lvl, wk, lv, W: plan.weeks.length, date, dist }) }
+  return { ...s, ...buildEndurance({ sport: s.sport, type, min, lvl, wk, lv, W: plan.weeks.length, date, dist, ctx, wi }) }
+}
+
+// Volume prévu semaine par semaine pour un sport (aperçu de l'onboarding) :
+// { vols (min), start, reach (pic atteint), peakWeek } en prépa d'épreuve, sinon null
+export function goalVolume(setup, sport, today = todayISO()) {
+  if (!isRunRace(setup, sport)) return null
+  const { start, weeks: W } = planRange(setup, today)
+  const weeks = buildWeeks(W, planGoalType(setup, start), taperWeeks(mainRace(setup, start), setup))
+  weeks.forEach((w) => { w.start = addDays(start, (w.n - 1) * 7); w.end = addDays(w.start, 6) })
+  const ctx = sportCtx(setup, weeks, sport)
+  if (ctx.ri < 0) return null
+  const t = weeklyTarget(setup, sport)
+  return { ...peakCurve(ctx.phases, ctx.ri, ctx.tw, t.start, t.min, RACE_RAMP[sport]), weeks: ctx.ri + 1, taper: ctx.tw, run: ctx.run }
 }
 
 // ---------- Génération ----------
 export function generatePlan(setup, today = todayISO()) {
   const { start, weeks: W, end } = planRange(setup, today)
-  const goal = setup.goal?.type || 'progress'
-  const weeks = buildWeeks(W, goal)
-  const sessions = []
+  const main = mainRace(setup, start)
+  const goal = planGoalType(setup, start)
+  const weeks = buildWeeks(W, goal, taperWeeks(main, setup))
+  weeks.forEach((wk) => { wk.start = addDays(start, (wk.n - 1) * 7); wk.end = addDays(wk.start, 6) })
+  let sessions = []
   const sports = ENDURANCE.filter((s) => setup.sports.includes(s) && (setup.days[s] || []).length)
   const gymOn = setup.sports.includes('gym') && (setup.days.gym || []).length
   let gymIdx = 0
 
-  // Volume de base de chaque semaine par sport (choix de l'utilisateur, avec montée progressive)
-  const curve = {}
-  sports.forEach((s) => { curve[s] = volumeCurve(setup, s, weeks) })
+  // Contexte, volume de chaque semaine et sortie longue par sport
+  const ctxs = {}, curve = {}, longs = {}
+  sports.forEach((s) => {
+    const ctx = ctxs[s] = sportCtx(setup, weeks, s)
+    const lv = setup.levels?.[s] || {}
+    const L = (lv.n || 2) - 1
+    const t = weeklyTarget(setup, s)
+    const hasLong = rolesFor((setup.days[s] || []).length, 'Base', lv.n || 2).includes('longue')
+    if (t.peak && ctx.ri >= 0) curve[s] = { fixed: true, vols: peakCurve(ctx.phases, ctx.ri, ctx.tw, t.start, t.min, RACE_RAMP[s]).vols }
+    else curve[s] = { fixed: false, vols: volumeCurve(setup, s, weeks) }
+    // Sortie longue qui progresse vers ce que demande l'épreuve
+    if (!hasLong || ctx.ri < 0) return
+    const g = ctx.goal
+    let from = 0, peak = 0
+    if (s === 'run' && g.type === 'race') {
+      const Lp = runPaces(ctx.run.cur).L, pl = mid(Lp) / 60
+      peak = Math.min(MAXS.run.longue, runLongKm(+g.km, L) * pl)
+      from = lv.longest ? Math.min(lv.longest, peak * 0.85) : Math.min(BASE.run.longue[L], peak * 0.7)
+    } else if (s === 'bike' && g.type === 'event' && +g.km) {
+      peak = clamp(bikeEventMin(g, lv) * 0.8, BASE.bike.longue[L], MAXS.bike.longue)
+      from = lv.longest ? Math.min(lv.longest, peak * 0.8) : Math.min(BASE.bike.longue[L], peak * 0.7)
+    } else if (s === 'swim' && g.type === 'distance' && +g.m) {
+      peak = clamp(swimMin(+g.m * 1.1, lv), BASE.swim.longue[L], MAXS.swim.longue)
+      from = Math.min(BASE.swim.longue[L], peak * 0.7)
+    }
+    if (peak) longs[s] = { vols: peakCurve(ctx.phases, ctx.ri, ctx.tw, from, peak, s === 'run' ? 0.1 : 0.12).vols, pct: s === 'run' ? (+g.km >= 30 ? 0.6 : +g.km >= 15 ? 0.45 : 0.4) : 0.65 }
+  })
 
-  weeks.forEach((wk, wi) => {
-    wk.start = addDays(start, (wk.n - 1) * 7)
-    wk.end = addDays(wk.start, 6)
+  weeks.forEach((gw, wi) => {
     const placed = {} // jour (1–7) → [{sport, hard, long, legs}]
     const put = (d, x) => (placed[d] ||= []).push(x)
 
     sports.forEach((sport) => {
+      // après sa propre épreuve, le sport repasse sur un objectif sans date
+      const ctx = ctxs[sport].ri >= 0 && wi > ctxs[sport].ri ? { ...ctxs[sport], goal: { type: { run: 'progress', bike: 'endurance', swim: 'technique' }[sport] } } : ctxs[sport]
+      const ph = ctx.phases[wi]
+      const wk = { ...gw, phase: ph.phase, load: ph.load, k: ph.k }
       const lv = setup.levels?.[sport] || {}
       const lvl = lv.n || 2, L = lvl - 1
-      const roles = rolesFor(setup.days[sport].length, wk.phase, lvl)
+      const roles = rolesFor(setup.days[sport].length, wk.phase, lvl, ph.raceWeek)
       const free = [...setup.days[sport]].sort((a, b) => a - b)
       const own = {}
       const order = ['longue', 'q', 'q2', 'endu', 'souple', 'recup']
@@ -437,21 +771,34 @@ export function generatePlan(setup, today = todayISO()) {
         free.forEach((d) => { const p = penalty(d, role, sport, placed, own); if (p < bp) { bp = p; best = d } })
         free.splice(free.indexOf(best), 1)
         own[role === 'q2' ? 'q2' : role] = best
-        const type = role === 'q' ? qType(sport, wk.phase, lvl, goal) : role === 'q2' ? 'seuil' : role
+        const type = role === 'q' ? qType(sport, wk.phase, lvl, ctx.goal, wk.n) : role === 'q2' ? q2Type(sport, ctx.goal) : role
         const t = { ...KIND[type] }
         put(best, { sport, hard: !!t.hard, long: !!t.long })
         assigned.push({ day: best, type })
       })
 
-      const vol = curve[sport][wi], target = weeklyTarget(setup, sport)
-      const scale = scaleFor(setup, sport, vol)
-      // Si le plan monte depuis le volume actuel, la progression par blocs ne dépasse pas le volume visé
-      const load = target.ramp && wk.phase !== 'Récup' ? Math.min(wk.load, Math.max(1, target.min / vol)) : wk.load
-      assigned.forEach(({ day, type }) => {
+      const vol = curve[sport].vols[wi], target = weeklyTarget(setup, sport)
+      let mins
+      if (curve[sport].fixed || longs[sport]) {
+        // Total de la semaine (déjà modulé par la courbe en prépa) et sortie longue à part
+        const total = curve[sport].fixed ? vol : vol * (target.ramp && wk.phase !== 'Récup' ? Math.min(wk.load, Math.max(1, target.min / vol)) : wk.load)
+        const lg = longs[sport] ? Math.max(floorFor(sport, 'longue'), Math.min(longs[sport].vols[wi], total * longs[sport].pct, capFor(sport, 'longue'))) : 0
+        const types = assigned.map((a) => a.type)
+        const lgMin = lg || (types.includes('longue') ? clamp(baseFor(sport, 'longue', L) * scaleFor(setup, sport, total), floorFor(sport, 'longue'), capFor(sport, 'longue')) : 0)
+        mins = distribute(sport, types, total, lgMin, L)
+        // la sortie longue reste la plus longue séance de la semaine
+        const li = types.indexOf('longue'), maxO = Math.max(0, ...mins.filter((_, i) => i !== li))
+        if (li >= 0 && mins[li] < maxO * 1.15) mins = distribute(sport, types, total, Math.min(capFor(sport, 'longue'), maxO * 1.15), L)
+      } else {
+        const scale = scaleFor(setup, sport, vol)
+        // Si le plan monte depuis le volume actuel, la progression par blocs ne dépasse pas le volume visé
+        const load = target.ramp && wk.phase !== 'Récup' ? Math.min(wk.load, Math.max(1, target.min / vol)) : wk.load
+        mins = assigned.map(({ type }) => baseFor(sport, type, L) * scale * (type === 'longue' ? Math.pow(load, 1.4) : load))
+      }
+      assigned.forEach(({ day, type }, i) => {
         const date = addDays(wk.start, day - 1)
-        const grow = type === 'longue' ? Math.pow(load, 1.4) : load
-        const min = Math.max(sport === 'run' ? 20 : 25, r5(Math.min(capFor(sport, type), baseFor(sport, type, L) * scale * grow)))
-        sessions.push({ id: `${date}-${sport}`, ...buildEndurance({ sport, type, min, lvl, wk, lv, W, date }) })
+        const min = Math.max(floorFor(sport, type === 'q' ? 'endu' : type), r5(Math.min(capFor(sport, type), mins[i])))
+        sessions.push({ id: `${date}-${sport}`, ...buildEndurance({ sport, type, min, lvl, wk, lv, W: ctx.ri >= 0 ? ctx.ri + 1 : W, date, ctx, wi }) })
       })
     })
 
@@ -459,6 +806,7 @@ export function generatePlan(setup, today = todayISO()) {
     if (gymOn) {
       const split = GYM_SPLITS[setup.gym.split] || GYM_SPLITS.full
       const legsOpt = setup.gym.legs || 'yes'
+      const gymGoal = goalOf(setup, 'gym').type
       let rot = split.days.map((d) => {
         if (!GYM_DAYS[d].legs) return d
         if (legsOpt === 'no') return d.startsWith('full') ? 'upper' : d === 'lower' ? 'core' : null
@@ -486,15 +834,45 @@ export function generatePlan(setup, today = todayISO()) {
       }
       if (list.length <= 7) permute([...list])
       best.forEach((g, i) => {
-        const d = days[i], date = addDays(wk.start, d - 1), gd = GYM_DAYS[g]
+        const d = days[i], date = addDays(gw.start, d - 1), gd = GYM_DAYS[g]
         const nextL = placed[(d % 7) + 1] || []
         const warn = gd.legs && nextL.some((x) => (x.hard || x.long) && x.sport !== 'swim') ? 'Séance clé demain : allège les jambes (−1 série, pas d\'échec).' : ''
-        sessions.push({ id: `${date}-gym`, ...buildGym({ g, min: setup.gym.min || 60, wk, date, warn }) })
+        sessions.push({ id: `${date}-gym`, ...buildGym({ g, min: setup.gym.min || 60, wk: gw, date, warn, goal: gymGoal }) })
         put(d, { sport: 'gym', legs: !!gd.legs })
       })
     }
   })
 
+  // Jours J : la séance d'épreuve remplace tout ce jour-là ; la veille et l'avant-veille restent faciles
+  sports.forEach((sport) => {
+    const ctx = ctxs[sport]
+    if (ctx.ri < 0) return
+    const date = ctx.race.date, gw = weeks[ctx.ri]
+    const wk = { ...gw, phase: ctx.phases[ctx.ri].phase, k: ctx.phases[ctx.ri].k }
+    const lv = setup.levels?.[sport] || {}
+    const lvl = lv.n || 2
+    const isMain = main && main.sport === sport && main.date === date
+    sessions = sessions.filter((s) => !(s.date === date && (s.sport !== 'gym' || s.legs)) && !(s.sport === sport && s.date > date && s.date <= gw.end) && !(isMain && s.date > date))
+    // muscu jambes la veille ou l'avant-veille : remplacée par du haut du corps (ou du gainage)
+    const upper = (GYM_SPLITS[setup.gym?.split]?.days || []).find((d) => !GYM_DAYS[d].legs) || 'upper'
+    sessions = sessions.map((s) => (s.sport === 'gym' && s.legs && s.date < date && s.date >= addDays(date, -2)
+      ? { ...s, ...buildGym({ g: upper, min: s.min, wk: { ...gw, phase: s.phase }, date: s.date, goal: goalOf(setup, 'gym').type }), warn: 'Épreuve dans 2 jours : pas de jambes cette fois.' }
+      : s))
+    ;[1, 2].forEach((k) => {
+      const d = addDays(date, -k)
+      sessions = sessions.map((s) => {
+        // la veille : séance courte et facile dans le sport de l'épreuve ; sinon seules les séances dures ou longues sont allégées
+        if (s.date !== d || s.sport === 'gym' || !(s.hard || s.long || (k === 1 && s.sport === sport))) return s
+        const sLv = setup.levels?.[s.sport] || {}
+        const m = s.sport === 'bike' ? 45 : s.sport === 'run' ? 25 : 30
+        const sw = { ...wk, phase: s.phase, k: 0 }
+        return { ...s, ...buildEndurance({ sport: s.sport, type: k === 1 && s.sport === sport ? 'endu' : 'recup', min: m, lvl: sLv.n || 2, wk: sw, lv: sLv, W, date: d, ctx: ctxs[s.sport], wi: ctx.ri }) }
+      })
+    })
+    sessions = sessions.filter((s) => s.id !== `${date}-${sport}`)
+    sessions.push({ id: `${date}-${sport}`, ...buildRace({ sport, wk, date, lvl, lv, ctx }) })
+  })
+
   sessions.sort((a, b) => a.date.localeCompare(b.date) || ['swim', 'run', 'bike', 'gym'].indexOf(a.sport) - ['swim', 'run', 'bike', 'gym'].indexOf(b.sport))
-  return { v: 1, created: today, start, end, weeks, sessions }
+  return { v: 2, created: today, start, end, weeks, sessions }
 }

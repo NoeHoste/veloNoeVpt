@@ -7,6 +7,8 @@ import { replaceSession, moveSession, deleteSession, restoreSession } from '../l
 import Fuel from './Fuel'
 import SportIcon, { SportLabel } from './SportIcon'
 import Sheet from './Sheet'
+import Tile from './Tile'
+import { paceRange } from '../lib/goals'
 
 const zoneNum = (z) => { const m = String(z || '').match(/Z(\d)(?!.*Z\d)/); return m ? +m[1] : 2 }
 export const STATUS = {
@@ -143,6 +145,8 @@ export default function SessionSheet({ session: s, siblings = [], onSwitch, zone
         <div><span>Durée</span><b>{fmtMin(s.min)}</b></div>
         {s.km ? <div><span>Distance</span><b>~{fmtKm(s.km, s.sport === 'run' ? 1 : 0)} km</b></div> : null}
         {s.m ? <div><span>Distance</span><b>{(s.m / 1000).toLocaleString('fr-BE')} km</b></div> : null}
+        {s.pace && <div><span>Allure</span><b>{paceRange(s.pace).replace('\u00a0/km', '')}</b><small className="muted">min/km</small></div>}
+        {isGym && s.rx && <div><span>Séries × reps</span><b>{s.rx.sets} × {s.rx.reps}</b></div>}
         {!isGym && <div><span>Intensité</span><b style={{ color: ZONE_COLORS[z - 1] }}>{s.target}</b>{range(s.target) && <small className="muted">{range(s.target)}</small>}</div>}
         {s.carbs > 0 && <div><span>Glucides</span><b>{s.carbs} g</b></div>}
       </div>
@@ -170,12 +174,23 @@ export default function SessionSheet({ session: s, siblings = [], onSwitch, zone
               const n = zoneNum(x.zone)
               return (
                 <li key={i} style={{ '--z': ZONE_COLORS[n - 1] }}>
-                  <div className="ss-step-top"><b>{x.label}</b><span>{x.min ? fmtMin(x.min) : x.dist ? `${x.dist} m` : ''} · <em>{x.zone}</em>{range(x.zone) && <span className="muted"> · {range(x.zone)}</span>}</span></div>
+                  <div className="ss-step-top"><b>{x.label}</b><span>{x.min ? fmtMin(x.min) : x.dist ? `${x.dist} m` : ''} · <em>{x.zone}</em>{x.pace ? <span className="ss-pace"> · {paceRange(x.pace)}</span> : range(x.zone) && <span className="muted"> · {range(x.zone)}</span>}</span></div>
                   {x.note && <div className="muted small">{x.note}</div>}
                 </li>
               )
             })}
           </ol>
+        </div>
+      ) : s.rx ? (
+        <div className="ss-sec">
+          <h4>Consignes</h4>
+          <div className="tiles two">
+            <Tile label="Séries" value={s.rx.sets} sub="par exercice" c={sp.color} />
+            <Tile label="Répétitions" value={s.rx.reps} sub="par série" c={sp.color} />
+            <Tile label="Repos" value={s.rx.rest} sub="entre les séries" c={sp.color} />
+            <Tile label="Intensité" value={s.rx.rir.split(',')[0]} sub={s.rx.rir.includes(',') ? s.rx.rir.split(',').slice(1).join(',').trim() : 'à la fin de chaque série'} c={sp.color} />
+          </div>
+          <p className="foot-note">Tu choisis tes exercices : ces consignes suivent ton objectif et la phase du plan.</p>
         </div>
       ) : null}
 

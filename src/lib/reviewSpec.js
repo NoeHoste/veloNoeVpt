@@ -19,7 +19,12 @@ export function specFor(s, zones, pz) {
       if (r && r.dur >= 1200 && !pw) r.hrHi = zones[3].bpmLo + 5
       return { ...b, kind: 'seuil', maxZone: 1, reps: r }
     }
-    case 'vo2': case 'vma': return { ...b, kind: 'vo2', maxZone: 1, reps: reps(4) }
+    case 'vo2': case 'vma': case 'cotes': return { ...b, kind: 'vo2', maxZone: 1, reps: reps(4) }
+    case 'allure': { // séance à l'allure de l'épreuve : jugée comme tempo, seuil ou VO2 selon la zone visée
+      const z = /Z5/.test(s.target) ? 4 : /Z4/.test(s.target) ? 3 : 2
+      return { ...b, kind: ['tempo', 'tempo', 'tempo', 'seuil', 'vo2'][z], maxZone: 1, reps: reps(z) }
+    }
+    case 'race': return { ...b, kind: 'free' }
     case 'recup': return s.sport === 'run' ? { ...b, kind: 'run', capHr: zones[1].bpmLo + 5 } : { ...b, kind: 'recup', maxZone: 0 }
     default:
       if (s.sport === 'run') return { ...b, kind: 'run', ...cap }

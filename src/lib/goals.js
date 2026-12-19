@@ -1,0 +1,256 @@
+// Objectifs par sport (course, vélo, natation, muscu) et calculs d'allures en course à pied.
+// Allures : méthode VDOT de Jack Daniels (formules de Daniels & Gilbert), utilisée aussi par
+// la plupart des applis de running pour passer d'un chrono à des allures d'entraînement.
+import { addDays, diffDays, todayISO } from './dates'
+import { ENDURANCE } from '../data/sports'
+import { fmtPace } from './level'
+
+const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v))
+
+// ---------- Définition des objectifs ----------
+export const RUN_DISTS = [
+  { km: 5, label: '5 km' },
+  { km: 10, label: '10 km' },
+  { km: 21.0975, label: 'Semi', long: 'Semi-marathon' },
+  { km: 42.195, label: 'Marathon' }
+]
+export const GOAL_TYPES = {
+  run: [
+    { id: 'race', label: 'Préparer une course', desc: '5 km, 10 km, semi, marathon… avec un temps visé' },
+    { id: 'start', label: 'Débuter la course', desc: 'Courir 30 min sans s\'arrêter, en alternant course et marche' },
+    { id: 'progress', label: 'Progresser', desc: 'Courir plus vite et plus longtemps, sans date' },
+    { id: 'health', label: 'Être en forme', desc: 'Courir régulièrement, surtout en endurance' }
+  ],
+  bike: [
+    { id: 'event', label: 'Préparer une épreuve', desc: 'Cyclosportive, gran fondo, course : distance et date' },
+    { id: 'power', label: 'Gagner en puissance', desc: 'Monter ta FTP : seuil et intervalles' },
+    { id: 'endurance', label: 'Rouler plus longtemps', desc: 'Allonger les sorties, surtout en endurance' },
+    { id: 'health', label: 'Être en forme', desc: 'Rouler régulièrement, sans trop d\'intensité' }
+  ],
+  swim: [
+    { id: 'distance', label: 'Nager une distance', desc: 'Triathlon, eau libre, ou X m sans t\'arrêter' },
+    { id: 'technique', label: 'Mieux nager', desc: 'Technique d\'abord : glisse, respiration' },
+    { id: 'speed', label: 'Nager plus vite', desc: 'Seuil et séries rapides' },
+    { id: 'health', label: 'Être en forme', desc: 'Nager régulièrement, sans pression' }
+  ],
+  gym: [
+    { id: 'sport', label: 'Complément du sport', desc: 'Force utile au cardio, prévention des blessures' },
+    { id: 'strength', label: 'Force', desc: 'Soulever plus lourd : peu de répétitions' },
+    { id: 'muscle', label: 'Prise de muscle', desc: 'Hypertrophie : volume et répétitions moyennes' },
+    { id: 'health', label: 'Forme générale', desc: 'Rester tonique, sans viser la performance' }
+  ]
+}
+export const DEFAULT_GOALS = { run: { type: 'progress' }, bike: { type: 'endurance' }, swim: { type: 'technique' }, gym: { type: 'sport' } }
+
+// Objectifs qui ont une date (épreuve) : le plan se termine le jour de la plus lointaine
+export const hasDate = (sport, g) => !!g && ((sport === 'run' && g.type === 'race') || (sport === 'bike' && g.type === 'event') || (sport === 'swim' && g.type === 'distance' && g.date))
+export const goalOf = (setup, sport) => ({ ...DEFAULT_GOALS[sport], ...(setup.goals?.[sport] || {}) })
+
+// Anciens réglages (un seul objectif global) → objectifs par sport
+export function migrateGoals(s) {
+  if (s.goals) return s.goals
+  const g = s.goal || {}
+  const out = {}
+  ;(s.sports || []).forEach((sp) => {
+    if (g.type === 'health') out[sp] = { type: 'health' }
+    else out[sp] = { ...DEFAULT_GOALS[sp], ...(sp === 'run' ? { type: 'progress' } : {}) }
+  })
+  if (g.type === 'event' && g.eventDate) {
+    const sp = ENDURANCE.find((x) => (s.sports || []).includes(x))
+    const nm = (g.eventName || '').toLowerCase()
+    if (sp === 'run') out.run = { type: 'race', km: /semi/.test(nm) ? 21.0975 : /marathon/.test(nm) ? 42.195 : /\b5 ?k/.test(nm) ? 5 : 10, date: g.eventDate, name: g.eventName }
+    if (sp === 'bike') out.bike = { type: 'event', date: g.eventDate, name: g.eventName }
+    if (sp === 'swim') out.swim = { type: 'distance', m: 1500, date: g.eventDate, name: g.eventName }
+  }
+  return out
+}
+
+// Épreuves datées du plan, de la plus proche à la plus lointaine : [{sport, date, goal}]
+export function raceList(setup, from = '') {
+  return ENDURANCE.filter((sp) => setup.sports?.includes(sp))
+    .map((sp) => ({ sport: sp, goal: goalOf(setup, sp) }))
+    .filter((x) => hasDate(x.sport, x.goal) && x.goal.date && x.goal.date > from)
+    .map((x) => ({ ...x, date: x.goal.date }))
+    .sort((a, b) => a.date.localeCompare(b.date))
+}
+export const mainRace = (setup, from) => raceList(setup, from).slice(-1)[0] || null
+
+// Type d'objectif global (périodisation) : course datée, forme ou progression
+export function planGoalType(setup, from) {
+  if (mainRace(setup, from)) return 'event'
+  const endu = ENDURANCE.filter((sp) => setup.sports?.includes(sp))
+  if (endu.length && endu.every((sp) => ['health', 'start'].includes(goalOf(setup, sp).type))) return 'health'
+  return 'progress'
+}
+
+// Semaines d'affûtage selon l'épreuve principale
+export function taperWeeks(race, setup) {
+  if (!race) return 1
+  const g = race.goal
+  if (race.sport === 'run') return g.km >= 30 ? 3 : g.km >= 15 ? 2 : 1
+  if (race.sport === 'bike') return bikeEventMin(g, setup?.levels?.bike) >= 240 ? 2 : 1
+  return 1
+}
+
+// Nom lisible d'un objectif : « Semi-marathon en 1:45:00 », « Cyclosportive 120 km »
+export function goalTitle(sport, g) {
+  if (!g) return ''
+  if (sport === 'run' && g.type === 'race') {
+    const d = RUN_DISTS.find((x) => Math.abs(x.km - g.km) < 0.05)
+    const name = g.name || (d ? d.long || d.label : `${String(g.km).replace('.', ',')}\u00a0km`)
+    return g.time ? `${name} en ${fmtTime(g.time)}` : name
+  }
+  if (sport === 'bike' && g.type === 'event') return g.name || `Épreuve de ${g.km || '?'}\u00a0km${g.elev ? ` · ${g.elev}\u00a0m D+` : ''}`
+  if (sport === 'swim' && g.type === 'distance') return g.name || `${(g.m || 0).toLocaleString('fr-BE')}\u00a0m${g.date ? '' : ' sans t\'arrêter'}`
+  if (sport === 'bike' && g.type === 'power' && g.ftp) return `FTP à ${g.ftp}\u00a0W`
+  return (GOAL_TYPES[sport] || []).find((x) => x.id === g.type)?.label || ''
+}
+
+// ---------- Temps : « 45:00 », « 1:45:00 », « 1h45 » ↔ secondes ----------
+export function parseTime(str) {
+  const t = String(str || '').trim().toLowerCase().replace(/\s/g, '')
+  if (!t) return 0
+  let m = t.match(/^(\d+)h(\d{1,2})?(?:m(?:in)?)?(\d{1,2})?s?$/)
+  if (m) return (+m[1]) * 3600 + (+m[2] || 0) * 60 + (+m[3] || 0)
+  m = t.match(/^(\d+)(?:min|')$/)
+  if (m) return +m[1] * 60
+  const parts = t.split(/[:.']/).map((x) => +x)
+  if (parts.some((x) => isNaN(x))) return 0
+  if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2]
+  if (parts.length === 2) return parts[0] * 60 + parts[1]
+  return 0
+}
+export function fmtTime(sec) {
+  if (!sec) return '—'
+  sec = Math.round(sec)
+  const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60
+  return h ? `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}` : `${m}:${String(s).padStart(2, '0')}`
+}
+// Plage d'allure « 5:10–5:40 /km » (lo = le plus rapide)
+export const paceRange = (p) => (!p ? '' : p[0] === p[1] ? `${fmtPace(p[0])}\u00a0/km` : `${fmtPace(p[0])}–${fmtPace(p[1])}\u00a0/km`)
+
+// ---------- VDOT ----------
+const vo2 = (v) => -4.6 + 0.182258 * v + 0.000104 * v * v // v en m/min
+const pctMax = (t) => 0.8 + 0.1894393 * Math.exp(-0.012778 * t) + 0.2989558 * Math.exp(-0.1932605 * t) // t en min
+export const vdotOf = (km, sec) => { const t = sec / 60; return vo2((km * 1000) / t) / pctMax(t) }
+const vAt = (vd, f) => { const a = 0.000104, b = 0.182258, c = -(4.6 + f * vd); return (-b + Math.sqrt(b * b - 4 * a * c)) / (2 * a) }
+const paceAt = (vd, f) => 60000 / vAt(vd, f) // s/km
+// Temps prévu (s) sur une distance pour un VDOT donné
+export function raceTime(vd, km) {
+  let lo = km * 1.5, hi = km * 20 // minutes
+  for (let i = 0; i < 50; i++) { const m = (lo + hi) / 2; if (vdotOf(km, m * 60) > vd) lo = m; else hi = m }
+  return Math.round(lo * 60)
+}
+// VDOT d'un footing à une allure donnée (allure d'endurance ≈ 70 % de la VO2max)
+const vdotFromEasy = (pace, f = 0.72) => { const v = 60000 / pace; return (vo2(v) + 0) / f }
+
+// Allures d'entraînement (s/km) : [rapide, lente]
+export function runPaces(vd) {
+  const p = (f) => Math.round(paceAt(vd, f))
+  return {
+    E: [p(0.70), p(0.62)], // endurance fondamentale
+    R: [p(0.62), p(0.56)], // récupération
+    L: [p(0.72), p(0.64)], // sortie longue
+    M: [Math.round(raceTime(vd, 42.195) / 42.195), Math.round(raceTime(vd, 42.195) / 42.195)], // allure marathon
+    Tp: [p(0.85), p(0.82)], // tempo
+    T: [p(0.89), p(0.87)], // seuil
+    I: [p(0.98), p(0.96)], // VMA / VO2max
+    H: [p(1.0), p(0.95)] // côtes (à l'effort, indicatif)
+  }
+}
+
+const LEVEL_PACE = [405, 360, 320, 285] // s/km en endurance par niveau (repli sans Strava ni chrono)
+// Forme actuelle en course : chrono récent saisi > allure Strava > niveau
+export function currentVdot(lv = {}) {
+  if (+lv.raceKm > 0 && +lv.raceTime > 0) return { vd: vdotOf(+lv.raceKm, +lv.raceTime), src: 'chrono' }
+  if (lv.pace) return { vd: vdotFromEasy(lv.pace), src: 'strava' }
+  return { vd: vdotFromEasy(LEVEL_PACE[(lv.n || 2) - 1]), src: 'niveau' }
+}
+// Gain de VDOT réaliste par semaine d'entraînement selon le niveau
+const GAIN = [0.32, 0.24, 0.17, 0.11]
+
+// Contexte course à pied d'un plan : forme actuelle, objectif, VDOT de chaque semaine
+// weeks : nombre de semaines du plan (ou de la préparation)
+export function runContext(setup, W) {
+  const lv = setup.levels?.run || {}
+  const L = (lv.n || 2) - 1
+  const g = goalOf(setup, 'run')
+  const cur = currentVdot(lv)
+  const gain = GAIN[L] * Math.max(1, W - 1)
+  let target = null, planned = null, feas = null, raceVd = null
+  if (g.type === 'race' && +g.km > 0) {
+    const want = +g.time > 0 ? vdotOf(+g.km, +g.time) : null
+    const reach = cur.vd + gain
+    // raceVd : forme visée le jour J (l'objectif, ou ce qui est atteignable) ; planned : forme
+    // d'entraînement, jamais en dessous de la forme actuelle (un objectif « facile » ne ralentit pas les allures)
+    raceVd = want ? Math.min(want, reach) : cur.vd + gain * 0.6
+    planned = Math.max(cur.vd, raceVd)
+    target = want
+    const need = want ? want - cur.vd : 0
+    feas = !want ? 'none' : need <= 0 ? 'easy' : need <= gain ? 'ok' : need <= gain * 1.6 ? 'hard' : 'too'
+  } else if (g.type !== 'health' && g.type !== 'start') planned = cur.vd + gain * 0.5
+  else planned = cur.vd + gain * 0.2
+  return {
+    goal: g, L, cur: cur.vd, src: cur.src, target, planned, raceVd, feas, gain,
+    curTime: g.km ? raceTime(cur.vd, +g.km) : null,
+    plannedTime: raceVd ? (feas === 'easy' || feas === 'ok' ? +g.time : raceTime(raceVd, +g.km)) : null,
+    reachTime: g.km ? raceTime(cur.vd + gain, +g.km) : null,
+    // VDOT de la semaine i (0…W-1) : progresse de la forme actuelle vers la forme visée
+    vdAt: (i) => cur.vd + (planned - cur.vd) * clamp(i / Math.max(1, W - 1), 0, 1),
+    racePace: raceVd ? Math.round((feas === 'easy' || feas === 'ok' ? +g.time : raceTime(raceVd, +g.km)) / +g.km) : null
+  }
+}
+
+// ---------- Volume et sortie longue visés en course (prépa d'une épreuve) ----------
+// Volume hebdo de pointe (km) par distance et par niveau
+const PEAK_KM = { 5: [20, 30, 40, 55], 10: [25, 35, 50, 65], 21: [30, 42, 55, 75], 42: [42, 55, 70, 95] }
+// Sortie longue de pointe (km)
+const LONG_KM = { 5: [8, 10, 13, 15], 10: [10, 13, 16, 18], 21: [15, 18, 21, 24], 42: [26, 30, 32, 34] }
+const bucket = (km) => (km <= 7 ? 5 : km <= 15 ? 10 : km <= 30 ? 21 : 42)
+const interp = (tab, km, L) => {
+  const keys = [5, 10, 21, 42]
+  if (km <= 5) return tab[5][L]
+  if (km >= 42) return tab[42][L] * Math.min(1.15, km / 42.195)
+  const i = keys.findIndex((k) => k >= km), a = keys[i - 1], b = keys[i]
+  return tab[a][L] + (tab[b][L] - tab[a][L]) * (km - a) / (b - a)
+}
+export const runPeakKm = (km, L) => Math.round(interp(PEAK_KM, km, L))
+export const runLongKm = (km, L) => Math.round(interp(LONG_KM, km, L))
+// Volume minimal raisonnable au pic pour finir la distance sans trop souffrir
+export const runMinPeakKm = (km) => ({ 5: 15, 10: 20, 21: 28, 42: 40 })[bucket(km)]
+
+// ---------- Vélo : durée estimée d'une épreuve (min) ----------
+export function bikeEventMin(g, lv = {}) {
+  if (!g || !+g.km) return 0
+  const speed = lv.speed || [22, 25, 28, 31][(lv.n || 2) - 1]
+  return Math.round(((+g.km / speed) + (+g.elev || 0) / 1500) * 60) // ~1 h de plus par 1500 m de D+
+}
+
+// ---------- Natation : durée d'une distance (min) ----------
+export const swimMin = (m, lv = {}) => Math.round(((m / 100) * (lv.swimPace || [155, 130, 112, 98][(lv.n || 2) - 1]) * 1.1) / 60)
+
+// ---------- Muscu : consignes selon l'objectif et la phase ----------
+// [séries, répétitions, repos, intensité]
+const GYM_RX = {
+  sport: { Base: ['3', '8–12', '1 min 30', '2–3 répétitions en réserve'], Développement: ['3–4', '5–8', '2 min', '2 en réserve'], Spécifique: ['2–3', '4–6', '2 min', '2–3 en réserve, explosif'], Récup: ['2', '8–10', '1 min 30', 'Charges habituelles, −40 % de séries'], Affûtage: ['2', '5', '2 min', 'Léger, rien à l\'échec'] },
+  strength: { Base: ['4', '6–8', '2 min', '2 en réserve'], Développement: ['4–5', '4–6', '2–3 min', '1–2 en réserve'], Spécifique: ['5', '2–4', '3 min', '1 en réserve sur les exercices de base'], Récup: ['3', '5', '2 min', 'Décharge : −10 % de charge'], Affûtage: ['3', '3', '3 min', 'Léger, vitesse d\'exécution'] },
+  muscle: { Base: ['3', '10–15', '1 min', '2 en réserve'], Développement: ['3–4', '8–12', '1 min 30', '1–2 en réserve'], Spécifique: ['4', '6–10', '1 min 30–2 min', '0–1 en réserve sur la dernière série'], Récup: ['2', '10–12', '1 min 30', 'Décharge : −40 % de séries'], Affûtage: ['2', '10', '1 min 30', 'Léger'] },
+  health: { Base: ['2–3', '12–15', '1 min', '3 en réserve'], Développement: ['3', '10–12', '1 min', '2–3 en réserve'], Spécifique: ['3', '8–12', '1 min 30', '2 en réserve'], Récup: ['2', '12', '1 min', 'Tranquille'], Affûtage: ['2', '12', '1 min', 'Tranquille'] }
+}
+const GYM_WHY = {
+  sport: 'Muscu au service du cardio : des charges moyennes à lourdes, peu de séries, jamais à l\'échec. Ça rend plus économe et moins fragile, sans plomber les séances clés.',
+  strength: 'Objectif force : charges lourdes, peu de répétitions, longs repos. Ajoute un peu de charge quand toutes les séries passent avec la réserve indiquée.',
+  muscle: 'Objectif prise de muscle : volume suffisant, répétitions moyennes, proche de l\'échec. Ajoute une répétition ou un peu de charge chaque semaine.',
+  health: 'Forme générale : des mouvements complets, des charges confortables et de la régularité.'
+}
+export function gymRx(goal, phase) {
+  const t = GYM_RX[goal] || GYM_RX.sport
+  const [sets, reps, rest, rir] = t[phase] || t.Base
+  return { sets, reps, rest, rir, why: GYM_WHY[goal] || GYM_WHY.sport }
+}
+
+// Jours avant l'épreuve principale (pour le compte à rebours)
+export function nextRace(setup, today = todayISO()) {
+  const r = raceList(setup, addDays(today, -1))[0]
+  return r ? { ...r, days: diffDays(today, r.date), title: goalTitle(r.sport, r.goal) } : null
+}

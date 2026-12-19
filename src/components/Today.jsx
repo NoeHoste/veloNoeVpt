@@ -8,6 +8,7 @@ import { getProfile, dayNeeds } from '../lib/nutrition'
 import { dayLog, totals } from '../lib/journal'
 import SportIcon, { SportLabel } from './SportIcon'
 import Ico from './Icons'
+import { nextRace, paceRange } from '../lib/goals'
 
 const nf = (v) => Math.round(v).toLocaleString('fr-BE')
 
@@ -23,7 +24,9 @@ function HeroSession({ s, onOpen, group, zones, pzones, all }) {
           <div><b>{fmtMin(s.min)}</b><small>durée</small></div>
           {s.km ? <div><b>{fmtKm(s.km, s.sport === 'run' ? 1 : 0)} km</b><small>distance</small></div> : null}
           {s.m ? <div><b>{nf(s.m)} m</b><small>distance</small></div> : null}
-          {s.sport !== 'gym' && <div><b>{s.target}</b><small>{(s.sport === 'bike' && pzones && zoneRange(s.target, pzones)) || 'intensité'}</small></div>}
+          {s.pace && <div><b>{paceRange(s.pace).replace('\u00a0/km', '')}</b><small>min/km</small></div>}
+          {s.sport !== 'gym' && !s.pace && <div><b>{s.target}</b><small>{(s.sport === 'bike' && pzones && zoneRange(s.target, pzones)) || 'intensité'}</small></div>}
+          {s.sport === 'gym' && s.rx && <div><b>{s.rx.sets} × {s.rx.reps}</b><small>séries × reps</small></div>}
           {s.carbs > 0 && <div><b>{s.carbs} g</b><small>glucides</small></div>}
         </div>
       </button>
@@ -51,6 +54,7 @@ export default function Today({ stats, plan, setup, activities, excluded, onOpen
     return { n, eaten: totals(dayLog(t)).kcal }
   }, [setup.nutrition, t, activities, excluded, stats.zones])
 
+  const race = useMemo(() => nextRace(setup, t), [setup, t])
   const h = new Date().getHours()
   const hello = h < 12 ? 'Bonjour' : h < 18 ? 'Bon après-midi' : 'Bonsoir'
 
@@ -63,6 +67,17 @@ export default function Today({ stats, plan, setup, activities, excluded, onOpen
         </div>
         {w && <span className="phase-tag" style={{ '--c': PHASES[w.phase]?.color }}>S{w.n} · {w.phase}</span>}
       </div>
+
+      {race && race.days >= 0 && race.date <= plan.end && (
+        <section className="card race-card" style={{ '--c': SPORTS[race.sport].color }}>
+          <div className="race-days"><b>{race.days === 0 ? 'J' : race.days}</b><small>{race.days === 0 ? 'C\'est le jour !' : race.days > 1 ? 'jours' : 'jour'}</small></div>
+          <div>
+            <div className="eyebrow">{race.days === 0 ? 'Jour J' : 'Ton objectif'}</div>
+            <SportLabel sport={race.sport} label={nb(race.title)} />
+            <span className="muted small">{dayLong(race.date)}</span>
+          </div>
+        </section>
+      )}
 
       {!stats.started && plan.start && (
         <section className="card accent-card">

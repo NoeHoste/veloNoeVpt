@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import Ico from './Icons'
 import { getConfig, setConfig, startAuth, disconnect, redirectUri, setManualRefreshToken } from '../lib/strava'
 import { downloadFile, load } from '../lib/storage'
-import { SPORTS, LEVELS, PHASES, fmtMin, zoneLabel, ZONE_COLORS } from '../data/sports'
+import { SPORTS, PHASES, fmtMin, zoneLabel, ZONE_COLORS } from '../data/sports'
 import { km, ddmm } from '../lib/stats'
 import { fuelFor, fmtClock, itemsLabel } from '../lib/fueling'
 import { fuelProducts, bottleCfg, bottlesLabel } from '../lib/setup'
@@ -12,6 +12,7 @@ import PowerSettings from './PowerSettings'
 import Tile from './Tile'
 import { estimateFtp } from '../lib/level'
 import { addDays, todayISO } from '../lib/dates'
+import { goalOf, goalTitle, mainRace } from '../lib/goals'
 
 function AiSettings() {
   const [k, setK] = useState(getAiKey())
@@ -33,7 +34,6 @@ function AiSettings() {
   )
 }
 
-const GOAL_LABEL = { health: 'Forme', progress: 'Progresser', event: 'Objectif course' }
 
 // Ligne d'information (icône ou numéro dans une pastille)
 const InfoRow = ({ icon, n, c, title, sub }) => (
@@ -85,6 +85,7 @@ export default function Profile({ setup, plan, week, connected, athlete, activit
   const update = (k, v) => { const c = { ...cfg, [k]: v.trim() }; setCfg(c); setConfig(c) }
   const ftpEstimate = useMemo(() => { const from = addDays(todayISO(), -84); return estimateFtp(activities.filter((a) => a.start_local.slice(0, 10) >= from)) }, [activities])
   const products = fuelProducts(setup)
+  const race = mainRace(setup, addDays(plan.start, -1))
   const perWeek = setup.sports.reduce((n, sp) => n + (setup.days[sp] || []).length, 0)
 
   return (
@@ -99,8 +100,8 @@ export default function Profile({ setup, plan, week, connected, athlete, activit
 
       <section className="hero-s" style={{ '--c': PHASES[week?.phase]?.color || SPORTS[setup.sports[0]]?.color }}>
         <button className="hero-s-main" onClick={() => onEditPlan('sports')}>
-          <div className="hero-s-top"><span>Mon plan</span><span className="hero-kind">{GOAL_LABEL[setup.goal.type] || 'Plan'}</span></div>
-          <div className="hero-s-title">{setup.goal.type === 'event' && setup.goal.eventName ? setup.goal.eventName : `${plan.weeks.length}\u00a0semaines d'entraînement`}</div>
+          <div className="hero-s-top"><span>Mon plan</span><span className="hero-kind">{race ? 'Objectif course' : 'Objectifs'}</span></div>
+          <div className="hero-s-title">{race ? goalTitle(race.sport, race.goal) : `${plan.weeks.length}\u00a0semaines d'entraînement`}</div>
           <div className="hero-s-kpis">
             <div><b>{plan.weeks.length}</b><small>semaines</small></div>
             <div><b>{perWeek}</b><small>séances / sem.</small></div>
@@ -108,7 +109,7 @@ export default function Profile({ setup, plan, week, connected, athlete, activit
           </div>
           <div className="hero-sports">
             {setup.sports.map((sp) => (
-              <span key={sp}><SportIcon sport={sp} size={15} />{SPORTS[sp].short || SPORTS[sp].label} · {(setup.days[sp] || []).length}{'\u00a0'}j · {LEVELS[(setup.levels[sp]?.n || 2) - 1].label}</span>
+              <span key={sp}><SportIcon sport={sp} size={15} />{SPORTS[sp].short || SPORTS[sp].label} · {(setup.days[sp] || []).length}{'\u00a0'}j · {goalTitle(sp, goalOf(setup, sp))}</span>
             ))}
           </div>
         </button>
