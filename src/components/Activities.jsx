@@ -109,7 +109,7 @@ export default function Activities({ activities, excluded, setExcluded, onOpen, 
 
       <section className="card">
         <div className="sec-head"><h2>Historique</h2><span className="muted small">{list.length} · {fmtKm(totalKm, 0)}{'\u00a0'}km</span></div>
-        <div className="filters">
+        <div className="chip-row">
           {[['all', 'Tout'], ...['bike', 'run', 'swim', 'gym'].filter((sp) => activities.some((a) => sportOf(a) === sp)).map((sp) => [sp, SPORTS[sp].short || SPORTS[sp].label])].map(([k, l]) => (
             <button key={k} className={'chip ' + (filter === k ? 'on' : '')} onClick={() => setFilter(k)}>{l}</button>
           ))}

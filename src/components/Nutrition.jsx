@@ -8,7 +8,8 @@ import { fmtMin, nb } from '../data/sports'
 import { getPlan } from '../lib/planStore'
 import { addDays, dayLong, ddmm } from '../lib/stats'
 import { getLog, dayLog, addEntry, removeEntry, totals, recentEntries } from '../lib/journal'
-import MealLog from './MealLog'
+import MealLog, { SLOT_COLOR } from './MealLog'
+import Tile from './Tile'
 
 const nf = (v, d = 0) => v.toLocaleString('fr-BE', { minimumFractionDigits: d, maximumFractionDigits: d })
 const L = (ml) => `${nf(ml / 1000, 1)} L`
@@ -28,13 +29,11 @@ function MacroBar({ n }) {
   const k = [['Protéines', n.P, 4, '#5b8def', n.ppk], ['Glucides', n.C, 4, '#f08a24', n.cpk], ['Lipides', n.F, 9, '#e6c229', n.fpk]]
   const tot = k.reduce((s, [, g, f]) => s + g * f, 0)
   return (
-    <div className="macros">
-      <div className="zbar">{k.map(([l, g, f, c]) => <i key={l} style={{ width: `${(g * f / tot) * 100}%`, background: c }} />)}</div>
-      <div className="macro-grid">
-        {k.map(([l, g, f, c, pk]) => (
-          <div key={l} style={{ '--c': c }}><span>{l}</span><b>{g} g</b><small>{nf(pk, 1)} g/kg · {Math.round(g * f / tot * 100)} %</small></div>
-        ))}
-      </div>
+    <div className="tiles three">
+      {k.map(([l, g, f, c, pk]) => {
+        const pc = Math.round(g * f / tot * 100)
+        return <Tile key={l} label={l} value={g} unit={'\u00a0g'} sub={`${nf(pk, 1)} g/kg · ${pc} %`} pct={pc} c={c} />
+      })}
     </div>
   )
 }
@@ -47,7 +46,7 @@ function GymPicker({ n, p, date, onChange }) {
   return (
     <div className="gym-pick">
       <div className="muted small">Muscu ce jour-là{g?.source === 'strava' ? ' · détectée sur Strava' : g?.source === 'plan' ? ' · prévue au plan' : ''}</div>
-      <div className="filters">
+      <div className="chip-row">
         {g?.source !== 'strava' && <button className={'chip ' + (cur === 'off' ? 'on' : '')} onClick={() => set({ off: true })}>Aucune</button>}
         {Object.entries(GYM_TYPES).map(([k, t]) => <button key={k} className={'chip ' + (cur === k ? 'on' : '')} onClick={() => set({ ...(o || {}), off: false, type: k, min: o?.min || g?.min || p.gymMin || 60 })}>{t.label}</button>)}
       </div>
@@ -87,45 +86,41 @@ function MealCalc({ n, shares, carbsForMeals, onLog }) {
   return (
     <section className="card">
       <div className="sec-head"><h2>Combien en mettre dans mon assiette ?</h2></div>
-      <p className="muted small">Écris ce que tu manges : l'app calcule les quantités pour coller à ton objectif du repas.</p>
-      <div className="filters">
+      <div className="chip-row">
         {slots.map((k) => <button key={k} className={'chip ' + (slot === k ? 'on' : '')} onClick={() => pickSlot(k)}>{SLOTS[k]}</button>)}
       </div>
-      <div className="calc-target">Objectif {SLOTS[slot].toLowerCase()} : <b>{nf(target.kcal)} kcal</b> · P {nf(target.P)} g · G {nf(target.C)} g · L {nf(target.F)} g</div>
+      <div className="target-line"><span>Objectif {SLOTS[slot].toLowerCase()}</span><b>{nf(target.kcal)}{'\u00a0'}kcal</b><span>P {nf(target.P)} · G {nf(target.C)} · L {nf(target.F)}{'\u00a0'}g</span></div>
       <div className="calc-input">
-        <input value={text} onChange={(e) => changeText(e.target.value)} placeholder="ex. riz poulet brocolis" />
+        <input value={text} onChange={(e) => changeText(e.target.value)} placeholder="Ex. riz poulet brocolis" />
         {text && <button className="icon-btn" title="Garder dans mes repas" aria-label="Garder dans mes repas" onClick={fav}><Ico n="star" /></button>}
       </div>
       {favs.length > 0 && (
-        <div className="filters">
+        <div className="chip-row">
           {favs.map((f) => <span key={f} className="chip fav"><button onClick={() => changeText(f)}>{f}</button><button className="x" onClick={() => delFav(f)} aria-label="Retirer"><Ico n="close" size={16} /></button></span>)}
         </div>
       )}
       {parsed.unknown.length > 0 && <p className="muted small">Pas reconnu (ignoré) : {parsed.unknown.join(', ')}</p>}
       {res && (
         <>
-          <table className="calc-table">
-            <tbody>
-              {res.rows.map((r) => (
-                <tr key={r.food.id}>
-                  <td>{r.food.name}{r.fixed && r.food.cat !== 'x' ? <span className="muted small"> (fixé)</span> : ''}</td>
-                  <td><b>{qtyLabel(r)}</b>{rawHint(r) && <div className="muted small">{rawHint(r)}</div>}</td>
-                  <td className="muted small">{nf(r.kcal)} kcal</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          <div className="calc-tot">
-            {[['kcal', res.tot.kcal, target.kcal, ''], ['Protéines', res.tot.P, target.P, ' g'], ['Glucides', res.tot.C, target.C, ' g'], ['Lipides', res.tot.F, target.F, ' g']].map(([l, v, t, u]) => {
+          <div className="slist">
+            {res.rows.map((r) => (
+              <div key={r.food.id} className="srow est-row">
+                <span className="srow-main"><b>{r.food.name}</b><span className="srow-meta">{nf(r.kcal)} kcal{rawHint(r) ? ` · ${rawHint(r)}` : ''}{r.fixed && r.food.cat !== 'x' ? ' · fixé' : ''}</span></span>
+                <span className="srow-val">{qtyLabel(r)}</span>
+              </div>
+            ))}
+          </div>
+          <div className="tiles four">
+            {[['kcal', res.tot.kcal, target.kcal, ''], ['Protéines', res.tot.P, target.P, '\u00a0g'], ['Glucides', res.tot.C, target.C, '\u00a0g'], ['Lipides', res.tot.F, target.F, '\u00a0g']].map(([l, v, t, u]) => {
               const pc = pctOf(v, t)
-              return <div key={l} className={pc >= 85 && pc <= 115 ? 'ok' : 'off'}><span>{l}</span><b>{nf(v)}{u}</b><small>{pc} % de l'objectif</small></div>
+              return <Tile key={l} label={l} value={nf(v)} unit={u} sub={`${pc} % de l'objectif`} pct={pc} c={pc >= 85 && pc <= 115 ? 'var(--ok)' : 'var(--warn)'} />
             })}
           </div>
           {advice.map((a, i) => <p key={i} className="tip">{a}</p>)}
-          <button className="btn ghost small" style={{ marginTop: 10 }} disabled={logged} onClick={logIt}>{logged ? 'Ajouté au journal' : `J'ai mangé ça (${nf(res.tot.kcal)} kcal)`}</button>
+          <button className="btn ghost" style={{ width: '100%' }} disabled={logged} onClick={logIt}>{logged ? 'Ajouté au journal' : `J'ai mangé ça (${nf(res.tot.kcal)}\u00a0kcal)`}</button>
         </>
       )}
-      {!text && <p className="muted small">Astuce : tu peux imposer une quantité, par ex. « 2 oeufs pain avocat » ou « 150 g poulet riz ». Les féculents et viandes sont en poids cuit, avec l'équivalent cru.</p>}
+      {!text && <p className="foot-note">Tu peux imposer une quantité (« 2 oeufs pain avocat », « 150 g poulet riz »). Féculents et viandes en poids cuit, avec l'équivalent cru.</p>}
     </section>
   )
 }
@@ -269,12 +264,12 @@ export default function Nutrition({ stats, activities, excluded, onEditProfile }
 
       <details className="card fold">
         <summary><h2>Idées de repas</h2><span className="muted small">{Object.keys(shares).length} repas</span><span className="fold-chev"><Ico n="chevron" size={18} /></span></summary>
-        <p className="muted small">Portions ajustées à ta cible du jour. Les quantités sont des repères, pas une pesée au gramme près.</p>
+        <p className="foot-note">Portions ajustées à ta cible du jour : des repères, pas une pesée au gramme près.</p>
         <div className="stack">
           {Object.entries(shares).map(([slot, sh]) => {
             const m = pickMeal(slot, n, mealKcal * sh, rot[slot] || 0)
             return (
-              <div key={slot} className="meal">
+              <div key={slot} className="meal" style={{ '--c': SLOT_COLOR[slot] || 'var(--accent)' }}>
                 <div className="meal-head">
                   <div><div className="eyebrow">{SLOTS[slot]} · ~{nf(mealKcal * sh)} kcal</div><b>{m.name}</b></div>
                   {m.count > 1 && <button className="icon-btn" title="Autre idée" aria-label="Autre idée" onClick={() => setRot({ ...rot, [slot]: (rot[slot] || 0) + 1 })}><Ico n="refresh" /></button>}
@@ -291,22 +286,22 @@ export default function Nutrition({ stats, activities, excluded, onEditProfile }
       <section className="card">
         <div className="sec-head"><h2>Suivi du poids</h2>{weights[today] && <span className="status ok">Noté aujourd'hui</span>}</div>
         <div className="checkin">
-          <label>Poids ce matin (à jeun)<input inputMode="decimal" value={wIn} onChange={(e) => setWIn(e.target.value)} placeholder={weights[today] ? String(weights[today]).replace('.', ',') : 'ex. 68,4'} /></label>
-          <button className="btn small" onClick={logWeight}>Noter</button>
+          <label><span className="muted small">Poids ce matin, à jeun (kg)</span><input inputMode="decimal" value={wIn} onChange={(e) => setWIn(e.target.value)} placeholder={weights[today] ? String(weights[today]).replace('.', ',') : 'ex. 68,4'} /></label>
+          <button className="btn" onClick={logWeight}>Noter</button>
         </div>
-        <div className="grid3" style={{ marginTop: 10 }}>
-          <div className="kpi"><span>Moyenne 7{'\u00a0'}j</span><b>{trend.now ? nf(trend.now, 1) : '—'}</b><small>kg</small></div>
-          <div className="kpi"><span>Tendance</span><b>{trend.perWeek != null ? `${trend.perWeek >= 0 ? '+' : ''}${nf(trend.perWeek, 2)}` : '—'}</b><small>kg / sem.</small></div>
-          <div className="kpi"><span>Cible au {ddmm(getPlan().end || today)}</span><b>{proj ? nf(proj.target, 1) : '—'}</b><small>kg</small></div>
+        <div className="tiles three">
+          <Tile label={'Moyenne 7\u00a0j'} value={trend.now ? nf(trend.now, 1) : '—'} unit={trend.now ? '\u00a0kg' : ''} c="var(--bike)" />
+          <Tile label="Tendance" value={trend.perWeek != null ? `${trend.perWeek >= 0 ? '+' : ''}${nf(trend.perWeek, 2)}` : '—'} unit={trend.perWeek != null ? '\u00a0kg' : ''} sub="par semaine" c="var(--bike)" />
+          <Tile label={`Cible au ${ddmm(getPlan().end || today)}`} value={proj ? nf(proj.target, 1) : '—'} unit={proj ? '\u00a0kg' : ''} c="var(--bike)" />
         </div>
         {trend.perWeek != null && n.goal === 'perte' && trend.perWeek < -0.01 * n.w && <p className="alert warn">Perte de plus de 1 % du poids par semaine : trop rapide, tu vas perdre de la puissance. Ajoute ~200 kcal par jour.</p>}
         {trend.perWeek != null && n.goal === 'perte' && trend.perWeek > 0.1 && <p className="tip">Pas de baisse cette semaine : retire ~150 kcal sur les jours de repos seulement, pas sur les jours de séance.</p>}
         {trend.perWeek != null && n.goal === 'muscle' && trend.perWeek > 0.5 && <p className="tip">Prise trop rapide (&gt; 0,5 kg/sem) : surtout du gras. Retire ~150 kcal par jour.</p>}
         {trend.perWeek != null && ['perf', 'maintien'].includes(n.goal) && Math.abs(trend.perWeek) > 0.4 && <p className="tip">Ton poids bouge de {nf(trend.perWeek, 1)} kg/sem alors que l'objectif est de le stabiliser : ajuste de ~150 kcal par jour.</p>}
-        <p className="muted small">Pèse-toi le matin, à jeun, après être passé aux toilettes. Seule la moyenne sur 7 jours compte : le poids d'un jour varie de ±1 kg (eau, glycogène).</p>
+        <p className="foot-note">Pèse-toi le matin, à jeun : seule la moyenne sur 7 jours compte (±1 kg d'un jour à l'autre).</p>
       </section>
 
-      <p className="muted small center">Estimations indicatives (±10 %), pas un avis médical.</p>
+      <p className="foot-note center">Estimations indicatives (±10 %), pas un avis médical.</p>
     </div>
   )
 }

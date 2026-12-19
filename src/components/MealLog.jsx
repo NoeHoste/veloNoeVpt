@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import Ico from './Icons'
+import Tile from './Tile'
 import { SLOTS } from '../data/meals'
 import { parseMeal, estimateMeal, qtyLabel, sumRows } from '../lib/portion'
 import { totals } from '../lib/journal'
@@ -81,8 +82,8 @@ function Composer({ slot, onAdd }) {
 
   return (
     <div className="log-compose">
-      <textarea rows={3} value={text} onChange={(e) => changeText(e.target.value)} placeholder="Écris ce que tu as mangé, ex. « 2 steaks au fromage de 120 g chacun avec quelques pommes de terre et de la salade »" />
-      <div className="log-compose-bar">
+      <textarea rows={3} value={text} onChange={(e) => changeText(e.target.value)} placeholder="Ex. « 2 steaks de 120 g, quelques pommes de terre et de la salade ». Sans quantité, l'app compte une portion normale." />
+      <div className="btn-row">
         <input ref={fileRef} type="file" accept="image/*" capture="environment" hidden onChange={pickPhoto} />
         <button className="btn ghost small" onClick={() => fileRef.current?.click()}><Ico n="camera" size={16} />{photo ? 'Changer la photo' : 'Photo du plat'}</button>
         {hasKey && (text.trim() || photo) && <button className="btn ghost small" disabled={busy} onClick={runAi}>{busy ? 'Analyse…' : ai ? 'Relancer l\'IA' : 'Analyser avec l\'IA'}</button>}
@@ -96,93 +97,81 @@ function Composer({ slot, onAdd }) {
 
       {rows.length > 0 && (
         <>
-          <div className="eyebrow" style={{ marginTop: 8 }}>{ai ? 'Estimation de l\'IA' : 'Estimation'} · modifie les quantités si besoin</div>
-          <table className="calc-table">
-            <tbody>
-              {rows.map((r) => (
-                <tr key={r.key}>
-                  <td>{r.name}{!ai && r.unitLabel && !/^\d+ (g|ml)$/.test(r.unitLabel) && edits[r.key] == null && <div className="muted small">{r.unitLabel}</div>}</td>
-                  <td><input className="qty" inputMode="numeric" value={Math.round(r.g)} onChange={(e) => setEdits({ ...edits, [r.key]: +e.target.value.replace(/\D/g, '') || 0 })} /> {r.ml ? 'ml' : 'g'}</td>
-                  <td className="muted small">{nf(r.kcal)} kcal</td>
-                  <td><button className="x" onClick={() => setRemoved([...removed, r.key])} aria-label="Retirer"><Ico n="close" size={16} /></button></td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          <div className="meal-mac" style={{ marginTop: 6 }}>Total : {macroLine(tot)}</div>
+          <div className="group-head"><span>{ai ? 'Estimation de l\'IA' : 'Estimation'}</span><span>quantités modifiables</span></div>
+          <div className="slist">
+            {rows.map((r) => (
+              <div key={r.key} className="srow est-row">
+                <span className="srow-main"><b>{r.name}</b><span className="srow-meta">{nf(r.kcal)} kcal{!ai && r.unitLabel && !/^\d+ (g|ml)$/.test(r.unitLabel) && edits[r.key] == null ? ` · ${r.unitLabel}` : ''}</span></span>
+                <label className="qty-box"><input className="qty" inputMode="numeric" value={Math.round(r.g)} onChange={(e) => setEdits({ ...edits, [r.key]: +e.target.value.replace(/\D/g, '') || 0 })} aria-label={`Quantité de ${r.name}`} />{r.ml ? 'ml' : 'g'}</label>
+                <button className="x" onClick={() => setRemoved([...removed, r.key])} aria-label="Retirer"><Ico n="close" size={16} /></button>
+              </div>
+            ))}
+          </div>
+          <div className="meal-mac">Total : {macroLine(tot)}</div>
           {ai?.note && <p className="muted small">{ai.note}</p>}
           {ai && <button className="link small" onClick={() => setAi(null)}>Revenir à l'estimation sans IA</button>}
-          <button className="btn" style={{ marginTop: 8, width: '100%' }} onClick={add}>Ajouter au journal ({nf(tot.kcal)} kcal)</button>
+          <button className="btn" style={{ width: '100%' }} onClick={add}>Ajouter au journal ({nf(tot.kcal)} kcal)</button>
         </>
       )}
-      {!text && !photo && <p className="muted small">Écris librement : quantités (« 150 g », « 2 tranches », « 33 cl »), nombres (« 2 steaks », « 3 œufs ») et mots comme « un peu », « gros », « quelques ». Sans quantité, l'app compte une portion normale.</p>}
     </div>
   )
 }
+
+// Couleur de chaque créneau (barre des lignes du journal et des idées de repas)
+export const SLOT_COLOR = { pdj: '#f2c14e', dej: '#3fcf8e', col: '#22c3d6', din: '#4f8cff', soir: '#b07cff' }
+export const MACROS = [['kcal', 'Calories', 'var(--accent)', ' kcal'], ['P', 'Protéines', '#5b8def', ' g'], ['C', 'Glucides', '#f08a24', ' g'], ['F', 'Lipides', '#e6c229', ' g']]
 
 export default function MealLog({ n, slots, entries, recent, onAdd, onRemove }) {
   const [slot, setSlot] = useState(() => guessSlot(slots))
   const [big, setBig] = useState(null)
   const eaten = totals(entries)
-  const left = n.kcal - eaten.kcal
   const cur = slots.includes(slot) ? slot : slots[0]
   const ravitoDone = entries.some((e) => e.foodId === 'ravito')
-  const bars = [['Calories', eaten.kcal, n.kcal, ' kcal'], ['Protéines', eaten.P, n.P, ' g'], ['Glucides', eaten.C, n.C, ' g'], ['Lipides', eaten.F, n.F, ' g']]
 
   return (
     <section className="card">
-      <div className="sec-head"><h2>Ce que j'ai mangé</h2><span className="muted small">{entries.length ? `${entries.length} repas` : ''}</span></div>
-      <div className="grid3">
-        <div className="kpi"><span>Objectif</span><b>{nf(n.kcal)}</b><small>kcal</small></div>
-        <div className="kpi"><span>Mangé</span><b>{nf(eaten.kcal)}</b><small>kcal</small></div>
-        <div className={'kpi ' + (left >= 0 ? 'pos' : 'neg')}><span>{left >= 0 ? 'Reste' : 'Dépassé de'}</span><b>{nf(Math.abs(left))}</b><small>kcal</small></div>
+      <div className="sec-head"><h2>Ce que j'ai mangé</h2><span className="muted small">{nf(eaten.kcal)} / {nf(n.kcal)}{'\u00a0'}kcal</span></div>
+      <div className="tiles four">
+        {MACROS.map(([k, l, c, u]) => {
+          const v = eaten[k], t = n[k]
+          return <Tile key={k} label={l} value={nf(v)} unit={u} sub={`sur ${nf(t)}`} pct={t ? (v / t) * 100 : 0} c={v > t * 1.1 ? 'var(--bad)' : c} />
+        })}
       </div>
-      <div className="log-bars">
-        {bars.map(([l, v, t, u]) => (
-          <div key={l}>
-            <div className="log-bar-label"><span>{l}</span><span><b>{nf(v)}</b> / {nf(t)}{u}</span></div>
-            <div className="log-bar"><i className={v > t * 1.1 ? 'over' : ''} style={{ width: `${Math.min(100, t ? (v / t) * 100 : 0)}%` }} /></div>
+
+      {entries.length > 0 ? slots.concat(Object.keys(SLOTS).filter((k) => !slots.includes(k))).map((k) => {
+        const es = entries.filter((e) => (slots.includes(e.slot) ? e.slot : 'din') === k)
+        if (!es.length) return null
+        return (
+          <div key={k} className="group">
+            <div className="group-head"><span>{SLOTS[k]}</span><span>{nf(totals(es).kcal)}{'\u00a0'}kcal</span></div>
+            <div className="slist">
+              {es.map((e) => (
+                <div key={e.id} className="srow" style={{ '--c': SLOT_COLOR[k] || 'var(--muted)' }} title={e.detail || ''}>
+                  {e.photo ? <PhotoThumb id={e.photo} onOpen={setBig} /> : <span className="srow-icon"><Ico n="bowl" size={19} /></span>}
+                  <span className="srow-main"><b>{e.name}</b><span className="srow-meta">P {nf(e.P)} · G {nf(e.C)} · L {nf(e.F)}{'\u00a0'}g{e.ai ? ' · IA' : ''}</span></span>
+                  <span className="srow-val">{nf(e.kcal)}<small>{'\u00a0'}kcal</small></span>
+                  <button className="x" onClick={() => onRemove(e.id)} aria-label="Supprimer"><Ico n="close" size={16} /></button>
+                </div>
+              ))}
+            </div>
           </div>
-        ))}
-      </div>
+        )
+      }) : <p className="empty-line">Rien d'enregistré pour ce jour.</p>}
 
-      <div className="filters" style={{ marginTop: 12 }}>
-        {slots.map((k) => <button key={k} className={'chip ' + (cur === k ? 'on' : '')} onClick={() => setSlot(k)}>{SLOTS[k]}</button>)}
+      <div className="sub-block">
+        <div className="group-head"><span>Ajouter un repas</span></div>
+        <div className="chip-row">
+          {slots.map((k) => <button key={k} className={'chip ' + (cur === k ? 'on' : '')} onClick={() => setSlot(k)}>{SLOTS[k]}</button>)}
+        </div>
+        <Composer slot={cur} onAdd={onAdd} />
+        {(recent.length > 0 || (n.bikeCarbs > 0 && !ravitoDone)) && (
+          <div className="chip-row">
+            {n.bikeCarbs > 0 && !ravitoDone && <button className="chip accent" onClick={() => onAdd({ slot: cur, name: 'Ravito de la sortie', foodId: 'ravito', detail: `${n.bikeCarbs} g de glucides`, kcal: n.bikeCarbs * 4, P: 0, C: n.bikeCarbs, F: 0 })}>+ Ravito ({n.bikeCarbs}{'\u00a0'}g)</button>}
+            {recent.map((e) => <button key={e.id} className="chip" title={macroLine(e)} onClick={() => onAdd({ slot: cur, name: e.name, foodId: e.foodId, detail: e.detail, kcal: e.kcal, P: e.P, C: e.C, F: e.F })}>+ {e.name.length > 28 ? e.name.slice(0, 26) + '…' : e.name}</button>)}
+          </div>
+        )}
       </div>
-      <Composer slot={cur} onAdd={onAdd} />
-      {recent.length > 0 && (
-        <div className="filters" style={{ marginTop: 8 }}>
-          <span className="muted small">Déjà mangé :</span>
-          {recent.map((e) => <button key={e.id} className="chip" title={macroLine(e)} onClick={() => onAdd({ slot: cur, name: e.name, foodId: e.foodId, detail: e.detail, kcal: e.kcal, P: e.P, C: e.C, F: e.F })}>+ {e.name.length > 28 ? e.name.slice(0, 26) + '…' : e.name}</button>)}
-        </div>
-      )}
-      {n.bikeCarbs > 0 && !ravitoDone && (
-        <button className="btn ghost small" style={{ marginTop: 8 }} onClick={() => onAdd({ slot: cur, name: 'Ravito de la sortie', foodId: 'ravito', detail: `${n.bikeCarbs} g de glucides`, kcal: n.bikeCarbs * 4, P: 0, C: n.bikeCarbs, F: 0 })}>+ Ravito de la sortie ({n.bikeCarbs} g de glucides)</button>
-      )}
-
-      {entries.length > 0 ? (
-        <div className="log-list">
-          {slots.concat(Object.keys(SLOTS).filter((k) => !slots.includes(k))).map((k) => {
-            const es = entries.filter((e) => (slots.includes(e.slot) ? e.slot : 'din') === k)
-            if (!es.length) return null
-            const t = totals(es)
-            return (
-              <div key={k}>
-                <div className="eyebrow log-slot"><span>{SLOTS[k]}</span><span>{nf(t.kcal)} kcal</span></div>
-                {es.map((e) => (
-                  <div key={e.id} className="log-entry">
-                    {e.photo ? <PhotoThumb id={e.photo} onOpen={setBig} /> : <span />}
-                    <div><b>{e.name}</b>{e.ai && <span className="muted small"> · IA</span>}{e.detail && <div className="muted small">{e.detail}</div>}<div className="muted small">P {nf(e.P)} · G {nf(e.C)} · L {nf(e.F)} g</div></div>
-                    <span className="small">{nf(e.kcal)} kcal</span>
-                    <button className="x" onClick={() => onRemove(e.id)} aria-label="Supprimer"><Ico n="close" size={16} /></button>
-                  </div>
-                ))}
-              </div>
-            )
-          })}
-        </div>
-      ) : <p className="muted small">Rien d'enregistré pour ce jour.</p>}
-      <p className="muted small">Estimations à partir de valeurs moyennes : un repère à ±15 %, pas une pesée exacte.</p>
+      <p className="foot-note">Estimations à partir de valeurs moyennes (±15 %).</p>
       {big && <div className="photo-view" role="dialog" aria-modal="true" onClick={() => setBig(null)}><img src={big} alt="Photo du repas" /><button className="sheet-x-btn" aria-label="Fermer"><Ico n="close" size={22} /></button></div>}
     </section>
   )

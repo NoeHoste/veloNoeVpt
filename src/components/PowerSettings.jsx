@@ -17,13 +17,13 @@ export default function PowerSettings({ settings, setSettings, estimate, showZon
           <button className={power ? 'on' : ''} onClick={() => pick('power')}>Aux watts</button>
         </div>
       </div>
-      {!power && estimate?.rides >= 3 && <p className="muted small">Capteur de puissance détecté sur {estimate.rides} sorties récentes : tu peux régler tes séances aux watts.</p>}
+      {!power && estimate?.rides >= 3 && <p className="foot-note">Capteur de puissance détecté sur {estimate.rides} sorties récentes : tu peux régler tes séances aux watts.</p>}
       {power && (
         <>
           <label className="field">FTP (W)
             <input inputMode="numeric" value={settings.ftp || ''} placeholder={proposed ? String(proposed) : 'ex. 230'} onChange={(e) => setSettings({ ...settings, ftp: +e.target.value || '' })} />
           </label>
-          <p className="muted small">
+          <p className="foot-note">
             {stravaFtp ? `FTP de ton profil Strava : ${stravaFtp} W. ` : estimate?.ftp ? `Estimée à ~${estimate.ftp} W d'après tes sorties avec capteur. ` : ''}
             La FTP est la puissance que tu tiens environ 1 h à fond. Les zones, les séances et la review vélo seront en watts ; la course reste au cardio.
           </p>

@@ -9,6 +9,7 @@ import { fuelProducts, bottleCfg, bottlesLabel } from '../lib/setup'
 import { getAiKey, setAiKey } from '../lib/aiKey'
 import SportIcon from './SportIcon'
 import PowerSettings from './PowerSettings'
+import Tile from './Tile'
 import { estimateFtp } from '../lib/level'
 import { addDays, todayISO } from '../lib/dates'
 
@@ -18,18 +19,29 @@ function AiSettings() {
   return (
     <section className="card">
       <div className="sec-head"><h2>Analyse IA des repas</h2>{k ? <span className="status ok">Clé enregistrée</span> : <span className="status muted">Optionnel</span>}</div>
-      <p className="muted small">Avec une clé API Anthropic, le journal estime un repas à partir de sa photo et de ta description. Sans clé, l'estimation se fait à partir du texte.</p>
+      <div className="srow info-row" style={{ '--c': 'var(--gym)' }}>
+        <span className="srow-icon"><Ico n="key" size={19} /></span>
+        <span className="srow-main"><b>Clé API Anthropic</b><span className="srow-meta">Estime un repas d'après sa photo et ta description</span></span>
+      </div>
       <div className="calc-input">
         <input type={show ? 'text' : 'password'} value={k} onChange={(e) => { setK(e.target.value); setAiKey(e.target.value) }} placeholder="sk-ant-…" autoComplete="off" />
         <button className="icon-btn" onClick={() => setShow(!show)} aria-label={show ? 'Masquer la clé' : 'Afficher la clé'}><Ico n={show ? 'eyeOff' : 'eye'} /></button>
       </div>
-      <p className="muted small">Crée la clé sur <a href="https://platform.claude.com/settings/keys" target="_blank" rel="noreferrer">platform.claude.com</a> (facturée à l'usage, quelques centimes par analyse). Elle reste dans ce navigateur. La photo et la description sont envoyées à Anthropic.</p>
-      {k && <button className="btn ghost small" onClick={() => { setK(''); setAiKey('') }}>Effacer la clé</button>}
+      <p className="foot-note">Crée-la sur <a href="https://platform.claude.com/settings/keys" target="_blank" rel="noreferrer">platform.claude.com</a> (quelques centimes par analyse). Elle reste dans ce navigateur ; la photo et la description sont envoyées à Anthropic.</p>
+      {k && <button className="link small danger-txt" onClick={() => { setK(''); setAiKey('') }}>Effacer la clé</button>}
     </section>
   )
 }
 
 const GOAL_LABEL = { health: 'Forme', progress: 'Progresser', event: 'Objectif course' }
+
+// Ligne d'information (icône ou numéro dans une pastille)
+const InfoRow = ({ icon, n, c, title, sub }) => (
+  <div className="srow info-row" style={{ '--c': c }}>
+    <span className="srow-icon">{n ? <b>{n}</b> : <Ico n={icon} size={19} />}</span>
+    <span className="srow-main"><b>{title}</b>{sub && <span className="srow-meta">{sub}</span>}</span>
+  </div>
+)
 
 // Ligne de menu : même forme que les séances du calendrier
 const MenuRow = ({ icon, title, sub, onClick, disabled, danger }) => (
@@ -104,20 +116,24 @@ export default function Profile({ setup, plan, week, connected, athlete, activit
       </section>
 
       <section className="card">
-        <div className="sec-head"><h2>Mon ravito</h2><button className="btn ghost small" onClick={() => onEditPlan('fuel')}>Modifier</button></div>
-        <div className="bottles">
-          {products.length ? products.map((p) => <span key={p.id} className="bottle">{p.name} · {p.g} g</span>) : <span className="muted small">Aucun produit renseigné</span>}
+        <div className="sec-head"><h2>Mon ravito</h2><button className="link small" onClick={() => onEditPlan('fuel')}>Modifier ›</button></div>
+        {products.length ? (
+          <div className="tiles two">
+            {products.map((p) => <Tile key={p.id} label={p.name} value={p.g} unit={'\u00a0g'} sub={p.id === 'iso' ? 'de glucides par bidon' : 'de glucides'} c="var(--accent)" />)}
+          </div>
+        ) : <p className="empty-line">Aucun produit renseigné.</p>}
+        <div className="slist">
+          {setup.sports.includes('bike') && <InfoRow icon="bottle" c="var(--bike)" title="Bidons" sub={`${bottlesLabel(setup.fuel.bottles) || 'aucun'}${bottleCfg(setup.fuel.bottles).max ? ` · ${bottleCfg(setup.fuel.bottles).max} max par sortie` : ''}`} />}
+          {setup.sports.includes('run') && bottlesLabel(setup.fuel.flasks) && <InfoRow icon="bottle" c="var(--run)" title="Flasques" sub={`${bottlesLabel(setup.fuel.flasks)} · ${bottleCfg(setup.fuel.flasks).max} max par sortie`} />}
         </div>
-        {setup.sports.includes('bike') && <p className="muted small">Bidons : {bottlesLabel(setup.fuel.bottles) || 'aucun'}{bottleCfg(setup.fuel.bottles).max ? ` · ${bottleCfg(setup.fuel.bottles).max} max par sortie` : ''}</p>}
-        {setup.sports.includes('run') && bottlesLabel(setup.fuel.flasks) && <p className="muted small">Flasques : {bottlesLabel(setup.fuel.flasks)} · {bottleCfg(setup.fuel.flasks).max} max par sortie</p>}
       </section>
 
       <section className="card">
         <div className="sec-head"><h2>Fréquence cardiaque</h2></div>
-        <div className="grid3">
-          <label className="field">FC au seuil<input inputMode="numeric" value={settings.fcs || ''} onChange={(e) => setSettings({ ...settings, fcs: +e.target.value || '', manual: true })} /></label>
-          <label className="field">FC max<input inputMode="numeric" value={settings.fcmax || ''} onChange={(e) => setSettings({ ...settings, fcmax: +e.target.value || '', manual: true })} /></label>
-          <label className="field">FC au repos<input inputMode="numeric" value={settings.restHr ?? ''} placeholder="52" onChange={(e) => setSettings({ ...settings, restHr: e.target.value ? +e.target.value : undefined })} /></label>
+        <div className="tiles three">
+          <label className="tile input-tile" style={{ '--c': 'var(--bad)' }}><span>FC au seuil</span><input inputMode="numeric" value={settings.fcs || ''} onChange={(e) => setSettings({ ...settings, fcs: +e.target.value || '', manual: true })} /><small>bpm</small></label>
+          <label className="tile input-tile" style={{ '--c': 'var(--bad)' }}><span>FC max</span><input inputMode="numeric" value={settings.fcmax || ''} onChange={(e) => setSettings({ ...settings, fcmax: +e.target.value || '', manual: true })} /><small>bpm</small></label>
+          <label className="tile input-tile" style={{ '--c': 'var(--bad)' }}><span>Au repos</span><input inputMode="numeric" value={settings.restHr ?? ''} placeholder="52" onChange={(e) => setSettings({ ...settings, restHr: e.target.value ? +e.target.value : undefined })} /><small>bpm</small></label>
         </div>
         <div className="zone-list">
           {zones.map((z, i) => <div key={z.id} className="zone-row" style={{ '--z': ZONE_COLORS[i] }}><b>{z.id}</b><span>{z.feel}</span><span className="muted">{zoneLabel(z, i)}</span></div>)}
@@ -126,47 +142,48 @@ export default function Profile({ setup, plan, week, connected, athlete, activit
 
       {setup.sports.includes('bike') && (
         <section className="card">
-          <div className="sec-head"><h2>Puissance à vélo</h2></div>
+          <div className="sec-head"><h2>Puissance à vélo</h2>{settings.basis === 'power' && settings.ftp ? <span className="status accent">FTP {settings.ftp}{'\u00a0'}W</span> : null}</div>
           <PowerSettings settings={settings} setSettings={setSettings} estimate={ftpEstimate} showZones />
         </section>
       )}
 
       <section className="card">
-        <div className="sec-head"><h2>Nutrition</h2>
-          <label className="switch"><input type="checkbox" checked={!!setup.nutrition} onChange={(e) => onToggleNutrition(e.target.checked)} /><i /></label>
-        </div>
-        <p className="muted small">{setup.nutrition ? 'Objectifs caloriques calés sur tes séances, journal des repas et calculateur de portions.' : 'Active-la pour avoir tes objectifs caloriques jour par jour.'}</p>
+        <div className="sec-head"><h2>Nutrition</h2></div>
+        <label className="srow info-row toggle-row" style={{ '--c': 'var(--ok)' }}>
+          <span className="srow-icon"><Ico n="bowl" size={19} /></span>
+          <span className="srow-main"><b>Onglet Nutrition</b><span className="srow-meta">{setup.nutrition ? 'Calories et macros calées sur tes séances, journal et portions' : 'Active-le pour tes objectifs caloriques jour par jour'}</span></span>
+          <span className="switch"><input type="checkbox" checked={!!setup.nutrition} onChange={(e) => onToggleNutrition(e.target.checked)} /><i /></span>
+        </label>
       </section>
 
       <section className="card">
         <div className="sec-head"><h2>Strava</h2>{connected ? <span className="status ok">Connecté</span> : <span className="status muted">Non connecté</span>}</div>
         {connected ? (
           <>
-            <div className="athlete">
-              {athlete?.profile_medium && <img src={athlete.profile_medium} alt="" />}
-              <div>
-                <b>{athlete ? `${athlete.firstname} ${athlete.lastname}` : 'Compte connecté'}</b>
-                <div className="muted small">{activities.length} activités · synchro {lastSync ? new Date(lastSync).toLocaleTimeString('fr-BE', { hour: '2-digit', minute: '2-digit' }) : '—'}</div>
-              </div>
+            <div className="srow info-row" style={{ '--c': '#fc4c02' }}>
+              {athlete?.profile_medium ? <img className="srow-avatar" src={athlete.profile_medium} alt="" /> : <span className="srow-icon"><Ico n="sync" size={19} /></span>}
+              <span className="srow-main"><b>{athlete ? `${athlete.firstname} ${athlete.lastname}` : 'Compte connecté'}</b><span className="srow-meta">{activities.length} activités · synchro {lastSync ? new Date(lastSync).toLocaleTimeString('fr-BE', { hour: '2-digit', minute: '2-digit' }) : '—'}</span></span>
             </div>
             <div className="btn-row">
-              <button className="btn small" onClick={() => onSync(false)} disabled={syncing}>{syncing ? 'Synchro…' : 'Synchroniser'}</button>
-              <button className="btn ghost small" onClick={() => onSync(true)} disabled={syncing}>Tout resynchroniser</button>
-              <button className="btn ghost small danger" onClick={() => { disconnect(); window.location.reload() }}>Déconnecter</button>
+              <button className="btn small wide" onClick={() => onSync(false)} disabled={syncing}><Ico n="sync" size={16} />{syncing ? 'Synchro…' : 'Synchroniser'}</button>
+              <button className="btn ghost small wide" onClick={() => onSync(true)} disabled={syncing}>Tout resynchroniser</button>
             </div>
-            <button className="link small" onClick={() => onEditPlan('levels')}>Réévaluer mon niveau avec Strava ›</button>
+            <div className="slist">
+              <MenuRow icon="bolt" title="Réévaluer mon niveau" sub="D'après tes 12 dernières semaines Strava" onClick={() => onEditPlan('levels')} />
+              <MenuRow icon="close" title="Déconnecter Strava" sub="Tes activités restent sur cet appareil" danger onClick={() => { disconnect(); window.location.reload() }} />
+            </div>
           </>
         ) : (
           <>
-            <ol className="steps small">
-              <li>Sur <a href="https://www.strava.com/settings/api" target="_blank" rel="noreferrer">strava.com/settings/api</a>, crée une application (catégorie « Training »).</li>
-              <li><b>Authorization Callback Domain</b> : <code>{window.location.hostname}</code></li>
-              <li>Colle le <b>Client ID</b> et le <b>Client Secret</b> :</li>
-            </ol>
+            <div className="slist steps-list">
+              <InfoRow n="1" c="#fc4c02" title="Crée une application Strava" sub={<>Sur <a href="https://www.strava.com/settings/api" target="_blank" rel="noreferrer">strava.com/settings/api</a>, catégorie « Training »</>} />
+              <InfoRow n="2" c="#fc4c02" title="Domaine de retour" sub={<code>{window.location.hostname}</code>} />
+              <InfoRow n="3" c="#fc4c02" title="Colle le Client ID et le Secret" sub="Ils restent uniquement sur cet appareil" />
+            </div>
             <label className="field">Client ID<input value={cfg.clientId} onChange={(e) => update('clientId', e.target.value)} inputMode="numeric" /></label>
             <label className="field">Client Secret<input type="password" autoComplete="off" value={cfg.clientSecret} onChange={(e) => update('clientSecret', e.target.value)} /></label>
             <button className="btn strava" disabled={!ready} onClick={startAuth}>Connecter avec Strava</button>
-            <p className="muted small">Stockés uniquement sur cet appareil. Retour : <code>{redirectUri()}</code></p>
+            <p className="foot-note">Adresse de retour : <code>{redirectUri()}</code></p>
             <details className="adv">
               <summary>Avancé : coller un refresh token</summary>
               <div className="calc-input">
@@ -182,11 +199,11 @@ export default function Profile({ setup, plan, week, connected, athlete, activit
 
       <section className="card">
         <div className="sec-head"><h2>Installer l'app</h2></div>
-        {installPrompt ? <button className="btn" onClick={onInstall}>Installer</button> : (
-          <ul className="small tight">
-            <li><b>iPhone</b> : Partager → « Sur l'écran d'accueil ».</li>
-            <li><b>Android</b> : menu ⋮ → « Installer l'application ».</li>
-          </ul>
+        {installPrompt ? <button className="btn" style={{ width: '100%' }} onClick={onInstall}>Installer</button> : (
+          <div className="slist">
+            <InfoRow icon="phone" c="var(--text)" title="iPhone" sub="Partager → « Sur l'écran d'accueil »" />
+            <InfoRow icon="phone" c="var(--text)" title="Android" sub="Menu ⋮ → « Installer l'application »" />
+          </div>
         )}
       </section>
 
