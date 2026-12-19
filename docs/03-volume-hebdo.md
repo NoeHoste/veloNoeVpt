@@ -99,6 +99,10 @@ Taux max (`RACE_RAMP`) pour le volume : 10 % (vélo, natation), **8 % (course)**
 
 Plancher : séance de qualité 60 min (vélo), 45 min (course), 30 min (natation) ; autres séances 20 min (course) ou 25 min.
 
+### Pas de séance bien plus longue que les 4 semaines d'avant (`longCap`, `capWeek`)
+
+Le risque de blessure monte surtout quand **une sortie** dépasse de plus de 10 % la plus longue des 30 jours précédents (Frandsen et al., *BJSM* 2025). Chaque séance de la semaine est donc plafonnée à **1,1 ×** (course), **1,15 ×** (natation) ou **1,2 ×** (vélo) la plus longue séance prévue dans les 28 jours d'avant ; pendant les 4 premières semaines, la plus longue sortie Strava des 30 derniers jours (`levels[sport].longest30`) compte aussi. Sans Strava, la 1re semaine n'a pas de plafond. Le surplus va aux autres séances de la semaine, dans leurs propres plafonds.
+
 ### Cas 1 : semaine « classique » (`scaleFor`)
 
 - Facteur d'échelle `k = volume ÷ somme des repères des séances d'une semaine de Base`, borné à [0,4 ; 4].

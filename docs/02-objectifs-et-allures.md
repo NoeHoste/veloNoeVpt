@@ -75,8 +75,10 @@ Le VDOT est un indice de forme qui permet de passer d'un chrono à des allures d
 ### Forme actuelle (`currentVdot`), par ordre de priorité
 
 1. **Chrono récent** saisi à l'étape Niveau (`raceKm`, `raceTime`) → `vdotOf`.
-2. **Allure Strava** (`pace` médiane) : un footing est considéré comme couru à ~72 % de la VO2max → `VDOT = vo2(v) / 0,72`.
-3. **Niveau** : allure repère 6:45 / 6:00 / 5:20 / 4:45 par km selon le niveau, même formule.
+2. **Meilleurs efforts Strava** (`vdotEff`, `effortVdot`) : détail des 5 courses les plus rapides des 12 semaines (`best_efforts` ≥ 3 km), VDOT de chaque effort × 0,97 hors course officielle (`workout_type = 1`), 2e meilleure valeur dès 3 sorties.
+3. **Relation FC / allure** (`vdotHr`, `hrVdot`, Swain : %VO2R ≈ %FCR) : pour chaque sortie plate (< 10 m/km de D+) avec FC, `f = (FCmoy − FCrepos) ÷ (FCmax − FCrepos)` (0,55 à 0,92), `VDOT ≈ 3,5 + (vo2(v) − 3,5) ÷ f` ; médiane, au moins 3 sorties. FC de repos par défaut 60.
+4. **Allure Strava** (`pace` médiane) : un footing est considéré comme couru à ~72 % de la VO2max → `VDOT = vo2(v) / 0,72`.
+5. **Niveau** : allure repère 6:45 / 6:00 / 5:20 / 4:45 par km selon le niveau, même formule.
 
 ---
 

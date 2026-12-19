@@ -18,6 +18,13 @@ Les besoins du jour (`07-nutrition-du-jour.md`) sont découpés en repas, puis t
 
 Sans collation du soir (`profile.bed = false`), sa part passe au dîner.
 
+### Cible de chaque créneau (`slotTargets`)
+
+- **Protéines** : ~0,35 g/kg à chaque repas principal (petit-déjeuner, déjeuner, dîner) et 0,4 g/kg pour la collation du soir (synthèse musculaire maximale avec 0,3–0,4 g/kg par prise, ISSN 2017) ; le reste au prorata des parts. Si la somme dépasse les protéines du jour, tout est réduit d'autant.
+- **Glucides** : au prorata, puis **10 %** du total des repas déplacés vers le repas d'avant et celui d'après la séance principale, selon son moment habituel (`setup.time[sport]`, choisi à l'étape des jours) : matin → petit-déjeuner (récup) ; midi → petit-déjeuner et déjeuner ; soir → collation et dîner. Les idées de repas affichent « avant la séance » ou « récup ».
+- **Lipides** : au prorata. kcal du créneau = `4 P + 4 C + 9 L`.
+- Séance le matin : conseil d'une banane 30 à 60 min avant si elle est dure ; endurance facile de moins de 1 h 15 faisable à jeun de temps en temps.
+
 ---
 
 ## 8.2 Idées de repas (`pickMeal`)
@@ -35,12 +42,7 @@ Chaque idée de `MEALS` a un créneau et des tags : `hc` (riche en glucides), `l
 
 Les glucides du ravito de la séance (`bikeCarbs`) sont déjà « mangés » sur le vélo : on les retire avant de répartir.
 
-```
-kcal = (kcal du jour − bikeCarbs × 4) × part du créneau
-P    = P du jour × part
-C    = (C du jour − bikeCarbs) × part
-F    = F du jour × part
-```
+Cible = `slotTargets(n, parts, C du jour − bikeCarbs)` (voir 8.1).
 
 Le créneau est choisi automatiquement selon l'heure.
 

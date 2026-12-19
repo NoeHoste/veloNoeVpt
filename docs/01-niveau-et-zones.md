@@ -79,7 +79,11 @@ Exemple, seuil vélo 168 / course 175 : vélo Z2 136–149, Z3 150–157 ; cours
 
 ## 1.4 Vélo aux watts : FTP et zones de puissance
 
-### Estimation de la FTP (`estimateFtp`)
+### Estimation de la FTP
+
+**1. Courbe de puissance** (`lib/measures.js`, `ftpFromCurve`), prioritaire : après chaque synchro, `fillMeasures` télécharge les streams des **4 sorties à plus haute NP** des 12 dernières semaines (une seule fois par activité, gardées dans `measures`) et calcule les meilleures moyennes sur 5, 8 et 20 min (`mmp`, pauses comptées à 0 W). `FTP = max(0,95 × MMP20, 0,9 × MMP8)` sur les 12 semaines, arrondie à 5 W. Quand elle dépasse la FTP réglée d'au moins 5 W, PowerSettings propose « Nouvelle FTP probable : X W ».
+
+**2. Sinon, puissance normalisée** (`estimateFtp`), affichée comme un **minimum probable** (une sortie d'endurance n'est pas un effort à fond) :
 
 Sorties vélo des 12 dernières semaines **avec capteur de puissance** (`device_watts`) et d'au moins 20 min. Il en faut au moins 2.
 
@@ -102,7 +106,21 @@ Elles ont la même forme que les zones FC (`bpmLo`, `bpmHi`, mais `unit: 'W'`), 
 
 ---
 
-## 1.5 Où ces valeurs sont utilisées
+## 1.5 Tests de terrain (séance `test`)
+
+Au début de chaque bloc qui suit une semaine de récup, en Base et en Développement, et à plus de 3 semaines d'une épreuve, la 1re séance de qualité devient un **test** (au plus 2 sports par bloc, à tour de rôle ; pas de test de course pour les objectifs « débuter » et « forme » ; `setup.tests = false` les coupe) :
+
+| Sport | Test | Résultat saisi dans la fiche | Mise à jour |
+|---|---|---|---|
+| Vélo | 20 min d'échauffement (3 × 1 min vite), 5 min à fond, 10 min facile, **20 min à fond** | puissance moyenne, FC des 10 dernières min | `ftp = 0,95 × P20`, `fcs` = FC |
+| Course | 15 min + 4 accélérations, **30 min à fond seul** (Friel) | distance, FC des 20 dernières min | chrono `raceKm` en 30 min → VDOT, `fcsRun` = FC |
+| Natation | **400 m puis 200 m à fond** | les deux temps | `css = (T400 − T200) ÷ 2` s/100 m |
+
+`TestResult.jsx` enregistre les réglages (`settings.manual`), note `setup.lastTest[sport]`, régénère le plan et le fusionne avec l'ancien (`mergeFuture`) : les séances passées, modifiées et perso restent, le reste repart du lendemain du test. Pas encore de proposition automatique depuis la review de l'activité.
+
+---
+
+## 1.6 Où ces valeurs sont utilisées
 
 | Valeur | Utilisée par |
 |---|---|

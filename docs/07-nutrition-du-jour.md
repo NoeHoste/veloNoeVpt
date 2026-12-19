@@ -40,14 +40,20 @@ Trois sources additionnées. Toutes les dépenses sont **nettes** : le métaboli
 ### a) Activités Strava du jour déjà faites (`actKcal`)
 
 - Vélo avec capteur de puissance : **kJ ≈ kcal** (rendement musculaire ~24 %, compensé par 1 kcal = 4,18 kJ), moins `poids × heures` (le repos).
+- Course : **0,9 kcal/kg/km** net (le coût de la course dépend peu de la vitesse), +10 % par 10 m/km de D+.
+- Vélo sans capteur, avec FC et l'âge connu : **Keytel 2005** (FC, poids, âge, sexe), moins le repos.
 - Sinon `(MET − 1) × poids × heures`, avec MET :
   - vélo selon la zone de la FC moyenne : Z1 5 · Z2 7,5 · Z3 9 · Z4 10 · Z5 11 (7 sans FC) ;
-  - course 9 · natation 7 · marche 3,5 · autre 5.
+  - course 9 (sans distance) · natation 7 · marche 3,5 · autre 5.
 - Les activités de muscu (`WeightTraining`, `Workout`, `Crossfit`, `HIIT`) sont exclues ici : elles passent par le bloc muscu.
 
 ### b) Séances prévues pas encore faites (`pending`)
 
-Pour aujourd'hui et les jours à venir, chaque séance du plan sans activité du même sport : `(MET(sport, type) − 1) × poids × durée` :
+Pour aujourd'hui et les jours à venir, chaque séance du plan sans activité du même sport (`planKcalOf`) :
+
+- vélo avec une FTP réglée : `IF × FTP × heures × 3,6 − poids × heures`, IF par type : récup 0,5 · souple 0,6 · endu 0,65 · longue 0,68 · tempo 0,75 · seuil 0,8 · vo2 / test 0,78 · Jour J 0,75 ;
+- course avec distance : `0,9 × poids × km prévus` ;
+- sinon `(MET(sport, type) − 1) × poids × durée` (× 0,85 / 0,95 / 1,05 / 1,15 à vélo selon le niveau) :
 
 | | récup | souple / technique | endu | longue | tempo | seuil | vo2 / vma |
 |---|---|---|---|---|---|---|---|
@@ -55,7 +61,7 @@ Pour aujourd'hui et les jours à venir, chaque séance du plan sans activité du
 | Course | 7 | 8 | 8,5 | 9 | 10 | 10,5 | 11 |
 | Natation | 5 | 5,5 | 7 | 7 | — | 8,5 | 9,5 |
 
-Course `allure` et `cotes` : 10,5 ; Jour J : 11. (7,5 par défaut.)
+Course `allure`, `cotes` et `test` : 10,5 ; Jour J : 11 ; test vélo 8,5, natation 8. (7,5 par défaut.)
 
 ### c) Muscu (`resolveGym`)
 
@@ -80,7 +86,7 @@ Séance retenue par priorité : **activité Strava** du jour → **choix fait po
 
 ### Perte de gras
 
-- Déficit visé : `def = min(550, rythme × 7700 ÷ 7)` (7700 kcal ≈ 1 kg de graisse). Ex. 0,25 kg/sem → 275 kcal/j.
+- Déficit visé : `def = min(550, min(rythme, 0,7 % du poids) × 7700 ÷ 7)` (7700 kcal ≈ 1 kg de graisse ; au-delà de 0,7 % du poids par semaine, la performance baisse, Garthe 2011). Ex. 0,25 kg/sem → 275 kcal/j.
 - Réparti selon la journée :
 
   | Journée | Déficit |
@@ -90,6 +96,7 @@ Séance retenue par priorité : **activité Strava** du jour → **choix fait po
   | Séance ≤ 1 h 15 | `def` |
   | Séance plus longue | `def × 0,7` |
 
+- **Disponibilité énergétique** : `(kcal − entraînement) ÷ masse maigre` ne descend jamais sous **30 kcal/kg** (RED-S, consensus IOC 2023) : le déficit est réduit d'autant, avec une note. Masse maigre = `poids × (1 − % de graisse)` si `profile.bf` existe, sinon formule de Boer (H `0,407 × poids + 0,267 × taille − 19,2`, F `0,252 × poids + 0,473 × taille − 48,3`). `dayNeeds` renvoie `ea` et `ffm`.
 - Garde-fous : **aucun déficit si IMC < 18,5**, avertissement si IMC < 20. **Aucun déficit pendant la charge en glucides ni le jour J.**
 
 ### Prise de muscle
