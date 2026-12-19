@@ -131,7 +131,7 @@ export default function MealLog({ n, slots, entries, recent, onAdd, onRemove }) 
 
   return (
     <section className="card">
-      <h2>Ce que j'ai mangé</h2>
+      <div className="sec-head"><h2>Ce que j'ai mangé</h2><span className="muted small">{entries.length ? `${entries.length} repas` : ''}</span></div>
       <div className="grid3">
         <div className="kpi"><span>Objectif</span><b>{nf(n.kcal)}</b><small>kcal</small></div>
         <div className="kpi"><span>Mangé</span><b>{nf(eaten.kcal)}</b><small>kcal</small></div>

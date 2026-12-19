@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useState } from 'react'
 import { getActivity, getStreams, decodePolyline } from '../lib/strava'
-import { isBike, fmtKm, fmtDur, fmtSpeed, km, localDate, dayLong, sportOf } from '../lib/stats'
+import { isBike, fmtKm, fmtDur, fmtSpeed, km, localDate, dayLong, dayLabel, ddmm, sportOf, mondayOf, addDays, todayISO } from '../lib/stats'
 import { StreamChart, RouteMap } from './Charts'
 import { ZONE_COLORS, zoneIndex, SPORTS } from '../data/sports'
 import { load, save } from '../lib/storage'
 import { ReviewCard } from './Review'
 import { groupForActivity } from '../lib/reviewSpec'
-import SportIcon from './SportIcon'
+import SportIcon, { SportLabel } from './SportIcon'
 import Ico from './Icons'
 import Sheet from './Sheet'
 
@@ -15,15 +15,34 @@ const SPORT_LABEL = {
   Run: 'Course', TrailRun: 'Trail', Walk: 'Marche', WeightTraining: 'Muscu', Workout: 'Séance'
 }
 
-// Bouton de synchro Strava, avec l'heure de la dernière mise à jour
-function SyncBar({ onSync, syncing, lastSync }) {
+const syncLabel = (lastSync) => {
   const when = lastSync ? new Date(lastSync) : null
-  const label = !when ? 'Jamais synchronisé' : (when.toDateString() === new Date().toDateString() ? "Mis à jour aujourd'hui à " : `Mis à jour le ${when.toLocaleDateString('fr-BE', { day: '2-digit', month: '2-digit' })} à `) + when.toLocaleTimeString('fr-BE', { hour: '2-digit', minute: '2-digit' })
+  if (!when) return 'Jamais synchronisé'
+  const hm = when.toLocaleTimeString('fr-BE', { hour: '2-digit', minute: '2-digit' })
+  return when.toDateString() === new Date().toDateString() ? `Mis à jour à ${hm}` : `Mis à jour le ${when.toLocaleDateString('fr-BE', { day: '2-digit', month: '2-digit' })}`
+}
+
+// Ligne d'activité : même forme que les séances du calendrier (barre de couleur, icône, chevron)
+function ActRow({ a, counted, onOpen }) {
+  const sport = sportOf(a)
+  const sp = SPORTS[sport]
+  const meta = [
+    a.distance > 0 ? fmtDur(a.moving_time) : null,
+    a.avg_speed > 0 && isBike(a) ? fmtSpeed(a.avg_speed) : null,
+    a.elevation > 0 ? `${Math.round(a.elevation)}\u00a0m D+` : null,
+    a.avg_hr ? `${Math.round(a.avg_hr)}\u00a0bpm` : null,
+    a.avg_watts ? `${Math.round(a.avg_watts)}\u00a0W` : null
+  ].filter(Boolean).join(' · ')
   return (
-    <div className="syncbar">
-      <div><b>Strava</b><span className="muted small">{syncing ? 'Synchronisation en cours…' : label}</span></div>
-      <button className={'btn ghost small ' + (syncing ? 'spinning' : '')} onClick={onSync} disabled={syncing}><Ico n="sync" size={16} />{syncing ? 'Synchro…' : 'Synchroniser'}</button>
-    </div>
+    <button className={'srow ' + (counted ? '' : 'dim')} style={{ '--c': sp?.color || 'var(--muted)' }} onClick={() => onOpen(a)}>
+      <span className="srow-icon"><SportIcon sport={sport} size={20} /></span>
+      <span className="srow-main">
+        <span className="srow-day">{dayLabel(localDate(a))} · {a.trainer && isBike(a) ? 'Home trainer' : SPORT_LABEL[a.sport_type] || a.sport_type}</span>
+        <b>{a.name}</b>
+        {meta && <span className="srow-meta">{meta}</span>}
+      </span>
+      <span className="srow-val">{a.distance ? `${fmtKm(km(a.distance))}\u00a0km` : fmtDur(a.moving_time)}</span>
+    </button>
   )
 }
 
@@ -35,51 +54,76 @@ export default function Activities({ activities, excluded, setExcluded, onOpen, 
     if (q && !a.name.toLowerCase().includes(q.toLowerCase())) return false
     return true
   }), [activities, filter, q, excluded])
+  // Groupes par semaine (lundi), comme le calendrier
+  const weeks = useMemo(() => {
+    const m = new Map()
+    list.forEach((a) => { const k = mondayOf(localDate(a)); if (!m.has(k)) m.set(k, []); m.get(k).push(a) })
+    return [...m.entries()]
+  }, [list])
+  // Carte du haut : les 7 derniers jours
+  const last7 = useMemo(() => {
+    const from = addDays(todayISO(), -6)
+    const acts = activities.filter((a) => localDate(a) >= from && !excluded.includes(a.id))
+    return { n: acts.length, sec: acts.reduce((s, a) => s + (a.moving_time || 0), 0), km: acts.reduce((s, a) => s + km(a.distance), 0), up: acts.reduce((s, a) => s + (a.elevation || 0), 0) }
+  }, [activities, excluded])
+
+  const head = (
+    <div className="page-head">
+      <div>
+        <div className="muted small">{connected ? (syncing ? 'Synchronisation en cours…' : syncLabel(lastSync)) : 'Strava'}</div>
+        <h1>Activités</h1>
+      </div>
+      {connected && <button className={'head-btn ' + (syncing ? 'spinning' : '')} onClick={onSync} disabled={syncing} aria-label="Synchroniser avec Strava"><Ico n="sync" size={16} />{syncing ? 'Synchro…' : 'Synchroniser'}</button>}
+    </div>
+  )
 
   if (!connected) {
     return (
-      <section className="card empty">
-        <h2>Aucune activité</h2>
-        <p className="muted">Connecte ton compte Strava pour voir tes séances avec leurs données (FC, puissance, allure, tracé…) et leur review.</p>
-        <button className="btn" onClick={() => goTo('profile')}>Connecter Strava</button>
-      </section>
+      <div className="stack">
+        {head}
+        <section className="card rest-card">
+          <div className="rest-icon"><Ico n="sync" size={26} /></div>
+          <div>
+            <b>Aucune activité</b>
+            <p className="muted small">Connecte ton compte Strava pour voir tes séances avec leurs données (FC, puissance, allure, tracé…) et leur review.</p>
+            <button className="btn small" onClick={() => goTo('profile')}>Connecter Strava</button>
+          </div>
+        </section>
+      </div>
     )
   }
 
   const totalKm = list.reduce((s, a) => s + km(a.distance), 0)
   return (
     <div className="stack">
-      <SyncBar onSync={onSync} syncing={syncing} lastSync={lastSync} />
-      <div className="filters">
-        {[['all', 'Tout'], ...['bike', 'run', 'swim', 'gym'].filter((sp) => activities.some((a) => sportOf(a) === sp)).map((sp) => [sp, SPORTS[sp].short || SPORTS[sp].label])].map(([k, l]) => (
-          <button key={k} className={'chip ' + (filter === k ? 'on' : '')} onClick={() => setFilter(k)}>{l}</button>
-        ))}
-        <input className="search" placeholder="Rechercher…" value={q} onChange={(e) => setQ(e.target.value)} />
-      </div>
-      <p className="muted small">{list.length} activités · {fmtKm(totalKm, 0)} km</p>
-      <div className="act-list">
-        {list.map((a) => {
-          const counted = !excluded.includes(a.id)
-          const sp = SPORTS[sportOf(a)]
-          return (
-            <button key={a.id} className={'act ' + (counted ? '' : 'dim')} style={{ '--c': sp?.color || 'var(--muted)' }} onClick={() => onOpen(a)}>
-              <div className="act-top">
-                <span className="act-name"><SportIcon sport={sportOf(a)} size={16} /> {a.name}</span>
-                <span className="act-km">{a.distance ? `${fmtKm(km(a.distance))} km` : fmtDur(a.moving_time)}</span>
-              </div>
-              <div className="act-meta">
-                <span>{dayLong(localDate(a))}</span>
-                <span className="tag mini">{a.trainer && isBike(a) ? 'Home trainer' : SPORT_LABEL[a.sport_type] || a.sport_type}</span>
-                {a.distance > 0 && <span>{fmtDur(a.moving_time)}</span>}
-                {a.avg_speed > 0 && isBike(a) && <span>{fmtSpeed(a.avg_speed)}</span>}
-                {a.elevation > 0 && <span>{Math.round(a.elevation)} m D+</span>}
-                {a.avg_hr && <span>{Math.round(a.avg_hr)} bpm</span>}
-                {a.avg_watts && <span>{Math.round(a.avg_watts)} W</span>}
-              </div>
-            </button>
-          )
-        })}
-      </div>
+      {head}
+
+      <section className="hero-s strava-hero">
+        <div className="hero-s-top"><span>7 derniers jours</span><span className="hero-kind">{last7.n} activité{last7.n > 1 ? 's' : ''}</span></div>
+        <div className="hero-s-kpis">
+          <div><b>{fmtDur(last7.sec)}</b><small>temps</small></div>
+          <div><b>{fmtKm(last7.km, 0)}{'\u00a0'}km</b><small>distance</small></div>
+          {last7.up > 0 && <div><b>{Math.round(last7.up).toLocaleString('fr-BE')}{'\u00a0'}m</b><small>dénivelé</small></div>}
+        </div>
+      </section>
+
+      <section className="card">
+        <div className="sec-head"><h2>Historique</h2><span className="muted small">{list.length} · {fmtKm(totalKm, 0)}{'\u00a0'}km</span></div>
+        <div className="filters">
+          {[['all', 'Tout'], ...['bike', 'run', 'swim', 'gym'].filter((sp) => activities.some((a) => sportOf(a) === sp)).map((sp) => [sp, SPORTS[sp].short || SPORTS[sp].label])].map(([k, l]) => (
+            <button key={k} className={'chip ' + (filter === k ? 'on' : '')} onClick={() => setFilter(k)}>{l}</button>
+          ))}
+        </div>
+        <input className="search" placeholder="Rechercher une activité…" value={q} onChange={(e) => setQ(e.target.value)} />
+        {weeks.length ? weeks.map(([wk, acts]) => (
+          <div key={wk} className="act-week">
+            <div className="act-week-head"><span>Semaine du {ddmm(wk)}</span><span>{fmtDur(acts.reduce((s, a) => s + (a.moving_time || 0), 0))} · {fmtKm(acts.reduce((s, a) => s + km(a.distance), 0), 0)}{'\u00a0'}km</span></div>
+            <div className="slist">
+              {acts.map((a) => <ActRow key={a.id} a={a} counted={!excluded.includes(a.id)} onOpen={onOpen} />)}
+            </div>
+          </div>
+        )) : <p className="muted small">Aucune activité ne correspond.</p>}
+      </section>
     </div>
   )
 }
@@ -138,17 +182,25 @@ export function ActivityDetail({ activity, onClose, excluded, setExcluded, zones
 
   return (
     <Sheet onClose={onClose} label={a.name}>
-      <div className="sheet-head">
-        <div>
-          <div className="eyebrow">{dayLong(localDate(a))} · {a.start_local.slice(11, 16)}</div>
-          <h2>{a.name}</h2>
-        </div>
+      <div className="ss-hero" style={{ '--c': SPORTS[sportOf(a)]?.color || 'var(--muted)' }}>
+        <div className="ss-kicker"><SportLabel sport={sportOf(a)} label={a.trainer && isBike(a) ? 'Home trainer' : SPORT_LABEL[a.sport_type] || a.sport_type} /></div>
+        <h2>{a.name}</h2>
+        <div className="ss-date">{dayLong(localDate(a))} · {a.start_local.slice(11, 16)}{isEx && <span className="status muted">Hors suivi</span>}</div>
+      </div>
+      <div className="ss-kpis">
+        {a.distance > 0 && <div><span>Distance</span><b>{fmtKm(km(a.distance), sportOf(a) === 'run' ? 2 : 1)}{'\u00a0'}km</b></div>}
+        <div><span>Durée</span><b>{fmtDur(a.moving_time)}</b></div>
+        {a.avg_hr ? <div><span>FC moy.</span><b>{Math.round(a.avg_hr)}{'\u00a0'}bpm</b></div> : null}
+        {a.avg_watts ? <div><span>Puissance</span><b>{Math.round(a.np || a.avg_watts)}{'\u00a0'}W</b></div> : a.elevation > 0 ? <div><span>Dénivelé</span><b>{Math.round(a.elevation)}{'\u00a0'}m</b></div> : null}
       </div>
       {detail?.description && <p className="desc">{detail.description}</p>}
       {coords && <RouteMap coords={coords} />}
-      <div className="stat-grid">
-        {stats.map(([l, v]) => <div key={l}><span>{l}</span><b>{v}</b></div>)}
-      </div>
+      <details className="ss-sec fold">
+        <summary><h4>Toutes les données</h4><span className="fold-chev"><Ico n="chevron" size={18} /></span></summary>
+        <div className="stat-grid">
+          {stats.filter(([, v]) => v !== '—' && v !== 0).map(([l, v]) => <div key={l}><span>{l}</span><b>{v}</b></div>)}
+        </div>
+      </details>
       {(() => {
         const g = groupForActivity(activity, activities, excluded, hrZones, pzones)
         return g && sDone ? <div className="rv-wrap"><h4>Review de la séance</h4><ReviewCard group={g} zones={hrZones} all={activities} streams={streams ? { [activity.id]: streams } : null} defaultOpen /></div> : null

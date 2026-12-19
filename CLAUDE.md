@@ -251,11 +251,12 @@ Photos des repas : IndexedDB `velonoevpt-photos`. Les anciennes clés du plan 12
 
 ## Autres écrans
 
-- **Pas d'en-tête** : l'app n'a plus de barre du haut. La synchro Strava (bouton + heure de la dernière mise à jour) n'est que dans **Activités** (`SyncBar`) et dans Profil ; « Hors ligne » s'affiche en bandeau.
+- **Pas d'en-tête** : l'app n'a plus de barre du haut. La synchro Strava (bouton + heure de la dernière mise à jour) n'est que dans **Activités** (bouton « Synchroniser » dans l'en-tête de page) et dans Profil ; « Hors ligne » s'affiche en bandeau.
+- **Style commun des onglets** (calqué sur Aujourd'hui et Calendrier, 19/12/2026) : chaque onglet commence par un en-tête `page-head` (petite ligne grise, `h1`, pastille `phase-tag` ou bouton à droite), puis une grande carte en dégradé `hero-s` (`--c` = couleur), puis des `card` avec `sec-head` (titre + lien ou statut à droite). Les listes utilisent les lignes `srow` (barre de couleur, icône dans une pastille, chevron ou valeur `srow-val`) : séances, activités (groupées par semaine), conseils nutrition (`TipRow`), menu de Profil (`MenuRow`). La fiche activité reprend `ss-hero` / `ss-kpis` de la fiche séance.
 - **Pas d'emoji** dans l'interface : icônes de sport (`SportIcon`) et d'interface (`Ico`, `Icons.jsx`) dessinées au trait, sinon du texte.
 - **Aujourd'hui** (`Today.jsx`) : salutation et phase, compte à rebours si le plan n'a pas commencé, grande carte par séance du jour (bouton « Voir le détail » + bouton de review avec la note), ou « Jour de repos », autres activités du jour, nutrition, prochaine séance, récap de la semaine.
 - **Calendrier** (`CalendarView.jsx`) : mois avec une petite icône du sport par séance (pleine = fait, contour = à venir, pâle = manqué), jour sélectionné et semaine surlignés ; en dessous, la semaine (volume, distance, séances faites, barre par sport) et la liste des séances. Un clic ouvre `SessionSheet`.
-- **Activités** : liste Strava filtrable par sport, fiche détaillée avec review.
+- **Activités** : carte « 7 derniers jours », historique filtrable par sport et groupé par semaine, fiche détaillée avec review (toutes les données repliées).
 - **Profil** : modifier le plan (rouvre l'onboarding à une étape), ravito, FC et zones, nutrition on/off, Strava, clé IA, installation, exports `.ics` / `.csv` / `.json`, « Recommencer de zéro ».
 
 ## Conventions de code
@@ -290,5 +291,6 @@ Photos des repas : IndexedDB `velonoevpt-photos`. Les anciennes clés du plan 12
 - **Vérifié** (volume réglable, 16/12/2026) : générateur testé en script (volume par défaut, haut, bas, montée depuis Strava) ; étape Niveau testée dans l'aperçu mobile (plafond, +50 % en course, résumé).
 - **Vérifié** (responsive, 17/12/2026) : tous les onglets, la fiche séance (Modifier / Décaler / Supprimer), la review, Nutrition (journal, calculateur) et toutes les étapes de l'onboarding sans débordement à 320, 375, 768 et 1280 px (script qui cherche les éléments hors écran) ; pas de décalage horizontal à l'ouverture d'une fiche ni entre pages courtes et longues.
 - **Vérifié** (17/12/2026, 2e passe) : thème clair, fermeture des fiches (croix, Échap, glissé simulé), « Modifier mon plan » → Quitter.
+- **Vérifié** (harmonisation des onglets, 19/12/2026) : build ; Activités (synchro simulée), fiche activité, Nutrition et Profil dans l'aperçu mobile, thèmes sombre et clair, aucun débordement à 320 px sur les 5 onglets.
 - **Non vérifié** : la connexion Strava réelle et l'évaluation du niveau sur de vraies données, la review avec les nouvelles séances, le parcours « Modifier mon plan », l'analyse IA avec une vraie clé, le hors-ligne, l'affichage réel sur iPhone installé (correctif de la barre d'onglets).
 

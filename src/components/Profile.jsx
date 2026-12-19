@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import Ico from './Icons'
 import { getConfig, setConfig, startAuth, disconnect, redirectUri, setManualRefreshToken } from '../lib/strava'
 import { downloadFile, load } from '../lib/storage'
-import { SPORTS, LEVELS, fmtMin, zoneLabel, ZONE_COLORS } from '../data/sports'
+import { SPORTS, LEVELS, PHASES, fmtMin, zoneLabel, ZONE_COLORS } from '../data/sports'
 import { km, ddmm } from '../lib/stats'
 import { fuelFor, fmtClock, itemsLabel } from '../lib/fueling'
 import { fuelProducts, bottleCfg, bottlesLabel } from '../lib/setup'
@@ -17,8 +17,8 @@ function AiSettings() {
   const [show, setShow] = useState(false)
   return (
     <section className="card">
-      <h2>Analyse IA des repas</h2>
-      <p className="muted small">Optionnel. Avec une clé API Anthropic, le journal estime un repas à partir de sa photo et de ta description. Sans clé, l'estimation se fait à partir du texte.</p>
+      <div className="sec-head"><h2>Analyse IA des repas</h2>{k ? <span className="status ok">Clé enregistrée</span> : <span className="status muted">Optionnel</span>}</div>
+      <p className="muted small">Avec une clé API Anthropic, le journal estime un repas à partir de sa photo et de ta description. Sans clé, l'estimation se fait à partir du texte.</p>
       <div className="calc-input">
         <input type={show ? 'text' : 'password'} value={k} onChange={(e) => { setK(e.target.value); setAiKey(e.target.value) }} placeholder="sk-ant-…" autoComplete="off" />
         <button className="icon-btn" onClick={() => setShow(!show)} aria-label={show ? 'Masquer la clé' : 'Afficher la clé'}><Ico n={show ? 'eyeOff' : 'eye'} /></button>
@@ -28,6 +28,17 @@ function AiSettings() {
     </section>
   )
 }
+
+const GOAL_LABEL = { health: 'Forme', progress: 'Progresser', event: 'Objectif course' }
+
+// Ligne de menu : même forme que les séances du calendrier
+const MenuRow = ({ icon, title, sub, onClick, disabled, danger }) => (
+  <button className={'srow menu-row ' + (danger ? 'danger' : '')} onClick={onClick} disabled={disabled}>
+    <span className="srow-icon"><Ico n={icon} size={19} /></span>
+    <span className="srow-main"><b>{title}</b>{sub && <span className="srow-meta">{sub}</span>}</span>
+    <span className="srow-st"><Ico n="chevron" size={16} /></span>
+  </button>
+)
 
 function exportCSV(activities) {
   const cols = ['date', 'nom', 'type', 'km', 'temps_mouvement_min', 'denivele_m', 'vitesse_kmh', 'fc_moy', 'fc_max', 'watts_moy', 'strava_id']
@@ -55,28 +66,41 @@ function exportICS(plan, setup) {
   downloadFile('mon-plan.ics', ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//PlanSport//FR', 'CALSCALE:GREGORIAN', ...ev, 'END:VCALENDAR'].join('\r\n'), 'text/calendar')
 }
 
-export default function Profile({ setup, plan, connected, athlete, activities, onSync, syncing, lastSync, installPrompt, onInstall, settings, setSettings, zones, onEditPlan, onToggleNutrition, onReset }) {
+export default function Profile({ setup, plan, week, connected, athlete, activities, onSync, syncing, lastSync, installPrompt, onInstall, settings, setSettings, zones, onEditPlan, onToggleNutrition, onReset }) {
   const [cfg, setCfg] = useState(getConfig())
   const [manual, setManual] = useState('')
   const ready = cfg.clientId && cfg.clientSecret
   const update = (k, v) => { const c = { ...cfg, [k]: v.trim() }; setCfg(c); setConfig(c) }
   const ftpEstimate = useMemo(() => { const from = addDays(todayISO(), -84); return estimateFtp(activities.filter((a) => a.start_local.slice(0, 10) >= from)) }, [activities])
   const products = fuelProducts(setup)
+  const perWeek = setup.sports.reduce((n, sp) => n + (setup.days[sp] || []).length, 0)
 
   return (
     <div className="stack">
-      <section className="card">
-        <div className="sec-head"><h2>Mon plan</h2><button className="btn small" onClick={() => onEditPlan('sports')}>Modifier</button></div>
-        <p className="muted small">{plan.weeks.length} semaines · du {ddmm(plan.start)} au {ddmm(plan.end)}{setup.goal.type === 'event' && setup.goal.eventName ? ` · ${setup.goal.eventName}` : ''}</p>
-        <div className="prof-sports">
-          {setup.sports.map((sp) => (
-            <div key={sp} style={{ '--c': SPORTS[sp].color }}>
-              <span><SportIcon sport={sp} /></span>
-              <b>{SPORTS[sp].short || SPORTS[sp].label}</b>
-              <small>{(setup.days[sp] || []).length} j/sem · {LEVELS[(setup.levels[sp]?.n || 2) - 1].label}</small>
-            </div>
-          ))}
+      <div className="page-head">
+        <div>
+          <div className="muted small">{connected && athlete ? `${athlete.firstname || ''} ${athlete.lastname || ''}`.trim() : 'Réglages'}</div>
+          <h1>Profil</h1>
         </div>
+        {week && <span className="phase-tag" style={{ '--c': PHASES[week.phase]?.color }}>S{week.n} · {week.phase}</span>}
+      </div>
+
+      <section className="hero-s" style={{ '--c': PHASES[week?.phase]?.color || SPORTS[setup.sports[0]]?.color }}>
+        <button className="hero-s-main" onClick={() => onEditPlan('sports')}>
+          <div className="hero-s-top"><span>Mon plan</span><span className="hero-kind">{GOAL_LABEL[setup.goal.type] || 'Plan'}</span></div>
+          <div className="hero-s-title">{setup.goal.type === 'event' && setup.goal.eventName ? setup.goal.eventName : `${plan.weeks.length}\u00a0semaines d'entraînement`}</div>
+          <div className="hero-s-kpis">
+            <div><b>{plan.weeks.length}</b><small>semaines</small></div>
+            <div><b>{perWeek}</b><small>séances / sem.</small></div>
+            <div><b>{ddmm(plan.start)} → {ddmm(plan.end)}</b><small>dates</small></div>
+          </div>
+          <div className="hero-sports">
+            {setup.sports.map((sp) => (
+              <span key={sp}><SportIcon sport={sp} size={15} />{SPORTS[sp].short || SPORTS[sp].label} · {(setup.days[sp] || []).length}{'\u00a0'}j · {LEVELS[(setup.levels[sp]?.n || 2) - 1].label}</span>
+            ))}
+          </div>
+        </button>
+        <div className="hero-s-foot"><button className="hero-s-cta" onClick={() => onEditPlan('sports')}>Modifier mon plan ›</button></div>
       </section>
 
       <section className="card">
@@ -89,7 +113,7 @@ export default function Profile({ setup, plan, connected, athlete, activities, o
       </section>
 
       <section className="card">
-        <h2>Fréquence cardiaque</h2>
+        <div className="sec-head"><h2>Fréquence cardiaque</h2></div>
         <div className="grid3">
           <label className="field">FC au seuil<input inputMode="numeric" value={settings.fcs || ''} onChange={(e) => setSettings({ ...settings, fcs: +e.target.value || '', manual: true })} /></label>
           <label className="field">FC max<input inputMode="numeric" value={settings.fcmax || ''} onChange={(e) => setSettings({ ...settings, fcmax: +e.target.value || '', manual: true })} /></label>
@@ -102,7 +126,7 @@ export default function Profile({ setup, plan, connected, athlete, activities, o
 
       {setup.sports.includes('bike') && (
         <section className="card">
-          <h2>Puissance à vélo</h2>
+          <div className="sec-head"><h2>Puissance à vélo</h2></div>
           <PowerSettings settings={settings} setSettings={setSettings} estimate={ftpEstimate} showZones />
         </section>
       )}
@@ -115,7 +139,7 @@ export default function Profile({ setup, plan, connected, athlete, activities, o
       </section>
 
       <section className="card">
-        <h2>Strava</h2>
+        <div className="sec-head"><h2>Strava</h2>{connected ? <span className="status ok">Connecté</span> : <span className="status muted">Non connecté</span>}</div>
         {connected ? (
           <>
             <div className="athlete">
@@ -157,7 +181,7 @@ export default function Profile({ setup, plan, connected, athlete, activities, o
       {setup.nutrition && <AiSettings />}
 
       <section className="card">
-        <h2>Installer l'app</h2>
+        <div className="sec-head"><h2>Installer l'app</h2></div>
         {installPrompt ? <button className="btn" onClick={onInstall}>Installer</button> : (
           <ul className="small tight">
             <li><b>iPhone</b> : Partager → « Sur l'écran d'accueil ».</li>
@@ -167,12 +191,12 @@ export default function Profile({ setup, plan, connected, athlete, activities, o
       </section>
 
       <section className="card">
-        <h2>Mes données</h2>
-        <div className="btn-col">
-          <button className="btn ghost" onClick={() => exportICS(plan, setup)}>Exporter le plan (.ics)</button>
-          <button className="btn ghost" disabled={!activities.length} onClick={() => exportCSV(activities)}>Activités Strava (.csv)</button>
-          <button className="btn ghost" onClick={() => downloadFile('plan-sauvegarde.json', JSON.stringify({ setup, settings, plan, excluded: load('excluded', []), nutrition: { profile: load('nutri.profile', {}), weights: load('nutri.weights', {}), gym: load('nutri.gym', {}), journal: load('nutri.log', {}) } }, null, 2))}>Sauvegarde complète (.json)</button>
-          <button className="btn ghost danger" onClick={() => { if (confirm('Supprimer ton plan et recommencer l\'onboarding ? Tes activités Strava et ton journal des repas sont gardés.')) onReset() }}>Recommencer de zéro</button>
+        <div className="sec-head"><h2>Mes données</h2></div>
+        <div className="slist menu-list">
+          <MenuRow icon="calendar" title="Exporter le plan" sub="Fichier .ics pour ton agenda" onClick={() => exportICS(plan, setup)} />
+          <MenuRow icon="download" title="Activités Strava" sub="Tableau .csv" disabled={!activities.length} onClick={() => exportCSV(activities)} />
+          <MenuRow icon="download" title="Sauvegarde complète" sub="Plan, réglages et nutrition (.json)" onClick={() => downloadFile('plan-sauvegarde.json', JSON.stringify({ setup, settings, plan, excluded: load('excluded', []), nutrition: { profile: load('nutri.profile', {}), weights: load('nutri.weights', {}), gym: load('nutri.gym', {}), journal: load('nutri.log', {}) } }, null, 2))} />
+          <MenuRow icon="trash" title="Recommencer de zéro" sub="Tes activités et ton journal sont gardés" danger onClick={() => { if (confirm('Supprimer ton plan et recommencer l\'onboarding ? Tes activités Strava et ton journal des repas sont gardés.')) onReset() }} />
         </div>
       </section>
     </div>

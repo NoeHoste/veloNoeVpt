@@ -14,6 +14,16 @@ const nf = (v, d = 0) => v.toLocaleString('fr-BE', { minimumFractionDigits: d, m
 const L = (ml) => `${nf(ml / 1000, 1)} L`
 const num = (v) => (v === '' ? '' : +String(v).replace(',', '.'))
 
+// Couleur de la pastille d'objectif (en-tête) et du dégradé de la carte du haut
+const GOAL_COLOR = { perte: '#f08a24', perf: '#3fbf7f', maintien: '#4f8cff', muscle: '#b07cff' }
+
+// Conseil sur une ligne, même forme que les séances du calendrier
+const TipRow = ({ c, t, children }) => (
+  <div className="srow tip-row" style={{ '--c': c }}>
+    <span className="srow-main"><b>{t}</b><span className="srow-meta">{children}</span></span>
+  </div>
+)
+
 function MacroBar({ n }) {
   const k = [['Protéines', n.P, 4, '#5b8def', n.ppk], ['Glucides', n.C, 4, '#f08a24', n.cpk], ['Lipides', n.F, 9, '#e6c229', n.fpk]]
   const tot = k.reduce((s, [, g, f]) => s + g * f, 0)
@@ -76,7 +86,7 @@ function MealCalc({ n, shares, carbsForMeals, onLog }) {
 
   return (
     <section className="card">
-      <h2>Combien en mettre dans mon assiette ?</h2>
+      <div className="sec-head"><h2>Combien en mettre dans mon assiette ?</h2></div>
       <p className="muted small">Écris ce que tu manges : l'app calcule les quantités pour coller à ton objectif du repas.</p>
       <div className="filters">
         {slots.map((k) => <button key={k} className={'chip ' + (slot === k ? 'on' : '')} onClick={() => pickSlot(k)}>{SLOTS[k]}</button>)}
@@ -144,11 +154,17 @@ export default function Nutrition({ stats, activities, excluded, onEditProfile }
 
   if (!n) {
     return (
-      <section className="card empty">
-        <h2>Complète ton profil</h2>
-        <p className="muted">Poids, taille et âge servent à calculer tes besoins de chaque jour.</p>
-        <button className="btn" onClick={onEditProfile}>Compléter</button>
-      </section>
+      <div className="stack">
+        <div className="page-head"><div><div className="muted small cap">{dayLong(date)}</div><h1>Nutrition</h1></div></div>
+        <section className="card rest-card">
+          <div className="rest-icon"><Ico n="drop" size={26} /></div>
+          <div>
+            <b>Complète ton profil</b>
+            <p className="muted small">Poids, taille et âge servent à calculer tes besoins de chaque jour.</p>
+            <button className="btn small" onClick={onEditProfile}>Compléter</button>
+          </div>
+        </section>
+      </div>
     )
   }
 
@@ -164,22 +180,51 @@ export default function Nutrition({ stats, activities, excluded, onEditProfile }
 
   return (
     <div className="stack">
-      <div className="filters">
-        {[0, 1, 2].map((o) => <button key={o} className={'chip ' + (offset === o ? 'on' : '')} onClick={() => { setOffset(o); setRot({}) }}>{o === 0 ? "Aujourd'hui" : o === 1 ? 'Demain' : ddmm(addDays(today, 2))}</button>)}
-        <button className="chip" onClick={onEditProfile}>Modifier mon profil</button>
+      <div className="page-head">
+        <div>
+          <div className="muted small cap">{dayLong(date)}</div>
+          <h1>Nutrition</h1>
+        </div>
+        <span className="phase-tag" style={{ '--c': GOAL_COLOR[n.goal] || 'var(--ok)' }}>{g.label}</span>
       </div>
 
-      <section className="card">
-        <div className="eyebrow">{dayLong(date)} · {g.label}</div>
+      <div className="day-pick">
+        <div className="seg">
+          {[0, 1, 2].map((o) => <button key={o} className={offset === o ? 'on' : ''} onClick={() => { setOffset(o); setRot({}) }}>{o === 0 ? "Aujourd'hui" : o === 1 ? 'Demain' : ddmm(addDays(today, 2))}</button>)}
+        </div>
+        <button className="link small" onClick={onEditProfile}>Mon profil ›</button>
+      </div>
+
+      <section className="hero-s kcal-hero-card" style={{ '--c': GOAL_COLOR[n.goal] || '#3fbf7f' }}>
+        <div className="hero-s-top">
+          <span>{n.day ? nb(n.day.title) : n.hours > 0 ? `Séance hors plan (${fmtMin(Math.round(n.trainMin))})` : 'Jour de repos'}{n.gym ? ' · muscu' : ''}</span>
+        </div>
         <div className="kcal-hero">
           <div>
             <div className="kcal-big"><b>{nf(n.kcal)}</b> kcal</div>
-            <div className="muted small">{n.day ? nb(n.day.title) : n.hours > 0 ? `Séance hors plan (${fmtMin(Math.round(n.trainMin))})` : 'Jour de repos'}{n.gym ? ' · muscu' : ''}</div>
+            <small className="kcal-sub">objectif du jour</small>
           </div>
           <div className={'kcal-ring ' + (left >= 0 ? '' : 'over')} style={{ '--p': Math.min(100, (eaten / n.kcal) * 100) }}>
             <b>{nf(Math.abs(left))}</b><small>{left >= 0 ? 'reste' : 'en trop'}</small>
           </div>
         </div>
+        <div className="hero-s-kpis">
+          <div><b>{n.P}{'\u00a0'}g</b><small>protéines</small></div>
+          <div><b>{n.C}{'\u00a0'}g</b><small>glucides</small></div>
+          <div><b>{n.F}{'\u00a0'}g</b><small>lipides</small></div>
+          <div><b>{L(n.water.total)}</b><small>eau</small></div>
+        </div>
+      </section>
+
+      {(n.bikeCarbs > 0 || n.notes.length > 0) && (
+        <div className="stack tight-stack">
+          {n.bikeCarbs > 0 && <p className="tip">Dont <b>{n.bikeCarbs} g de glucides pendant l'effort</b> (ravito). Reste {nf(mealKcal)} kcal à répartir dans les repas.</p>}
+          {n.notes.map((x, i) => <p key={i} className="alert warn">{x}</p>)}
+        </div>
+      )}
+
+      <section className="card">
+        <div className="sec-head"><h2>Macros et eau</h2></div>
         <MacroBar n={n} />
         <div className="water">
           <div className="water-icon"><Ico n="drop" size={20} /></div>
@@ -189,8 +234,6 @@ export default function Nutrition({ stats, activities, excluded, onEditProfile }
           </div>
           <div className="muted small water-detail">{L(n.water.base)} de base{n.water.onBike > 0 ? ` + ${L(n.water.onBike)} pendant l'effort` : ''}{n.water.after > 0 ? ` + ${L(n.water.after)} après` : ''}</div>
         </div>
-        {n.bikeCarbs > 0 && <p className="tip">Dont <b>{n.bikeCarbs} g de glucides pendant l'effort</b> (ravito). Reste {nf(mealKcal)} kcal à répartir dans les repas.</p>}
-        {n.notes.map((x, i) => <p key={i} className="alert warn">{x}</p>)}
         <details className="adv">
           <summary>Comment c'est calculé</summary>
           <dl className="kcal-split">
@@ -207,19 +250,19 @@ export default function Nutrition({ stats, activities, excluded, onEditProfile }
       <MealLog key={date} n={n} slots={Object.keys(shares)} entries={entries} recent={recentEntries(log)} onAdd={logMeal} onRemove={(id) => setLog(removeEntry(date, id))} />
 
       <section className="card">
-        <h2>Autour de la séance</h2>
-        <ul className="small tight">
+        <div className="sec-head"><h2>Autour de la séance</h2></div>
+        <div className="slist tips-list">
           {n.hours > 0 ? (
             <>
-              {n.pending && <li><b>2–3 h avant</b> : repas riche en glucides (~{nf(1.5 * n.w)} g), peu de fibres et de gras.</li>}
-              {n.bikeCarbs > 0 && <li><b>Pendant</b> : suis le ravito de la séance ({n.bikeCarbs} g). Ne coupe jamais les glucides à l'effort, même en sèche.</li>}
-              <li><b>Dans l'heure après</b> : {Math.round(0.3 * n.w)} g de protéines + {nf(1 * n.w)} g de glucides.</li>
+              {n.pending && <TipRow c="var(--warn)" t="2–3 h avant">Repas riche en glucides (~{nf(1.5 * n.w)} g), peu de fibres et de gras.</TipRow>}
+              {n.bikeCarbs > 0 && <TipRow c="var(--accent)" t="Pendant">Suis le ravito de la séance ({n.bikeCarbs} g). Ne coupe jamais les glucides à l'effort, même en sèche.</TipRow>}
+              <TipRow c="var(--ok)" t="Dans l'heure après">{Math.round(0.3 * n.w)} g de protéines + {nf(1 * n.w)} g de glucides.</TipRow>
             </>
-          ) : <li>Jour sans sport d'endurance : moins de glucides, protéines et légumes à chaque repas pour récupérer.</li>}
-          {n.gym && <li><b>Muscu</b> : {Math.round(0.3 * n.w)} g de protéines dans les 2 h qui suivent{n.hours > 0 ? ', et la muscu de préférence après le cardio (ou au moins 6 h d\'écart)' : ''}. Protéines du jour relevées à {nf(n.ppk, 1)} g/kg.</li>}
-          <li><b>Protéines</b> : {n.P} g sur la journée, soit ~{perMeal} g par repas sur 4 prises.</li>
-          {n.bigTomorrow && <li><b>Ce soir</b> : dîner riche en glucides, demain c'est {n.tomorrow.title.toLowerCase()}.</li>}
-        </ul>
+          ) : <TipRow c="var(--muted)" t="Jour sans endurance">Moins de glucides, protéines et légumes à chaque repas pour récupérer.</TipRow>}
+          {n.gym && <TipRow c="var(--gym)" t="Muscu">{Math.round(0.3 * n.w)} g de protéines dans les 2 h qui suivent{n.hours > 0 ? ', et la muscu de préférence après le cardio (ou au moins 6 h d\'écart)' : ''}. Protéines du jour relevées à {nf(n.ppk, 1)} g/kg.</TipRow>}
+          <TipRow c="var(--bike)" t="Protéines">{n.P} g sur la journée, soit ~{perMeal} g par repas sur 4 prises.</TipRow>
+          {n.bigTomorrow && <TipRow c="var(--run)" t="Ce soir">Dîner riche en glucides, demain c'est {n.tomorrow.title.toLowerCase()}.</TipRow>}
+        </div>
       </section>
 
       <MealCalc n={n} shares={shares} carbsForMeals={Math.max(0, n.C - (n.bikeCarbs || 0))} onLog={logMeal} />
@@ -246,7 +289,7 @@ export default function Nutrition({ stats, activities, excluded, onEditProfile }
       </details>
 
       <section className="card">
-        <h2>Suivi du poids</h2>
+        <div className="sec-head"><h2>Suivi du poids</h2>{weights[today] && <span className="status ok">Noté aujourd'hui</span>}</div>
         <div className="checkin">
           <label>Poids ce matin (à jeun)<input inputMode="decimal" value={wIn} onChange={(e) => setWIn(e.target.value)} placeholder={weights[today] ? String(weights[today]).replace('.', ',') : 'ex. 68,4'} /></label>
           <button className="btn small" onClick={logWeight}>Noter</button>
