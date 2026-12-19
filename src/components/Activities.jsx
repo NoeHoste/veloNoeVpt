@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { getActivity, getStreams, decodePolyline } from '../lib/strava'
 import { isBike, fmtKm, fmtDur, fmtSpeed, km, localDate, dayLong, dayLabel, ddmm, sportOf, mondayOf, addDays, todayISO } from '../lib/stats'
 import { StreamChart, RouteMap } from './Charts'
-import { ZONE_COLORS, zoneIndex, SPORTS } from '../data/sports'
+import { ZONE_COLORS, zoneIndex, zonesOf, SPORTS } from '../data/sports'
 import { load, save } from '../lib/storage'
 import { ReviewCard } from './Review'
 import { groupForActivity } from '../lib/reviewSpec'
@@ -137,7 +137,8 @@ function zoneDistribution(hr, zones) {
 // Moyenne glissante sur 30 points (≈ 30 s) : la puissance brute saute trop pour les zones
 const smooth30 = (arr) => { let s = 0; return arr.map((v, i) => { s += v || 0; if (i >= 30) s -= arr[i - 30] || 0; return s / Math.min(i + 1, 30) }) }
 
-export function ActivityDetail({ activity, onClose, excluded, setExcluded, zones: hrZones, pzones, activities = [] }) {
+export function ActivityDetail({ activity, onClose, excluded, setExcluded, zones: allZones, pzones, activities = [] }) {
+  const hrZones = zonesOf(allZones, sportOf(activity))
   const [sDone, setSDone] = useState(false)
   const [detail, setDetail] = useState(() => load('detail.' + activity.id, null))
   const [streams, setStreams] = useState(null)

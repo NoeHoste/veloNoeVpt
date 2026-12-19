@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
-import { SPORTS, SPORT_IDS, ENDURANCE, WEEKDAYS, WD_SHORT, LEVELS, GYM_SPLITS, GYM_DAYS, FUEL_PRESETS, fmtMin } from '../data/sports'
+import { SPORTS, SPORT_IDS, ENDURANCE, WEEKDAYS, WD_SHORT, LEVELS, GYM_SPLITS, GYM_DAYS, FUEL_PRESETS, fmtMin, tanaka } from '../data/sports'
 import { getSetup, saveSetup, bottleCfg } from '../lib/setup'
-import { generatePlan, planRange, weeklyTarget, volumePreview, goalVolume } from '../lib/planGen'
+import { sweatRate } from '../lib/fueling'
+import { generatePlan, planRange, weeklyTarget, volumePreview, goalVolume, cssOf } from '../lib/planGen'
 import { goalOf, goalTitle, raceList } from '../lib/goals'
 import { GoalBlock, goalMissing, RunPaces } from './GoalPicker'
 import { evaluateLevels, fmtPace } from '../lib/level'
@@ -15,7 +16,8 @@ import PowerSettings from './PowerSettings'
 import Ico from './Icons'
 import Tile from './Tile'
 
-const num = (v) => (v === '' ? '' : +String(v).replace(',', '.'))
+// garde « 69, » le temps de taper la décimale (sinon la virgule disparaît à la frappe)
+const num = (v) => (v === '' ? '' : /^\d+[.,]0*$/.test(String(v)) ? String(v) : +String(v).replace(',', '.'))
 const nf = (v, d = 0) => (+v).toLocaleString('fr-BE', { minimumFractionDigits: d, maximumFractionDigits: d })
 
 function Choice({ on, onClick, icon, title, desc, color }) {
@@ -87,13 +89,13 @@ function VolumePicker({ setup, sport, onChange }) {
           <Tile label="Affûtage" value={`${gv.taper}\u00a0sem.`} sub="avant le jour J" c="#b07cff" />
         </div>
       )}
-      {gv && <p className="foot-note">Le volume monte de 8 % au plus par semaine, avec une semaine plus légère toutes les 4 semaines, puis baisse avant la course pour arriver frais.</p>}
+      {gv && <p className="foot-note">Le volume monte de 8 % au plus par semaine, avec une semaine plus légère toutes les {setup.blocks === 3 ? 3 : 4} semaines, puis baisse avant la course pour arriver frais.</p>}
       {gv && gv.reach < t.min * 0.95 && <p className="alert warn small">En partant de {fmtMin(gv.start)}, le plan n'atteint que <b>~{byKm ? fmtKmV((gv.reach / 60) * t.kmh, sport) : fmtMin(gv.reach)}</b> sans monter trop vite. Une prépa plus longue permettrait d'aller plus haut.</p>}
       {t.peak && (t.km < t.minPeakKm) && <p className="alert warn small">Moins de {t.minPeakKm}{'\u00a0'}km/sem au pic, c'est peu pour cette distance : ça passe, mais la fin de course risque d'être dure.</p>}
       {p && !t.peak && <p className="muted small">≈ <b>{fmtMin(p.avg)}</b> par séance sur {n} jour{n > 1 ? 's' : ''}{n > 1 ? ` · la plus longue ${fmtMin(p.longest)}` : ''}{t.cur ? ` · tu fais ${fmtMin(t.cur)} en ce moment` : ''}.</p>}
       {p?.capped && <p className="alert warn small">Sur {n} jour{n > 1 ? 's' : ''}, les séances sont plafonnées : ton plan fera plutôt <b>~{fmtMin(p.total)}</b> par semaine. Ajoute un jour de {SPORTS[sport].label.toLowerCase()} pour atteindre {fmtMin(t.min)}.</p>}
       {p?.floored && <p className="alert warn small">C'est peu pour {n} séances : ton plan fera plutôt <b>~{fmtMin(p.total)}</b> par semaine. Retire un jour de {SPORTS[sport].label.toLowerCase()} ou monte le volume.</p>}
-      {!t.ramp && !t.peak && <p className="muted small">C'est le volume de départ. Il progresse ensuite par blocs (jusqu'à +20 à 30 %), avec une semaine plus légère toutes les 4 semaines.</p>}
+      {!t.ramp && !t.peak && <p className="muted small">C'est le volume de départ. Il progresse ensuite par blocs (jusqu'à +20 à 30 %), avec une semaine plus légère toutes les {setup.blocks === 3 ? 3 : 4} semaines.</p>}
       {t.peak && t.cur && (
         <label className="check-row">
           <input type="checkbox" checked={t.fromStart} onChange={(e) => onChange({ fromStart: e.target.checked || undefined })} />
@@ -162,6 +164,49 @@ export function BottleEditor({ title, hint, cfg: raw, maxChoices, unit = 'bidon'
   )
 }
 
+// Test de sudation (facultatif) : pesée avant / après une sortie d'environ 1 h, sans uriner entre les deux
+function SweatTest({ sports, sweat, onChange }) {
+  const [sp, setSp] = useState(sports[0] || 'bike')
+  const [t, setT] = useState({ before: '', after: '', drunk: '', min: '60' })
+  const rate = sweatRate(t)
+  const ok = rate && rate >= 200 && rate <= 2500
+  if (!sports.length) return null
+  return (
+    <details className="fold onb-block">
+      <summary>Test de sudation{Object.keys(sweat).length ? ` · ${Object.entries(sweat).map(([k, v]) => `${SPORTS[k].label.toLowerCase()} ${v}\u00a0ml/h`).join(', ')}` : ' (facultatif)'}</summary>
+      <p className="foot-note">Pèse-toi nu avant et après une sortie d'environ 1 h à allure normale, note ce que tu as bu. L'app calera ensuite l'eau de chaque séance sur toi.</p>
+      {sports.length > 1 && <Seg value={sp} onChange={setSp} options={sports.map((k) => [k, SPORTS[k].label])} />}
+      <div className="grid3">
+        <label className="field">Avant (kg)<input inputMode="decimal" value={t.before} onChange={(e) => setT({ ...t, before: e.target.value })} /></label>
+        <label className="field">Après (kg)<input inputMode="decimal" value={t.after} onChange={(e) => setT({ ...t, after: e.target.value })} /></label>
+        <label className="field">Bu (ml)<input inputMode="numeric" value={t.drunk} onChange={(e) => setT({ ...t, drunk: e.target.value })} /></label>
+        <label className="field">Durée (min)<input inputMode="numeric" value={t.min} onChange={(e) => setT({ ...t, min: e.target.value })} /></label>
+      </div>
+      {ok ? (
+        <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 10 }}>
+          <span className="small">Tu perds ~<b>{rate}{'\u00a0'}ml/h</b> : tu boiras ~{Math.round(rate * 0.8 / 10) * 10}{'\u00a0'}ml/h.</span>
+          <button className="btn small" onClick={() => onChange({ ...sweat, [sp]: rate })}>Enregistrer</button>
+        </div>
+      ) : rate ? <p className="foot-note">Résultat peu plausible ({rate}{'\u00a0'}ml/h) : vérifie les poids.</p> : null}
+      {sweat[sp] && <button className="link small" onClick={() => { const n = { ...sweat }; delete n[sp]; onChange(n) }}>Revenir à l'estimation selon le poids</button>}
+    </details>
+  )
+}
+
+// Allure seuil en natation (CSS) : « 1:45 » → 105 s/100 m. Vide = estimée.
+function CssField({ lv, onChange }) {
+  const [txt, setTxt] = useState(lv.css ? fmtPace(lv.css) : '')
+  const est = cssOf(lv, (lv.n || 2) - 1)
+  const parse = (v) => { const m = /^(\d{1,2})[:'.,h ]?(\d{2})$/.exec(v.trim()); return m ? +m[1] * 60 + +m[2] : null }
+  return (
+    <div className="stack" style={{ gap: 6 }}>
+      <div className="lv-sub">Allure seuil aux 100 m (CSS)</div>
+      <div className="grid3"><label className="field">min:s / 100 m<input inputMode="text" value={txt} placeholder={fmtPace(est)} onChange={(e) => { setTxt(e.target.value); const v = parse(e.target.value); onChange(v && v >= 50 && v <= 240 ? v : undefined) }} /></label></div>
+      <p className="foot-note">Test : 400 m puis 200 m à fond, CSS = (temps 400 − temps 200) ÷ 2. Sans test, on estime {fmtPace(est)}{'\u00a0'}/100{'\u00a0'}m.</p>
+    </div>
+  )
+}
+
 function Seg({ options, value, onChange }) {
   return (
     <div className="seg">
@@ -199,8 +244,17 @@ export default function Onboarding({ activities, connected, syncing, onSync, set
       else if (!levels[sp]) levels[sp] = { n: 2, source: 'self' }
     })
     upd({ levels })
-    if (evalRes?.fcmax && !settings.fromStrava && !settings.manual) setSettings({ ...settings, fcmax: evalRes.fcmax, fcs: evalRes.fcs, fromStrava: true })
+    if (evalRes?.fcmax && !settings.fromStrava && !settings.manual) setSettings({ ...settings, fcmax: evalRes.fcmax, fcs: evalRes.fcs, fcsRun: evalRes.fcsRun, fromStrava: true })
   }, [step, evalRes])
+  // Sans Strava : FC max selon l'âge (Tanaka) tant que l'utilisateur n'a rien saisi
+  const tan = tanaka(p.age)
+  const hrFromMax = (m) => ({ fcmax: m, fcs: Math.round(0.91 * (m - 5)), fcsRun: Math.round(0.92 * m) })
+  useEffect(() => {
+    if (step !== 'levels' || !tan || settings.manual || settings.fromStrava || evalRes?.fcmax) return
+    if (settings.fcmax !== tan) setSettings({ ...settings, ...hrFromMax(tan), fromAge: true })
+  }, [step, tan])
+  // Après 50 ans : semaine de récup toutes les 3 semaines par défaut
+  useEffect(() => { if (step === 'levels' && s.blocks == null && +p.age >= 50) upd({ blocks: 3 }) }, [step, p.age])
 
   const valid = {
     sports: s.sports.length > 0,
@@ -330,6 +384,7 @@ export default function Onboarding({ activities, connected, syncing, onSync, set
         </div>
         <div className={'fuel-item fuel-gf ' + (s.fuel.gf ? 'on' : '')}><button className="fuel-tog" onClick={() => upd({ fuel: { ...s.fuel, gf: !s.fuel.gf } })}><span className="box">{s.fuel.gf ? '✓' : ''}</span>Mes produits mélangent glucose et fructose</button></div>
         <p className="foot-note">Écrit sur l'emballage (« 2:1 », « 1:0,8 », « glucose + fructose »). Ça permet de viser jusqu'à 80–90{'\u00a0'}g/h sur les longues sorties, au lieu de 60.</p>
+        <SweatTest sports={endu.filter((x) => x !== 'swim')} sweat={s.fuel.sweat || {}} onChange={(sweat) => upd({ fuel: { ...s.fuel, sweat } })} />
         {has('bike') && <BottleEditor title={<SportLabel sport="bike" label="Tes bidons" />} hint="Tous les bidons que tu as chez toi : nombre × contenance (ex. 1 × 500 ml et 3 × 750 ml)." cfg={s.fuel.bottles} maxChoices={4} onChange={(v) => upd({ fuel: { ...s.fuel, bottles: v } })} />}
         {has('run') && <BottleEditor title={<SportLabel sport="run" label="Flasques pour la course" />} hint="Tes flasques ou gourdes de course (laisse vide si tu n'en as pas)." cfg={s.fuel.flasks} maxChoices={3} unit="flasque" onChange={(v) => upd({ fuel: { ...s.fuel, flasks: v } })} />}
       </>
@@ -427,6 +482,7 @@ export default function Onboarding({ activities, connected, syncing, onSync, set
                 {LEVELS.map((l) => <button key={l.n} className={lv.n === l.n ? 'on' : ''} onClick={() => upd({ levels: { ...s.levels, [sp]: { ...lv, n: l.n, manual: true } } })}><b>{l.label}</b><small>{l.desc}</small></button>)}
               </div>
               {sp === 'run' && <RunPaces setup={s} onChange={(patch) => upd({ levels: { ...s.levels, run: { ...lv, ...patch } } })} />}
+              {sp === 'swim' && <CssField lv={lv} onChange={(css) => upd({ levels: { ...s.levels, swim: { ...lv, css } } })} />}
               {sp !== 'gym' && <VolumePicker setup={s} sport={sp} onChange={(patch) => upd({ levels: { ...s.levels, [sp]: { ...lv, ...patch } } })} />}
             </div>
           )
@@ -434,11 +490,24 @@ export default function Onboarding({ activities, connected, syncing, onSync, set
         {endu.length > 0 && (
           <div className="onb-block">
             <div className="onb-block-head"><span>Fréquence cardiaque</span>{evalRes?.fcmax && <span className="badge">Strava</span>}</div>
+            {!s.nutrition && (
+              <>
+                <div className="grid3"><label className="field">Âge<input inputMode="numeric" value={p.age} onChange={(e) => updP('age', num(e.target.value))} placeholder="30" /></label></div>
+                <div className="field-row"><span>Sexe</span><Seg value={p.sex} onChange={(v) => updP('sex', v)} options={[['h', 'Homme'], ['f', 'Femme']]} /></div>
+              </>
+            )}
             <div className="grid3">
-              <label className="field">FC max<input inputMode="numeric" value={settings.fcmax || ''} onChange={(e) => { const v = +e.target.value || ''; setSettings({ ...settings, fcmax: v, fcs: v ? Math.round(v * 0.91) : settings.fcs, manual: true }) }} /></label>
-              <label className="field">FC au seuil<input inputMode="numeric" value={settings.fcs || ''} onChange={(e) => setSettings({ ...settings, fcs: +e.target.value || '', manual: true })} /></label>
+              <label className="field">FC max<input inputMode="numeric" value={settings.fcmax || ''} onChange={(e) => { const v = +e.target.value || ''; setSettings({ ...settings, ...(v ? hrFromMax(v) : { fcmax: '' }), manual: true }) }} /></label>
+              {has('bike') && <label className="field">Seuil vélo<input inputMode="numeric" value={settings.fcs || ''} onChange={(e) => setSettings({ ...settings, fcs: +e.target.value || '', manual: true })} /></label>}
+              {has('run') && <label className="field">Seuil course<input inputMode="numeric" value={settings.fcsRun || ''} placeholder={settings.fcs ? String(settings.fcs + 6) : ''} onChange={(e) => setSettings({ ...settings, fcsRun: +e.target.value || '', manual: true })} /></label>}
             </div>
-            <p className="muted small">La FC au seuil (~91 % de la FC max) sert à calculer tes zones. Tu pourras l'affiner plus tard.</p>
+            {evalRes?.fcmax && tan && evalRes.fcmax < tan - 12 && settings.fcmax < tan - 12 && (
+              <p className="alert warn small">Ta FC max vue sur Strava ({evalRes.fcmax}{'\u00a0'}bpm) est bien sous la valeur habituelle à ton âge (~{tan}{'\u00a0'}bpm). Si tu n'as pas fait d'effort à fond ces derniers mois, tes zones seront trop basses. <button className="link" onClick={() => setSettings({ ...settings, ...hrFromMax(tan), manual: true })}>Utiliser {tan}{'\u00a0'}bpm</button></p>
+            )}
+            <p className="muted small">{settings.fromAge && !settings.manual ? `FC max estimée d'après ton âge (208 − 0,7 × âge). ` : ''}La FC au seuil sert à calculer tes zones ; elle est en général 5 à 10{'\u00a0'}bpm plus haute en course qu'à vélo. Tu pourras l'affiner plus tard.</p>
+            {+p.age >= 45 && (
+              <button className={'fuel-item fuel-gf ' + (s.blocks === 3 ? 'on' : '')} style={{ width: '100%' }} onClick={() => upd({ blocks: s.blocks === 3 ? 4 : 3 })}><span className="fuel-tog"><span className="box">{s.blocks === 3 ? '✓' : ''}</span>Semaine de récup toutes les 3 semaines (conseillé après 50 ans)</span></button>
+            )}
             {s.sports.includes('bike') && <PowerSettings settings={settings} setSettings={setSettings} estimate={evalRes ? { ftp: evalRes.ftp, rides: evalRes.powerRides } : null} />}
           </div>
         )}

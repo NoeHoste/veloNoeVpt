@@ -4,6 +4,7 @@ import Sheet from './Sheet'
 import { getStreams, isConnected } from '../lib/strava'
 import { load, save } from '../lib/storage'
 import { binStreams, reviewSession, efFor } from '../lib/reviewCore'
+import { zonesOf } from '../data/sports'
 
 // Cache des streams réduits (tranches de 5 s), 25 activités max
 const getBins = (id) => load('bins', {})[id]?.b || null
@@ -49,7 +50,7 @@ export function useReview(group, zones, all, streams) {
     const longest = [...acts].sort((a, b) => (b.moving_time || 0) - (a.moving_time || 0))[0]
     const out = {}
     const r = reviewSession(spec, {
-      acts, bins, zones, pz: group.pz, rpe, sport: group.sport, restDay: group.restDay, extraOnPlanned: group.extraOnPlanned,
+      acts, bins, zones: zonesOf(zones, group.sport), pz: group.pz, rpe, sport: group.sport, restDay: group.restDay, extraOnPlanned: group.extraOnPlanned,
       otherLabel: group.otherLabel, otherWhy: group.otherWhy, next: group.next,
       ef: group.sport === 'bike' ? efFor(longest, all || []) : null,
       prev: prevE ? { date: prevE[0], ...prevE[1] } : null, out

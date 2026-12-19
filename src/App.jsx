@@ -13,7 +13,7 @@ import { load, save, remove } from './lib/storage'
 import { getSetup, saveSetup } from './lib/setup'
 import { getPlan, setPlan as storePlan } from './lib/planStore'
 import { generatePlan } from './lib/planGen'
-import { DEFAULT_FCS, DEFAULT_FCMAX } from './data/sports'
+import { DEFAULT_FCS, DEFAULT_FCMAX, fcsRunOf } from './data/sports'
 
 const Icon = ({ d }) => <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">{d}</svg>
 const ICONS = {
@@ -95,7 +95,7 @@ export default function App() {
     return () => { clearInterval(id); window.removeEventListener('hashchange', onHash); document.removeEventListener('visibilitychange', onVis); window.removeEventListener('online', on); window.removeEventListener('offline', off); window.removeEventListener('beforeinstallprompt', bip) }
   }, [sync])
 
-  const stats = useMemo(() => computeStats({ activities, excluded, hists, fcs: settings.fcs || DEFAULT_FCS, ftp: settings.ftp, power: settings.basis === 'power', plan }), [activities, excluded, hists, settings.fcs, settings.ftp, settings.basis, plan])
+  const stats = useMemo(() => computeStats({ activities, excluded, hists, fcs: settings.fcs || DEFAULT_FCS, fcsRun: fcsRunOf(settings), ftp: settings.ftp, power: settings.basis === 'power', plan }), [activities, excluded, hists, settings.fcs, settings.fcsRun, settings.ftp, settings.basis, plan])
   const install = async () => { if (!installPrompt) return; installPrompt.prompt(); await installPrompt.userChoice; setInstallPrompt(null) }
 
   const applyPlan = (s, p) => { setSetupState(s); storePlan(p); setPlanState(p); setEditing(null); goTo('home') }

@@ -47,25 +47,31 @@ Le résultat est borné à [1, 4]. On garde aussi `speed` (km/h), `pace` (s/km) 
 
 ## 1.2 FC max et FC au seuil
 
-- **FC max** : on prend les FC max des sorties vélo et course des 12 dernières semaines. S'il y en a au moins 3, on garde la **2e valeur la plus haute** (pour écarter un pic aberrant de capteur).
-- **FC au seuil (FCS)** : `FCS = FCmax × 0,91`.
-- Valeurs par défaut (aucune donnée) : `DEFAULT_FCS = 172`, `DEFAULT_FCMAX = 190`. L'utilisateur peut tout corriger dans Profil.
+- **FC max par sport** : FC max des sorties vélo d'un côté, de course de l'autre, sur 12 semaines. S'il y en a au moins 3, on garde la **2e valeur la plus haute** (pour écarter un pic aberrant de capteur). `fcmax` = la plus haute des deux.
+- **FC au seuil par sport** : à vélo, FC max et FC au seuil sont en général 5 à 10 bpm plus basses qu'en course (moins de masse musculaire engagée).
+  - vélo : `fcs = 0,91 × FCmax vélo` (sans sortie vélo : `0,91 × (fcmax − 5)`) ;
+  - course : `fcsRun = 0,92 × FCmax course` (sans course : `0,92 × (fcmax + 5)`).
+- **Sans Strava** : dès que l'âge est connu (demandé à l'étape Niveau si la nutrition est désactivée, sinon à l'étape Profil nutrition), FC max = **208 − 0,7 × âge** (Tanaka 2001), et les deux seuils en découlent par les mêmes formules (`fromAge`).
+- **Garde-fou** : si la FC max Strava est plus de 12 bpm sous la valeur liée à l'âge, l'étape Niveau prévient (zones probablement trop basses si aucun effort à fond récent) et propose « Utiliser X bpm ». On ne remplace jamais une valeur mesurée sans le demander.
+- Valeurs par défaut (aucune donnée) : `DEFAULT_FCS = 172`, `DEFAULT_FCMAX = 190`, seuil course = seuil vélo + 6 (`RUN_FCS_OFFSET`, `fcsRunOf`). L'utilisateur peut tout corriger (FC max, seuil vélo, seuil course, repos) dans Profil.
 
 ---
 
-## 1.3 Zones de FC (`zonesFor`)
+## 1.3 Zones de FC (`zonesFor`, `hrZones`, `zonesOf`)
 
-Les 5 zones sont en **% de la FCS** :
+Les 5 zones sont en **% de la FCS du sport**, avec les bornes de Friel propres à chaque sport :
 
-| Zone | Bas | Haut | Ressenti |
+| Zone | Vélo | Course | Ressenti |
 |---|---|---|---|
-| Z1 récupération | 0 | 81 % | très facile |
-| Z2 endurance | 81 % | 89,5 % | on parle en phrases |
-| Z3 tempo | 89,5 % | 94 % | phrases courtes |
-| Z4 seuil | 94 % | 100 % | dur mais tenable |
-| Z5 VO2max | 100 % | — | quelques mots |
+| Z1 récupération | < 81 % | < 85 % | très facile |
+| Z2 endurance | 81–89,5 % | 85–90 % | on parle en phrases |
+| Z3 tempo | 89,5–94 % | 90–95 % | phrases courtes |
+| Z4 seuil | 94–100 % | 95–100 % | dur mais tenable |
+| Z5 VO2max | ≥ 100 % | ≥ 100 % | quelques mots |
 
-Exemple avec FCS = 172 : Z1 < 139 · Z2 139–153 · Z3 154–161 · Z4 162–171 · Z5 ≥ 172 bpm.
+Exemple, seuil vélo 168 / course 175 : vélo Z2 136–149, Z3 150–157 ; course Z2 149–157, Z3 158–165 bpm. Avec les zones vélo, un footing en course serait jugé trop haut dès 155 bpm.
+
+`hrZones(fcs, fcsRun)` renvoie les zones vélo (tableau) avec les zones course dans `.run` ; chaque écran prend celles de son sport avec `zonesOf(zones, sport)` (stats, review, fiche séance, fiche activité, séance perso). La natation n'a pas de zones FC (voir `05`, allures CSS).
 
 `zoneRange("Z1–Z2", zones)` transforme une cible de séance en plage lisible (« < 154 bpm »), `zoneIndex(hr, zones)` donne la zone d'une FC.
 

@@ -53,10 +53,24 @@ export const ZONE_DEFS = [
 ]
 export const ZONE_COLORS = ['#7d8da8', '#3fbf7f', '#e6c229', '#f08a24', '#e5484d']
 
-export function zonesFor(fcs) {
-  const los = ZONE_DEFS.map((z) => Math.round(fcs * z.lo))
+// Course (Friel) : bornes plus serrées autour d'une FC au seuil plus haute qu'à vélo
+const RUN_LO = [0, 0.85, 0.9, 0.95, 1.0]
+// La FC au seuil en course est en général 5 à 10 bpm plus haute qu'à vélo
+export const RUN_FCS_OFFSET = 6
+export function zonesFor(fcs, sport = 'bike') {
+  const los = ZONE_DEFS.map((z, i) => Math.round(fcs * (sport === 'run' ? RUN_LO[i] : z.lo)))
   return ZONE_DEFS.map((z, i) => ({ ...z, bpmLo: los[i], bpmHi: i < los.length - 1 ? los[i + 1] : 250 }))
 }
+// Zones vélo (tableau) qui portent les zones course dans `.run` : chaque écran prend celles de son sport
+export function hrZones(fcs, fcsRun) {
+  const z = zonesFor(fcs)
+  z.run = zonesFor(fcsRun || fcs + RUN_FCS_OFFSET, 'run')
+  return z
+}
+export const zonesOf = (zones, sport) => (sport === 'run' && zones?.run ? zones.run : zones)
+export const fcsRunOf = (settings) => +settings?.fcsRun || (+settings?.fcs || DEFAULT_FCS) + RUN_FCS_OFFSET
+// FC max théorique selon l'âge (Tanaka 2001)
+export const tanaka = (age) => (+age > 0 ? Math.round(208 - 0.7 * +age) : null)
 // ---------- Zones de puissance (en % de la FTP), mêmes 5 zones que la FC ----------
 // Même forme que les zones FC (bpmLo / bpmHi), mais en watts : le moteur de review les lit pareil
 export const POWER_DEFS = [0, 0.56, 0.76, 0.91, 1.06]

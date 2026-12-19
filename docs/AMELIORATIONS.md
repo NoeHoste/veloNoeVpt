@@ -10,7 +10,7 @@ Relecture complète de `docs/01` à `docs/09`, comparée à ce que disent aujour
 
 Chaque point a un identifiant (`A1`, `B3`…), une priorité et l'endroit à modifier.
 
-> **Fait le 19/12/2026** : étape 1 (G1, E1, C3, F4, D4, D1) et étape 2 (G2, F1, F5, F3, B3), marqués **[fait]** ci-dessous. Les docs `02` à `07` décrivent le nouveau comportement.
+> **Fait le 19/12/2026** : étape 1 (G1, E1, C3, F4, D4, D1), étape 2 (G2, F1, F5, F3, B3) et étape 3 (D2, A2, A1, E3, F2), marqués **[fait]** ci-dessous. Les docs `01` à `07` décrivent le nouveau comportement.
 
 - **P1** : impact fort sur la justesse ou la sécurité, à faire en premier ;
 - **P2** : amélioration nette pour une partie des utilisateurs ;
@@ -24,13 +24,13 @@ Chaque point a un identifiant (`A1`, `B3`…), une priorité et l'endroit à mod
 |---|---|---|---|
 | G1 | P1 | **[fait]** Dépense d'entraînement comptée deux fois (MET bruts + BMR × facteur) | `nutrition.js` |
 | G2 | P1 | **[fait]** Pas de charge en glucides avant une épreuve > 90 min | `nutrition.js` |
-| A1 | P1 | Zones FC propres à chaque sport (course ≠ vélo), natation à l'allure | `sports.js`, `level.js`, `stats.js` |
-| A2 | P1 | Meilleure estimation de la FCS et de la FC max (âge, FC de repos, efforts réels) | `level.js` |
+| A1 | P1 | **[fait]** Zones FC propres à chaque sport (course ≠ vélo), natation à l'allure | `sports.js`, `level.js`, `stats.js` |
+| A2 | P1 | **[fait]** Meilleure estimation de la FCS et de la FC max (âge, FC de repos, efforts réels) | `level.js` |
 | C1 | P1 | Sortie la plus longue ≤ 110 % de la plus longue des 30 derniers jours (course) | `planGen.js`, `level.js` |
 | C3 | P1 | **[fait]** Part de la sortie longue marathon trop grosse (jusqu'à 60 % de la semaine) | `planGen.js`, `goals.js` |
 | H1 | P1 | Plan adaptatif : séances manquées, charge réelle, fatigue | `planGen.js`, `planStore.js`, `stats.js` |
 | F1 | P1 | **[fait]** Sodium absent du ravito | `fueling.js`, `sports.js` |
-| F2 | P2 | Eau à 550 / 450 ml/h fixe : à caler sur le poids, la chaleur et le taux de sudation | `fueling.js`, `nutrition.js` |
+| F2 | P2 | **[fait]** Eau à 550 / 450 ml/h fixe : à caler sur le poids, la chaleur et le taux de sudation | `fueling.js`, `nutrition.js` |
 | B1 | P2 | Allure Strava médiane → VDOT trop fragile (trail, côtes, fractionné) | `goals.js`, `level.js` |
 | B2 | P2 | Allures qui accélèrent chaque semaine sans preuve de progrès | `goals.js`, `planGen.js` |
 | B3 | P2 | **[fait]** Prédiction marathon de VDOT trop optimiste pour les petits volumes | `goals.js` |
@@ -38,7 +38,7 @@ Chaque point a un identifiant (`A1`, `B3`…), une priorité et l'endroit à mod
 | A4 | P2 | Tests de terrain réguliers dans le plan (FTP, 5 km/VMA, CSS) | `planGen.js` |
 | E1 | P2 | **[fait]** Récup entre blocs au seuil en course trop longue (4 min) | `planGen.js` |
 | E2 | P2 | Séance 30/15 (Rønnestad) et sweet spot à vélo | `planGen.js`, `sports.js` |
-| E3 | P2 | Allures cibles en natation (CSS) | `planGen.js` |
+| E3 | P2 | **[fait]** Allures cibles en natation (CSS) | `planGen.js` |
 | F3 | P2 | **[fait]** Caféine en mg/kg et pas tard le soir | `fueling.js` |
 | F4 | P2 | **[fait]** Prises toutes les 40 min à vélo : trop espacées au-delà de 60 g/h | `fueling.js` |
 | F5 | P2 | **[fait]** Jusqu'à 90 g/h au-delà de 2 h 30 (glucose + fructose, intestin entraîné) | `planGen.js` (`carbsFor`) |
@@ -49,7 +49,7 @@ Chaque point a un identifiant (`A1`, `B3`…), une priorité et l'endroit à mod
 | I1 | P2 | Review des fractionnés en course jugée à l'allure, pas seulement à la FC | `reviewCore.js`, `reviewSpec.js` |
 | I2 | P2 | Associer une activité faite la veille ou le lendemain à la séance prévue | `stats.js` |
 | D1 | P2 | **[fait]** Récup après un marathon trop courte | `planGen.js` (`sportCtx`) |
-| D2 | P2 | Âge et sexe demandés à tous (récup des masters, FC max) | onboarding, `setup.js` |
+| D2 | P2 | **[fait]** Âge et sexe demandés à tous (récup des masters, FC max) | onboarding, `setup.js` |
 | D3 | P3 | Pas de jours de course consécutifs pour les débutants, au moins 1 jour de repos | `planGen.js` (`penalty`) |
 | D4 | P3 | **[fait]** Activation la veille de l'épreuve (vélo, course) | `planGen.js` (`buildRace`) |
 | … | P3 | Points de finesse détaillés dans chaque section | |
@@ -58,7 +58,7 @@ Chaque point a un identifiant (`A1`, `B3`…), une priorité et l'endroit à mod
 
 ## A. Niveau, FC et zones (`docs/01`)
 
-### A1 (P1) : zones FC propres à chaque sport
+### A1 (P1) : zones FC propres à chaque sport **[fait]** (`hrZones` / `zonesOf`, seuil course dans `settings.fcsRun`)
 
 **Constat** : une seule FCS et les mêmes pourcentages (Z2 = 81–89,5 % de la FCS) pour le vélo et la course. La natation est aussi décrite en zones FC (« seuil Z4 »).
 
@@ -74,7 +74,7 @@ Chaque point a un identifiant (`A1`, `B3`…), une priorité et l'endroit à mod
 - `stats.js`, `reviewSpec.js`, `nutrition.js` (MET selon la zone), `customType` : passer la bonne table selon le sport.
 - Natation : retirer les cibles FC des séances, afficher allure aux 100 m + ressenti (voir E3).
 
-### A2 (P1) : FC max et FCS mieux estimées
+### A2 (P1) : FC max et FCS mieux estimées **[fait en partie]** : Tanaka, garde-fou, seuil par sport. **Reste** : FCS mesurée sur les streams (point 3), usage de la FC de repos (avec H1) et affichage de la source de chaque valeur
 
 **Constat** (vu dans le code) : `fcs = fcmax × 0,91`, FC max = 2e plus haute FC max de Strava. Sans Strava : 172 / 190 pour tout le monde. La FC de repos est saisie dans Profil (`settings.restHr`) mais **utilisée nulle part**.
 
@@ -228,7 +228,7 @@ Bonnes consignes dans l'ensemble. À ajouter :
 - semi et cyclo ≥ 5 h : 0,5 → 0,8, pas de séance dure la 1re semaine ;
 - 5–10 km, natation : comme aujourd'hui.
 
-### D2 (P2) : âge et sexe pour tout le monde
+### D2 (P2) : âge et sexe pour tout le monde **[fait]** (étape Niveau si la nutrition est désactivée, blocs 2 + 1 cochés par défaut dès 50 ans)
 
 **Constat** : l'âge et le sexe ne sont demandés qu'à l'étape Nutrition. Le plan ne les utilise pas.
 
@@ -273,7 +273,7 @@ Bonnes consignes dans l'ensemble. À ajouter :
 - **Sweet spot** (88–94 % de la FTP, haut de Z3) : très efficace par heure d'entraînement pour monter la FTP. Nouveau type `ss` (ou variante du tempo) : 2 × 15 → 3 × 15 → 2 × 20 → 2 × 30 min. Le proposer en Base et en Développement aux objectifs `power`, `event` et quand le volume vélo est < 6 h/sem.
 - VO2 niveaux 1–2 : `5 × 3` répété deux semaines d'affilée → remplacer la 3e valeur par `4 × 4`.
 
-### E3 (P2) : allures en natation
+### E3 (P2) : allures en natation **[fait]** (CSS saisie ou estimée, `swimPace` sur les étapes)
 
 **Constat** : les séances de natation ont des distances et des récups, mais pas d'allure cible (seulement des zones FC, voir A1).
 
@@ -311,7 +311,7 @@ Ajouter `pace` (s/100 m) sur les étapes, comme en course.
 - `fuelFor` : cible `na = 400 mg/h` (600 si chaleur, voir F2) pour les séances ≥ 1 h 30 ; vérifier que l'iso et les gels couvrent, sinon ajouter des pastilles dans les bidons d'eau ou des gélules dans `pack`.
 - Afficher le sodium dans le bloc Ravito.
 
-### F2 (P2) : eau individualisée
+### F2 (P2) : eau individualisée **[fait]**, avec la météo choisie à la main (chips) ; l'option Open-Meteo automatique reste à faire
 
 **Constat** : 550 ml/h à vélo, 450 ml/h en course pour tout le monde.
 
@@ -502,7 +502,7 @@ Technique : une fonction pure `adaptWeek(plan, stats, setup, weekStart)` dans `p
 
 1. **[fait le 19/12/2026]** **Corrections rapides et sûres** : G1 (MET nets), E1 (récup au seuil), C3 (plafond de la longue), F4 (fréquence des prises), D4 (activation la veille), D1 (récup post-épreuve).
 2. **[fait le 19/12/2026]** **Épreuve** : G2 (charge en glucides, petit-déjeuner du Jour J), F1 (sodium), F5 (débit et intestin), F3 (caféine), B3 (prédiction marathon).
-3. **Repères personnels** : D2 (âge, sexe), A2 (FC max, FCS), A1 (zones par sport), E3 (allures natation), F2 (eau).
+3. **[fait le 19/12/2026]** **Repères personnels** : D2 (âge, sexe), A2 (FC max, FCS), A1 (zones par sport), E3 (allures natation), F2 (eau).
 4. **Mesures** : A3 (FTP par la courbe de puissance), B1 (meilleurs efforts Strava), A4 (tests), C1 (sortie la plus longue sur 30 jours), G3, G4, G5, G6.
 5. **Adaptation** : H1 (charge, forme, règles), B2 (paliers validés), I1, I2.
 

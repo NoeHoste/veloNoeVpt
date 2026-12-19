@@ -134,14 +134,20 @@ export default function Profile({ setup, plan, week, connected, athlete, activit
 
       <section className="card">
         <div className="sec-head"><h2>Fréquence cardiaque</h2></div>
-        <div className="tiles three">
-          <label className="tile input-tile" style={{ '--c': 'var(--bad)' }}><span>FC au seuil</span><input inputMode="numeric" value={settings.fcs || ''} onChange={(e) => setSettings({ ...settings, fcs: +e.target.value || '', manual: true })} /><small>bpm</small></label>
+        <div className="tiles two">
           <label className="tile input-tile" style={{ '--c': 'var(--bad)' }}><span>FC max</span><input inputMode="numeric" value={settings.fcmax || ''} onChange={(e) => setSettings({ ...settings, fcmax: +e.target.value || '', manual: true })} /><small>bpm</small></label>
           <label className="tile input-tile" style={{ '--c': 'var(--bad)' }}><span>Au repos</span><input inputMode="numeric" value={settings.restHr ?? ''} placeholder="52" onChange={(e) => setSettings({ ...settings, restHr: e.target.value ? +e.target.value : undefined })} /><small>bpm</small></label>
+          {(setup.sports.includes('bike') || !setup.sports.includes('run')) && <label className="tile input-tile" style={{ '--c': 'var(--bike)' }}><span>Seuil vélo</span><input inputMode="numeric" value={settings.fcs || ''} onChange={(e) => setSettings({ ...settings, fcs: +e.target.value || '', manual: true })} /><small>bpm</small></label>}
+          {setup.sports.includes('run') && <label className="tile input-tile" style={{ '--c': 'var(--run)' }}><span>Seuil course</span><input inputMode="numeric" value={settings.fcsRun || ''} placeholder={String(zones.run?.[4]?.bpmLo || '')} onChange={(e) => setSettings({ ...settings, fcsRun: +e.target.value || '', manual: true })} /><small>bpm</small></label>}
         </div>
-        <div className="zone-list">
-          {zones.map((z, i) => <div key={z.id} className="zone-row" style={{ '--z': ZONE_COLORS[i] }}><b>{z.id}</b><span>{z.feel}</span><span className="muted">{zoneLabel(z, i)}</span></div>)}
-        </div>
+        {[['bike', 'Vélo', zones], ['run', 'Course', zones.run]].filter(([sp]) => setup.sports.includes(sp) || (sp === 'bike' && !setup.sports.includes('run'))).map(([sp, label, zs], _, all) => (
+          <div key={sp}>
+            {all.length > 1 && <div className="group-head">{label}</div>}
+            <div className="zone-list">
+              {zs.map((z, i) => <div key={z.id} className="zone-row" style={{ '--z': ZONE_COLORS[i] }}><b>{z.id}</b><span>{z.feel}</span><span className="muted">{zoneLabel(z, i)}</span></div>)}
+            </div>
+          </div>
+        ))}
       </section>
 
       {setup.sports.includes('bike') && (

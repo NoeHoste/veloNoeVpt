@@ -57,11 +57,18 @@ export function evaluateLevels(activities, today = todayISO()) {
     }
     out[sport] = { ...r, n: clamp(n, 1, 4), source: 'strava' }
   }
-  // FC max observée (sports d'endurance) → estimation de la FC au seuil
-  const hrs = recent.filter((a) => ['bike', 'run'].includes(sportOf(a)) && a.max_hr).map((a) => a.max_hr).sort((a, b) => b - a)
-  const fcmax = hrs.length >= 3 ? Math.round(hrs[1]) : null // 2e valeur : écarte un pic aberrant
+  // FC max observée par sport → FC au seuil par sport. À vélo, la FC max et la FC au seuil sont
+  // en général 5 à 10 bpm plus basses qu'en course (moins de masse musculaire engagée).
+  const maxOf = (sp) => {
+    const hrs = recent.filter((a) => sportOf(a) === sp && a.max_hr).map((a) => a.max_hr).sort((a, b) => b - a)
+    return hrs.length >= 3 ? Math.round(hrs[1]) : null // 2e valeur : écarte un pic aberrant
+  }
+  const mb = maxOf('bike'), mr = maxOf('run')
+  const fcmax = mb || mr ? Math.max(mb || 0, mr || 0) : null
+  const fcs = fcmax ? Math.round(0.91 * (mb || fcmax - 5)) : null
+  const fcsRun = fcmax ? Math.round(0.92 * (mr || fcmax + 5)) : null
   const pw = estimateFtp(recent)
-  return { levels: out, fcmax, fcs: fcmax ? Math.round(fcmax * 0.91) : null, count: recent.length, ftp: pw.ftp, powerRides: pw.rides }
+  return { levels: out, fcmax, fcs, fcsRun, fcmaxBike: mb, fcmaxRun: mr, count: recent.length, ftp: pw.ftp, powerRides: pw.rides }
 }
 
 // Estimation de la FTP à partir de la puissance normalisée des sorties avec capteur

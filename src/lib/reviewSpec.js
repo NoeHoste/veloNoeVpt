@@ -1,11 +1,12 @@
 // Ce que chaque séance du plan attend, pour la review (vélo et course)
 import { getPlan, sessionsOn } from './planStore'
 import { localDate, addDays, sportOf } from './stats'
-import { isKey } from '../data/sports'
+import { isKey, zonesOf } from '../data/sports'
 
 // pz : zones de puissance (vélo aux watts) → plafond en watts au lieu de la FC
 export function specFor(s, zones, pz) {
   if (!s) return null
+  zones = zonesOf(zones, s.sport)
   // Séance perso : le plafond de FC est le haut de la plage choisie par l'utilisateur
   if (s.custom && s.hr) {
     const sp = specFor({ ...s, custom: false }, zones, pz)

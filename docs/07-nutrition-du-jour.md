@@ -137,7 +137,7 @@ Puis : +0,5 si séance dure · + glucides de la muscu (tableau 7.3) · **+1 si u
 ```
 eau = base + pendant + après
 base    = max(1800, 30 ml × poids)            (arrondi à 50 ml)
-pendant = somme des besoins en eau des séances (fuelFor : 550 ml/h vélo, 450 ml/h course)
+pendant = somme des besoins en eau des séances (fuelFor : selon le poids, la météo ou le test de sudation)
           sinon 500 ml par heure d'entraînement
 après   = 300 ml par heure d'entraînement
 ```

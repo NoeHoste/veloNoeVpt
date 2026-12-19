@@ -171,11 +171,12 @@ Dépendances : React et `@anthropic-ai/sdk` (chargé seulement au moment d'une a
 | `detail.<id>` | détail d'une activité (ActivityDetail) |
 | `bins` | streams réduits pour la review, 25 activités max (LRU) |
 | `rpe`, `rvhist` | ressenti et métriques de review |
-| `settings` | `{fcs, fcmax, restHr, manual?, fromStrava?, basis: 'hr'|'power', ftp}` (`basis` = référence d'intensité à vélo) |
+| `settings` | `{fcs (seuil vélo), fcsRun (seuil course), fcmax, restHr, manual?, fromStrava?, fromAge?, basis: 'hr'|'power', ftp}` (`basis` = référence d'intensité à vélo) |
 | `excluded` | ids d'activités exclues du suivi |
 | `nutri.profile` | profil nutrition (poids, taille, âge, sexe, métier, objectif, rythme, collation) |
 | `nutri.weights`, `nutri.gym`, `nutri.calc`, `nutri.favs`, `nutri.log` | poids, muscu forcée par jour, calculateur, favoris, journal (180 j) |
 | `ai.key` | clé API Anthropic (secret : jamais ailleurs) |
+| `heat` | météo prévue par date (`cool`, `hot`, `vhot` ; doux par défaut) pour l'eau et le sodium du ravito |
 
 Photos des repas : IndexedDB `velonoevpt-photos`. Les anciennes clés du plan 12 semaines (`tests`, `checkins`, `fuel`) ne sont plus utilisées.
 
@@ -191,7 +192,7 @@ Photos des repas : IndexedDB `velonoevpt-photos`. Les anciennes clés du plan 12
 
 - Produits : `FUEL_PRESETS` (iso, gels 20/30/45, gels caféinés 30/45 (`caf: true`, `mg`), barres 20/40, pastille d'électrolytes et gélule de sel (`kind: 'salt'`, `na`)), activés et dosés par l'utilisateur (`setup.fuel.items`, `fuelProducts`). Pour l'iso, `g` = glucides max par bidon. `setup.fuel.gf` : produits glucose + fructose.
 - Bidons : `setup.fuel.bottles` = **inventaire libre** de ce qu'on a chez soi (`owned: [{ml, n}]`, ex. 1 × 500 + 3 × 750) + nombre max emporté par sortie (`max`) ; idem `flasks` pour la course. Saisie dans `BottleEditor` (Onboarding). `bottleCfg` lit aussi les anciens formats `{n, sizes}` et `{n, ml}`.
-- `fuelFor(session, setup)` : besoin en eau (550 ml/h vélo, 450 course), bidons emportés choisis pour chaque séance parmi l'inventaire (au plus `max`, la combinaison la plus légère qui couvre le besoin à 75 ml près, sinon celle qui en couvre le plus), bidons à remplir en route, iso ~55 % des glucides (tout si < 2 h), prises toutes les 25 min au-delà de 50 g/h, sinon 30 min, solides en début et gels en fin, gel imposé avant les séances dures (caféiné s'il y en a), caféine dans un budget de 3 mg/kg (6 le jour J, 400 mg max) et seulement dans le dernier 40 % d'une séance d'au moins 1 h 15, sodium 400 mg/h dès 1 h 30 (iso, pastilles, gélules). Renvoie `{bottles, refill, intakes, total, target, perHour, pack, short, noProducts, na, cafLeft…}`.
+- `fuelFor(session, setup)` : besoin en eau (7,5 ml/kg/h vélo, 6,5 course, ou 80 % du test de sudation `setup.fuel.sweat`, × météo `HEAT`), bidons emportés choisis pour chaque séance parmi l'inventaire (au plus `max`, la combinaison la plus légère qui couvre le besoin à 75 ml près, sinon celle qui en couvre le plus), bidons à remplir en route, iso ~55 % des glucides (tout si < 2 h), prises toutes les 25 min au-delà de 50 g/h, sinon 30 min, solides en début et gels en fin, gel imposé avant les séances dures (caféiné s'il y en a), caféine dans un budget de 3 mg/kg (6 le jour J, 400 mg max) et seulement dans le dernier 40 % d'une séance d'au moins 1 h 15, sodium 400 mg/h dès 1 h 30 (iso, pastilles, gélules). Renvoie `{bottles, refill, intakes, total, target, perHour, pack, short, noProducts, na, cafLeft…}`.
 
 ## Review des séances (`reviewCore.js`, `reviewSpec.js`, `Review.jsx`)
 
@@ -296,6 +297,7 @@ Photos des repas : IndexedDB `velonoevpt-photos`. Les anciennes clés du plan 12
 - **Ajouter un split ou un type de séance de muscu** : `GYM_SPLITS` / `GYM_DAYS` dans `data/sports.js`. Les séances de muscu n'ont volontairement pas d'exercices (`steps: []`) : l'utilisateur fait ses propres séances, l'app ne donne que le type et la durée.
 - **Ajouter un produit de ravito** : `FUEL_PRESETS` dans `data/sports.js` ; la logique est dans `fueling.js`.
 - **Changer l'évaluation du niveau** : `lib/level.js` (aussi `estimateFtp` : meilleure puissance normalisée corrigée par la durée, 2e valeur ; la FTP du profil Strava `strava.athlete.ftp` passe devant).
+- **Zones FC** : `zonesFor(fcs, sport)` (bornes de Friel vélo / course), `hrZones` met les zones course dans `zones.run`, `zonesOf(zones, sport)` choisit ; FC max selon l'âge `tanaka`. Natation : allures CSS (`cssOf`), pas de zones FC.
 - **Réglage cardio / watts et FTP** : `PowerSettings.jsx` (onboarding, étape Niveau, et Profil). Affichage des plages : `zoneRange(target, zones)` dans `data/sports.js`.
 - **Changer ce qu'une séance attend dans la review** : `reviewSpec.js` (notation : `reviewCore.js`, partagé).
 - **Changer le calcul des calories, macros ou de l'eau** : `dayNeeds` dans `nutrition.js`.

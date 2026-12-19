@@ -1,7 +1,7 @@
 // Séance perso : l'utilisateur choisit le sport, la distance, la durée estimée et sa plage de FC,
 // puis le jour. Si une séance est déjà prévue ce jour-là, on lui demande s'il faut la remplacer.
 import { useMemo, useState } from 'react'
-import { SPORTS, ENDURANCE, KIND, ZONE_COLORS, fmtMin, nb } from '../data/sports'
+import { SPORTS, ENDURANCE, KIND, ZONE_COLORS, fmtMin, nb, zonesOf } from '../data/sports'
 import { ddmm, todayISO } from '../lib/stats'
 import { buildCustom, customMinutes } from '../lib/planGen'
 import { putCustom } from '../lib/planStore'
@@ -18,9 +18,10 @@ function zoneHr(zones, i) {
   return [zones[i].bpmLo, zones[i].bpmHi - 1]
 }
 
-export function CustomForm({ initial, date: date0, plan, setup, zones, onSave, onCancel }) {
+export function CustomForm({ initial, date: date0, plan, setup, zones: allZones, onSave, onCancel }) {
   const mine = ENDURANCE.filter((x) => setup.sports?.includes(x))
   const [sport, setSport] = useState(initial?.sport || mine[0] || 'bike')
+  const zones = zonesOf(allZones, sport)
   const [title, setTitle] = useState(initial?.title || '')
   const [date, setDate] = useState(initial?.date || date0 || todayISO())
   const swim = sport === 'swim'

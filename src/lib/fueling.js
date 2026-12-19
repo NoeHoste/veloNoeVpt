@@ -1,11 +1,27 @@
 // Ravito d'une séance calculé avec les produits de l'utilisateur :
 // bidons (iso dosé selon le besoin), gels, barres… une prise toutes les 25–30 min.
 import { fuelProducts, bottleCfg, ownedBottles } from './setup'
-import { load } from './storage'
+import { load, save } from './storage'
 import { ISO_NA_PER_G } from '../data/sports'
 
+// Météo prévue pour une séance (par date) : change l'eau et le sodium
+export const HEAT = {
+  cool: { label: 'Frais', hint: '< 15 °C', w: 0.8, na: 0.75 },
+  mild: { label: 'Doux', hint: '15–24 °C', w: 1, na: 1 },
+  hot: { label: 'Chaud', hint: '25–30 °C', w: 1.25, na: 1.5 },
+  vhot: { label: 'Très chaud', hint: '> 30 °C', w: 1.45, na: 2 }
+}
+export const getHeat = (date) => load('heat', {})[date] || 'mild'
+export const setHeat = (date, k) => { const all = load('heat', {}); if (k === 'mild') delete all[date]; else all[date] = k; save('heat', all) }
+// Taux de sudation mesuré (ml/h) : (poids avant − poids après) × 1000 + bu, ramené à l'heure
+const dec = (v) => parseFloat(String(v ?? '').replace(',', '.')) || 0
+export const sweatRate = (t) => {
+  const [before, after, drunk, min] = [t.before, t.after, t.drunk, t.min].map(dec)
+  return before > 0 && after > 0 && min > 0 ? Math.round(((before - after) * 1000 + drunk) / (min / 60)) : null
+}
+
 // Poids pour doser la caféine (profil nutrition s'il existe, sinon 70 kg)
-const bodyWeight = () => +load('nutri.profile', {})?.weight || 70
+const bodyWeight = () => parseFloat(String(load('nutri.profile', {})?.weight ?? '').replace(',', '.')) || 70
 
 export const fmtClock = (m) => `${Math.floor(m / 60)}:${String(Math.round(m % 60)).padStart(2, '0')}`
 const round5 = (v) => Math.round(v / 5) * 5
@@ -38,7 +54,12 @@ export function fuelFor(session, setup) {
   let cafMg = Math.min(400, (session.type === 'race' ? 6 : 3) * w)
   const gels = solids.filter((p) => p.kind === 'gel').sort((a, b) => a.g - b.g)
   const h = min / 60
-  const rate = sport === 'bike' ? 550 : 450
+  // Eau : ~7,5 ml/kg/h à vélo, 6,5 en course (ou 80 % du taux de sudation mesuré), +10 % en séance dure,
+  // corrigé par la météo ; le but est de perdre au plus ~2 % du poids, sans boire plus que ce qu'on perd
+  const heat = getHeat(session.date), hf = HEAT[heat] || HEAT.mild
+  const sweat = +setup.fuel?.sweat?.[sport]
+  const base = sweat ? sweat * 0.8 : (sport === 'bike' ? 7.5 : 6.5) * w
+  const rate = Math.round(Math.max(300, Math.min(1000, base * (session.hard ? 1.1 : 1) * hf.w)) / 10) * 10
   const fluid = Math.round((rate * h) / 50) * 50
   const cfg = sport === 'bike' ? setup.fuel?.bottles : setup.fuel?.flasks
   const maxCarry = bottleCfg(cfg).max
@@ -134,8 +155,8 @@ export function fuelFor(session, setup) {
   // Sodium : ~400 mg/h à partir de 1 h 30 (on en perd 0,5 à 1,5 g par litre de sueur ;
   // boire beaucoup d'eau sans sel sur une longue sortie expose à l'hyponatrémie)
   let na = null
-  if (min >= 90) {
-    const target = Math.round(400 * h / 50) * 50
+  if (min >= 90 || (min >= 60 && hf.na > 1)) {
+    const target = Math.round(400 * hf.na * h / 50) * 50
     const fromIso = Math.round(dose * isoCount * ISO_NA_PER_G + (refill?.isoCount || 0) * dose * ISO_NA_PER_G)
     let got = fromIso, tabs = 0, caps = 0
     const tab = salts.find((x) => x.form === 'tab'), cap = salts.find((x) => x.form === 'cap')
@@ -149,6 +170,6 @@ export function fuelFor(session, setup) {
   return {
     sport, fluid, rate, bottles, refill, dose, isoCarbs, intakes, total, target: carbs,
     perHour: h ? Math.round(total / h) : 0, pack, sip: Math.round(((rate / 60) * 15) / 10) * 10,
-    noProducts: !solids.length && !iso, short: carbs - total > 15, na, cafLeft: Math.round(cafMg)
+    heat, sweat: !!sweat, naRate: Math.round(400 * hf.na), noProducts: !solids.length && !iso, short: carbs - total > 15, na, cafLeft: Math.round(cafMg)
   }
 }

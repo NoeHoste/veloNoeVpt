@@ -124,6 +124,17 @@ Somme des étapes : `minutes × 60 ÷ allure` (milieu de la plage de l'étape ; 
 - **Seuil** : 8×100 → 6×150 → 5×200 → 4×300 (20–30 s de récup) ; **Vitesse** : 12×50 → 10×100 → 8×100 → 6×150. Débutant : répétitions × 0,7. Le reste en pull-buoy.
 - **Endurance / longue / récup** : n × 200 m, ou un bloc continu pour la nage longue.
 - Durée affichée = `distance ÷ 100 × allure × 1,25 ÷ 60`.
+- **Allures aux 100 m** (`swimPace` sur les étapes) à partir de l'allure seuil **CSS** (`cssOf`) : saisie à l'étape Niveau (test 400 m puis 200 m : `CSS = (T400 − T200) ÷ 2`), sinon allure d'endurance (Strava ou niveau) − 8 s.
+
+  | Bloc | Allure |
+  |---|---|
+  | seuil | CSS + 0 à 3 s |
+  | vitesse | CSS − 6 à − 3 s |
+  | endurance, nage longue, pull-buoy | CSS + 8 à 12 s |
+  | 100 m souples (technique) | CSS + 10 à 14 s |
+  | récupération | CSS + 14 à 20 s |
+
+  Dans l'eau, la FC est 10 à 15 bpm plus basse et presque impossible à lire : la fiche donne l'allure, pas de plage de bpm.
 
 ---
 

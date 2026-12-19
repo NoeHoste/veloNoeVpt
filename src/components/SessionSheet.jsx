@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import Ico from './Icons'
-import { SPORTS, KIND, ZONE_COLORS, PHASES, GYM_SPLITS, GYM_DAYS, fmtMin, nb, zoneLabel, zoneRange } from '../data/sports'
+import { SPORTS, KIND, ZONE_COLORS, PHASES, GYM_SPLITS, GYM_DAYS, fmtMin, nb, zoneLabel, zoneRange, zonesOf } from '../data/sports'
 import { dayLong, dayLabel, ddmm, fmtKm, fmtDur, addDays, diffDays, mondayOf } from '../lib/stats'
 import { rebuildSession, EDIT_TYPES } from '../lib/planGen'
 import { replaceSession, moveSession, deleteSession, restoreSession, removeCustom } from '../lib/planStore'
@@ -10,6 +10,7 @@ import SportIcon, { SportLabel } from './SportIcon'
 import Sheet from './Sheet'
 import Tile from './Tile'
 import { paceRange } from '../lib/goals'
+import { fmtPace } from '../lib/level'
 
 const zoneNum = (z) => { const m = String(z || '').match(/Z(\d)(?!.*Z\d)/); return m ? +m[1] : 2 }
 export const STATUS = {
@@ -126,7 +127,7 @@ export default function SessionSheet({ session: s, siblings = [], onSwitch, zone
   const st = STATUS[s.status]
   const isGym = s.sport === 'gym'
   // Vélo aux watts : zones de puissance ; sinon zones FC (pas de zones chiffrées en natation)
-  const zones = s.sport === 'bike' && pzones ? pzones : hrZones
+  const zones = s.sport === 'bike' && pzones ? pzones : zonesOf(hrZones, s.sport)
   const range = (t) => (s.sport === 'swim' ? null : zoneRange(t, zones))
 
   return (
@@ -175,7 +176,7 @@ export default function SessionSheet({ session: s, siblings = [], onSwitch, zone
               const n = zoneNum(x.zone)
               return (
                 <li key={i} style={{ '--z': ZONE_COLORS[n - 1] }}>
-                  <div className="ss-step-top"><b>{x.label}</b><span>{x.min ? fmtMin(x.min) : x.dist ? `${x.dist} m` : ''} · <em>{x.zone}</em>{x.pace ? <span className="ss-pace"> · {paceRange(x.pace)}</span> : !s.custom && range(x.zone) && <span className="muted"> · {range(x.zone)}</span>}</span></div>
+                  <div className="ss-step-top"><b>{x.label}</b><span>{x.min ? fmtMin(x.min) : x.dist ? `${x.dist} m` : ''} · <em>{x.zone}</em>{x.pace ? <span className="ss-pace"> · {paceRange(x.pace)}</span> : x.swimPace ? <span className="ss-pace"> · {fmtPace(x.swimPace[0])}–{fmtPace(x.swimPace[1])}{'\u00a0'}/100{'\u00a0'}m</span> : !s.custom && range(x.zone) && <span className="muted"> · {range(x.zone)}</span>}</span></div>
                   {x.note && <div className="muted small">{x.note}</div>}
                 </li>
               )
@@ -207,7 +208,7 @@ export default function SessionSheet({ session: s, siblings = [], onSwitch, zone
           </div>
         </div>
       )}
-      {s.sport === 'swim' && <p className="tip">En natation, fie-toi aux sensations : Z2 = tu pourrais nager longtemps, Z4 = soutenu et régulier, Z5 = rapide.</p>}
+      {s.sport === 'swim' && <p className="tip">En natation, la FC est peu fiable : suis les allures aux 100{'\u00a0'}m (calculées depuis ton allure seuil, la CSS) et tes sensations. Z2 = tu pourrais nager longtemps, Z4 = soutenu et régulier, Z5 = rapide.</p>}
 
       <Fuel session={s} setup={setup} onEdit={onEditFuel} />
 

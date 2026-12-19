@@ -1,4 +1,4 @@
-import { zonesFor, powerZonesFor, zoneIndex, SPORT_IDS } from '../data/sports'
+import { hrZones, zonesOf, powerZonesFor, zoneIndex, SPORT_IDS } from '../data/sports'
 import { todayISO, addDays, mondayOf, diffDays } from './dates'
 import { sportOf } from './level'
 export { todayISO, addDays, diffDays, mondayOf, dayLabel, dayLong, monthLabel, ddmm, weekday } from './dates'
@@ -32,8 +32,8 @@ export function activityZones(a, hist, zones) {
 
 const emptyBy = () => Object.fromEntries(SPORT_IDS.map((s) => [s, { n: 0, km: 0, m: 0, min: 0 }]))
 
-export function computeStats({ activities, excluded = [], hists = {}, fcs, ftp, power, plan }) {
-  const zones = zonesFor(fcs)
+export function computeStats({ activities, excluded = [], hists = {}, fcs, fcsRun, ftp, power, plan }) {
+  const zones = hrZones(fcs, fcsRun) // zones vélo, zones course dans zones.run
   // Zones de puissance (vélo), seulement si l'utilisateur s'entraîne aux watts
   const pzones = power ? powerZonesFor(ftp) : null
   const today = todayISO()
@@ -81,7 +81,7 @@ export function computeStats({ activities, excluded = [], hists = {}, fcs, ftp, 
   // Répartition des zones sur le plan (vélo + course)
   const zoneSum = (list) => {
     const secs = [0, 0, 0, 0, 0]
-    list.forEach((a) => { const z = activityZones(a, hists[a.id], zones); z && z.secs.forEach((s, i) => (secs[i] += s)) })
+    list.forEach((a) => { const z = activityZones(a, hists[a.id], zonesOf(zones, sportOf(a))); z && z.secs.forEach((s, i) => (secs[i] += s)) })
     const total = secs.reduce((s, v) => s + v, 0)
     return { secs, total, share: secs.map((s) => (total ? s / total : 0)) }
   }

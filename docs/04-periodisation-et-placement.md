@@ -13,14 +13,14 @@
 
 ## 4.2 Semaines et phases (`buildWeeks`)
 
-Blocs de 4 semaines : **3 de charge + 1 de récup**.
+Blocs de 4 semaines : **3 de charge + 1 de récup**. Option `setup.blocks = 3` : **2 de charge + 1 de récup** (récup plus fréquente, cochée par défaut à partir de 50 ans, proposée dès 45 ans à l'étape Niveau).
 
-| Position dans le bloc | Charge |
-|---|---|
-| 1 | × 1 |
-| 2 | × 1,08 |
-| 3 | × 1,15 |
-| 4 (Récup) | × 0,68 |
+| Position dans le bloc | Charge (bloc de 4) | Charge (bloc de 3) |
+|---|---|---|
+| 1 | × 1 | × 1 |
+| 2 | × 1,08 | × 1,1 |
+| 3 | × 1,15 | Récup × 0,68 |
+| 4 | Récup × 0,68 | — |
 
 Chaque nouveau bloc ajoute +5 % (`blockLoad = 1 + 0,05 × n° du bloc`), charge plafonnée à 1,3.
 

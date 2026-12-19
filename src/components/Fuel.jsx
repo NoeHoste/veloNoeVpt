@@ -1,7 +1,21 @@
-import { fuelFor, fmtClock, itemsLabel } from '../lib/fueling'
+import { useState } from 'react'
+import { fuelFor, fmtClock, itemsLabel, HEAT, getHeat, setHeat } from '../lib/fueling'
+
+// Météo prévue : change l'eau et le sodium de la séance (gardée par date)
+function HeatPick({ date, onChange }) {
+  const cur = getHeat(date)
+  return (
+    <div className="fuel-row">
+      <span className="fuel-label">Météo prévue</span>
+      <div className="chip-row">{Object.entries(HEAT).map(([k, h]) => <button key={k} className={'chip' + (cur === k ? ' on' : '')} title={h.hint} onClick={() => { setHeat(date, k); onChange() }}>{h.label}</button>)}</div>
+    </div>
+  )
+}
 
 // Bloc « Ravito » d'une séance, calculé avec les produits de l'utilisateur
 export default function Fuel({ session, setup, onEdit }) {
+  const [, bump] = useState(0)
+  const refresh = () => bump((x) => x + 1)
   const f = fuelFor(session, setup)
   if (!f) return null
   if (!f.target) {
@@ -9,6 +23,7 @@ export default function Fuel({ session, setup, onEdit }) {
       <div className="fuel">
         <div className="fuel-head"><h4>Ravito</h4><span className="fuel-total">0 g</span></div>
         <p className="muted small">Séance courte : {f.bottles.length || f.sport === 'bike' ? "de l'eau suffit" : 'pas besoin de boire ni de manger'}. Mange normalement 2–3 h avant.</p>
+        {session.min >= 45 && <HeatPick date={session.date} onChange={refresh} />}
       </div>
     )
   }
@@ -54,7 +69,7 @@ export default function Fuel({ session, setup, onEdit }) {
             <div className="fuel-row">
               <span className="fuel-label">Sodium</span>
               <div className="small">
-                ~{f.na.target}{'\u00a0'}mg à prendre (400{'\u00a0'}mg/h){f.na.fromIso >= f.na.target ? <> : ton iso en apporte assez (~{f.na.fromIso}{'\u00a0'}mg).</> : f.na.fromIso > 0 ? <>, dont ~{f.na.fromIso}{'\u00a0'}mg dans l'iso.</> : '.'}
+                ~{f.na.target}{'\u00a0'}mg à prendre ({f.naRate}{'\u00a0'}mg/h){f.na.fromIso >= f.na.target ? <> : ton iso en apporte assez (~{f.na.fromIso}{'\u00a0'}mg).</> : f.na.fromIso > 0 ? <>, dont ~{f.na.fromIso}{'\u00a0'}mg dans l'iso.</> : '.'}
                 {f.na.tabs > 0 && <> {f.na.tabs} pastille{f.na.tabs > 1 ? 's' : ''} d'électrolytes dans {f.na.tabs > 1 ? 'les bidons' : 'un bidon'} d'eau.</>}
                 {f.na.caps > 0 && <> {f.na.caps} gélule{f.na.caps > 1 ? 's' : ''} de sel, une toutes les ~{f.na.capEvery}{'\u00a0'}min.</>}
                 {f.na.missing && <> <button className="link" onClick={onEdit}>Ajoute des pastilles ou des gélules de sel</button> : ton ravito n'en apporte pas assez.</>}
@@ -64,7 +79,8 @@ export default function Fuel({ session, setup, onEdit }) {
           {f.short && <p className="muted small">Il manque ~{f.target - f.total} g par rapport à l'objectif ({f.target} g) : ajoute un produit ou un bidon d'iso.</p>}
         </>
       )}
-      <p className="muted small">Boire ~{f.rate} ml/h, soit <b>~{f.sip}{'\u00a0'}ml toutes les 15{'\u00a0'}min</b>. Commence à manger tôt, avant d'avoir faim.</p>
+      <HeatPick date={session.date} onChange={refresh} />
+      <p className="muted small">Boire ~{f.rate} ml/h{f.sweat ? ' (d\'après ton test de sudation)' : ''}, soit <b>~{f.sip}{'\u00a0'}ml toutes les 15{'\u00a0'}min</b>. Commence à manger tôt, avant d'avoir faim.</p>
     </div>
   )
 }

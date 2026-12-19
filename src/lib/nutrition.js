@@ -72,7 +72,8 @@ export function resolveGym(date, profile, activities) {
 }
 
 export function dayNeeds(date, profile, activities, excluded, zones, today) {
-  const w = +profile.weight, h = +profile.height, age = +profile.age
+  const dec = (v) => parseFloat(String(v ?? '').replace(',', '.')) || 0
+  const w = dec(profile.weight), h = dec(profile.height), age = dec(profile.age)
   if (!w || !h || !age) return null
   const goal = GOALS[profile.goal] ? profile.goal : 'perf'
   const bmr = 10 * w + 6.25 * h - 5 * age + (profile.sex === 'f' ? -161 : 5)
@@ -221,7 +222,7 @@ export function weightTrend(weights, today) {
 }
 
 export function projection(profile, today) {
-  const w = +profile.weight
+  const w = parseFloat(String(profile.weight ?? '').replace(',', '.')) || 0
   const weeks = Math.max(0, diffDays(today, getPlan().end || addDays(today, 84)) / 7)
   if (!w) return null
   const delta = profile.goal === 'perte' ? -profile.pace * weeks : profile.goal === 'muscle' ? (profile.pace >= 0.5 ? 0.35 : 0.2) * weeks : 0
