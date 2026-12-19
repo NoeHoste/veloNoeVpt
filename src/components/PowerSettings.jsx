@@ -24,9 +24,12 @@ export default function PowerSettings({ settings, setSettings, estimate, showZon
             <input inputMode="numeric" value={settings.ftp || ''} placeholder={proposed ? String(proposed) : 'ex. 230'} onChange={(e) => setSettings({ ...settings, ftp: +e.target.value || '' })} />
           </label>
           <p className="foot-note">
-            {stravaFtp ? `FTP de ton profil Strava : ${stravaFtp} W. ` : estimate?.ftp ? `Estimée à ~${estimate.ftp} W d'après tes sorties avec capteur. ` : ''}
+            {stravaFtp ? `FTP de ton profil Strava : ${stravaFtp} W. ` : estimate?.ftp ? (estimate.src === 'curve' ? `Estimée à ~${estimate.ftp} W d'après tes meilleurs efforts de 8 et 20 min. ` : `Au moins ~${estimate.ftp} W d'après tes sorties avec capteur (minimum probable sans effort à fond récent). `) : ''}
             La FTP est la puissance que tu tiens environ 1 h à fond. Les zones, les séances et la review vélo seront en watts ; la course reste au cardio.
           </p>
+          {settings.ftp && estimate?.src === 'curve' && estimate.ftp >= +settings.ftp + 5 && (
+            <p className="alert small">Nouvelle FTP probable : <b>{estimate.ftp}{'\u00a0'}W</b> (tes meilleurs efforts récents). <button className="link" onClick={() => setSettings({ ...settings, ftp: estimate.ftp })}>Mettre à jour</button></p>
+          )}
           {!settings.ftp && <p className="alert warn small">Indique ta FTP pour calculer tes zones de puissance.</p>}
           {showZones && pz && (
             <div className="zone-list">

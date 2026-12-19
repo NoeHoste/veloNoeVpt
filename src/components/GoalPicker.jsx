@@ -129,7 +129,7 @@ export function RunPaces({ setup, onChange, compact }) {
           </div>
           <TimeField label={`Ton temps sur ${RUN_DISTS.find((d) => Math.abs(d.km - rd) < 0.05)?.long || RUN_DISTS.find((d) => Math.abs(d.km - rd) < 0.05)?.label} (moins de 3 mois)`} sec={lv.raceKm === rd ? lv.raceTime : undefined} placeholder={rd >= 30 ? '3:50:00' : rd >= 15 ? '1:55:00' : rd >= 10 ? '52:00' : '25:00'}
             onChange={(v) => onChange({ raceKm: v ? rd : undefined, raceTime: v })} />
-          <p className="foot-note">{rc.src === 'chrono' ? 'Tes allures sont calculées depuis ce chrono.' : rc.src === 'strava' ? 'Sans chrono, tes allures sont estimées depuis ton allure moyenne Strava.' : 'Sans chrono ni Strava, tes allures sont estimées depuis ton niveau.'}</p>
+          <p className="foot-note">{rc.src === 'chrono' ? 'Tes allures sont calculées depuis ce chrono.' : rc.src === 'effort' ? 'Sans chrono, tes allures sont calculées depuis tes meilleurs efforts Strava (5 km, 10 km…).' : rc.src === 'fc' ? 'Sans chrono, tes allures sont estimées depuis ta FC et ton allure sur tes sorties Strava.' : rc.src === 'strava' ? 'Sans chrono, tes allures sont estimées depuis ton allure moyenne Strava.' : 'Sans chrono ni Strava, tes allures sont estimées depuis ton niveau.'}</p>
         </>
       )}
       <div className="lv-sub">Tes allures d'entraînement</div>

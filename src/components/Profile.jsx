@@ -11,6 +11,7 @@ import SportIcon from './SportIcon'
 import PowerSettings from './PowerSettings'
 import Tile from './Tile'
 import { estimateFtp } from '../lib/level'
+import { ftpFromCurve } from '../lib/measures'
 import { addDays, todayISO } from '../lib/dates'
 import { goalOf, goalTitle, mainRace } from '../lib/goals'
 
@@ -78,12 +79,15 @@ function exportICS(plan, setup) {
   downloadFile('mon-plan.ics', ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//PlanSport//FR', 'CALSCALE:GREGORIAN', ...ev, 'END:VCALENDAR'].join('\r\n'), 'text/calendar')
 }
 
-export default function Profile({ setup, plan, week, connected, athlete, activities, onSync, syncing, lastSync, installPrompt, onInstall, settings, setSettings, zones, onEditPlan, onToggleNutrition, onReset }) {
+export default function Profile({ measures, setup, plan, week, connected, athlete, activities, onSync, syncing, lastSync, installPrompt, onInstall, settings, setSettings, zones, onEditPlan, onToggleNutrition, onReset }) {
   const [cfg, setCfg] = useState(getConfig())
   const [manual, setManual] = useState('')
   const ready = cfg.clientId && cfg.clientSecret
   const update = (k, v) => { const c = { ...cfg, [k]: v.trim() }; setCfg(c); setConfig(c) }
-  const ftpEstimate = useMemo(() => { const from = addDays(todayISO(), -84); return estimateFtp(activities.filter((a) => a.start_local.slice(0, 10) >= from)) }, [activities])
+  const ftpEstimate = useMemo(() => {
+    const from = addDays(todayISO(), -84), e = estimateFtp(activities.filter((a) => a.start_local.slice(0, 10) >= from)), c = ftpFromCurve(measures)
+    return c ? { ...e, ftp: c, src: 'curve' } : { ...e, src: e.ftp ? 'np' : null }
+  }, [activities, measures])
   const products = fuelProducts(setup)
   const race = mainRace(setup, addDays(plan.start, -1))
   const perWeek = setup.sports.reduce((n, sp) => n + (setup.days[sp] || []).length, 0)

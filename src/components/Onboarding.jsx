@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { SPORTS, SPORT_IDS, ENDURANCE, WEEKDAYS, WD_SHORT, LEVELS, GYM_SPLITS, GYM_DAYS, FUEL_PRESETS, fmtMin, tanaka } from '../data/sports'
 import { getSetup, saveSetup, bottleCfg } from '../lib/setup'
 import { sweatRate } from '../lib/fueling'
+import { withMeasures } from '../lib/measures'
 import { generatePlan, planRange, weeklyTarget, volumePreview, goalVolume, cssOf } from '../lib/planGen'
 import { goalOf, goalTitle, raceList } from '../lib/goals'
 import { GoalBlock, goalMissing, RunPaces } from './GoalPicker'
@@ -215,7 +216,7 @@ function Seg({ options, value, onChange }) {
   )
 }
 
-export default function Onboarding({ activities, connected, syncing, onSync, settings, setSettings, onDone, editing, onCancel }) {
+export default function Onboarding({ measures, activities, connected, syncing, onSync, settings, setSettings, onDone, editing, onCancel }) {
   const [s, setS] = useState(getSetup)
   const [p, setP] = useState(getProfile)
   const [step, setStep] = useState(() => load('onb.step', 'welcome'))
@@ -234,7 +235,7 @@ export default function Onboarding({ activities, connected, syncing, onSync, set
   const go = (d) => { const n = steps[idx + d]; if (n) { setStep(n); window.scrollTo(0, 0) } else if (d < 0 && onCancel) onCancel() }
 
   // Évaluation Strava
-  const evalRes = useMemo(() => (activities.length ? evaluateLevels(activities) : null), [activities])
+  const evalRes = useMemo(() => (activities.length ? withMeasures(evaluateLevels(activities), activities, measures, settings) : null), [activities, measures])
   useEffect(() => {
     if (step !== 'levels') return
     const levels = { ...s.levels }
@@ -312,6 +313,9 @@ export default function Onboarding({ activities, connected, syncing, onSync, set
           <div key={sp} className="onb-block">
             <div className="onb-block-head"><SportLabel sport={sp} label={SPORTS[sp].label} /><span className="muted small">{(s.days[sp] || []).length} j / sem.</span></div>
             <DayPicker value={s.days[sp] || []} color={SPORTS[sp].color} onChange={(v) => upd({ days: { ...s.days, [sp]: v } })} />
+            {sp !== 'gym' && s.nutrition !== false && (
+              <div className="field-row" style={{ marginTop: 10 }}><span className="small">D'habitude</span><Seg value={s.time?.[sp] || ''} onChange={(v) => upd({ time: { ...(s.time || {}), [sp]: v } })} options={[['matin', 'Matin'], ['midi', 'Midi'], ['soir', 'Soir']]} /></div>
+            )}
           </div>
         ))}
         {overlap.some((l) => l.length >= 3) && <p className="tip">Certains jours cumulent 3 sports : c'est possible, mais garde au moins un jour de repos complet par semaine.</p>}
@@ -508,7 +512,7 @@ export default function Onboarding({ activities, connected, syncing, onSync, set
             {+p.age >= 45 && (
               <button className={'fuel-item fuel-gf ' + (s.blocks === 3 ? 'on' : '')} style={{ width: '100%' }} onClick={() => upd({ blocks: s.blocks === 3 ? 4 : 3 })}><span className="fuel-tog"><span className="box">{s.blocks === 3 ? '✓' : ''}</span>Semaine de récup toutes les 3 semaines (conseillé après 50 ans)</span></button>
             )}
-            {s.sports.includes('bike') && <PowerSettings settings={settings} setSettings={setSettings} estimate={evalRes ? { ftp: evalRes.ftp, rides: evalRes.powerRides } : null} />}
+            {s.sports.includes('bike') && <PowerSettings settings={settings} setSettings={setSettings} estimate={evalRes ? { ftp: evalRes.ftp, rides: evalRes.powerRides, src: evalRes.ftpSrc } : null} />}
           </div>
         )}
       </div>

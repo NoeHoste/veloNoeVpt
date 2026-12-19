@@ -110,7 +110,7 @@ function peakCurve(phases, ri, tw, start, peak, rate, post = [{ l: 0.55 }]) {
   return { vols, reach, start, peakWeek: (loadIdx[nUp] ?? loadIdx[loadIdx.length - 1] ?? 0) + 1 }
 }
 
-const roleKey = (type) => (['tempo', 'seuil', 'vo2', 'vma', 'q', 'q2', 'allure', 'cotes'].includes(type) ? 'q' : type)
+const roleKey = (type) => (['tempo', 'seuil', 'vo2', 'vma', 'q', 'q2', 'allure', 'cotes', 'test'].includes(type) ? 'q' : type)
 const baseFor = (sport, type, L) => (BASE[sport][roleKey(type)] || BASE[sport].endu)[L]
 const capFor = (sport, type) => MAXS[sport][roleKey(type)] || MAXS[sport].endu
 // Durée min réaliste d'une séance (échauffement + série + retour au calme pour les intervalles)
@@ -666,6 +666,43 @@ function buildEndurance({ sport, type, min, lvl, wk, lv, W, date, dist, ctx, wi 
   }
 }
 
+// A4 : test de terrain (début de bloc, après une semaine de récup) pour remettre à jour FTP, VDOT, seuils, CSS
+function buildTest({ sport, wk, date, lvl, lv, ctx, wi }) {
+  const L = lvl - 1
+  const base = { date, week: wk.n, phase: wk.phase, sport, type: 'test', hard: true, long: false, keys: [], reps: null }
+  if (sport === 'bike') {
+    const steps = [
+      { label: 'Échauffement', min: 20, zone: 'Z1–Z2', note: 'Avec 3 × 1 min vite, 1 min facile entre' },
+      { label: '5 min à fond', min: 5, zone: 'Z5', note: 'Vide les réserves rapides : le test de 20 min sera plus juste' },
+      { label: 'Récupération', min: 10, zone: 'Z1' },
+      { label: '20 min à fond', min: 20, zone: 'Z4–Z5', note: 'Le plus régulier possible : pars un peu en dessous, accélère dans les 5 dernières minutes' },
+      { label: 'Retour au calme', min: 10, zone: 'Z1' }
+    ]
+    return { ...base, title: 'Test FTP 20 min', min: 65, km: distanceFor('bike', 'endu', 65, lv, L), target: 'Z4', steps, carbs: carbsFor('bike', 'seuil', 65, lvl),
+      why: 'Test de 20 min : FTP ≈ 95 % de ta puissance moyenne, et ta FC moyenne des 10 dernières minutes ≈ ta FC au seuil à vélo. Entre le résultat dans la fiche pour recaler tes zones et la suite du plan.' }
+  }
+  if (sport === 'run') {
+    const P = runPaces(ctx.run.vdAt(wi))
+    const steps = [
+      { label: 'Échauffement', min: 15, zone: 'Z1–Z2', pace: P.E, note: 'Puis 4 accélérations progressives de 20 s' },
+      { label: '30 min à fond, seul', min: 30, zone: 'Z4', pace: P.T, note: 'Le plus régulier possible, sur du plat : note la distance et la FC moyenne des 20 dernières minutes' },
+      { label: 'Retour au calme', min: 10, zone: 'Z1', pace: P.E }
+    ]
+    return { ...base, title: 'Test 30 min', min: 60, km: runKm(steps, P), target: 'Z4', steps, pace: P.T, carbs: 0,
+      why: 'Test de 30 min (Friel) : la distance donne ta forme du moment (VDOT, donc tes allures), la FC moyenne des 20 dernières minutes ta FC au seuil en course. Entre le résultat dans la fiche.' }
+  }
+  const css = cssOf(lv, L)
+  const steps = [
+    { label: 'Échauffement', dist: 400, zone: 'Z1', note: 'Nage variée, puis 4 × 25 m vite' },
+    { label: '400 m à fond', dist: 400, zone: 'Z5', note: 'Chronomètre-le' },
+    { label: 'Récupération', dist: 200, zone: 'Z1', note: 'Souple, 5 à 10 min en tout' },
+    { label: '200 m à fond', dist: 200, zone: 'Z5', note: 'Chronomètre-le' },
+    { label: 'Retour au calme', dist: 200, zone: 'Z1' }
+  ]
+  return { ...base, title: 'Test CSS 400 + 200 m', min: Math.round(1400 / 100 * css * 1.3 / 60), km: null, m: 1400, target: 'Z4', steps, carbs: 0,
+    why: 'Test CSS : allure seuil = (temps du 400 − temps du 200) ÷ 2 aux 100 m. Entre tes deux chronos dans la fiche : toutes tes allures de natation suivront.' }
+}
+
 // Séance du jour J
 function buildRace({ sport, wk, date, lvl, lv, ctx }) {
   const g = ctx.goal
@@ -849,6 +886,33 @@ export function generatePlan(setup, today = todayISO()) {
     if (peak) longs[s] = { vols: peakCurve(ctx.phases, ctx.ri, ctx.tw, from, peak, s === 'run' ? 0.1 : 0.12, ctx.post).vols, pct }
   })
 
+  // C1 : aucune séance ne dépasse de plus de 10 % (course), 15 % (natation) ou 20 % (vélo) la plus longue
+  // des 4 semaines d'avant (prévue dans le plan, ou mesurée sur Strava les premières semaines)
+  const done = {} // sport → [{date, min}]
+  const GROW = { run: 1.1, swim: 1.15, bike: 1.2 }
+  const longCap = (sport, start, wi) => {
+    const from = addDays(start, -28)
+    const prev = (done[sport] || []).filter((x) => x.date >= from && x.date < start).map((x) => x.min)
+    const l30 = +setup.levels?.[sport]?.longest30 || 0
+    const base = Math.max(wi < 4 ? l30 : 0, ...prev, 0)
+    return base ? base * GROW[sport] : Infinity
+  }
+  const capWeek = (sport, mins, types, cap) => {
+    if (!isFinite(cap)) return mins
+    let extra = 0
+    const out = mins.map((m) => { if (m > cap) { extra += m - cap; return cap } return m })
+    // le surplus va aux autres séances (sans dépasser leur plafond ni la limite)
+    for (let it = 0; it < 3 && extra > 1; it++) {
+      const room = out.map((m, i) => Math.max(0, Math.min(cap, capFor(sport, types[i])) - m))
+      const tot = room.reduce((a, b) => a + b, 0)
+      if (!tot) break
+      const give = Math.min(extra, tot)
+      out.forEach((m, i) => { out[i] = m + give * room[i] / tot })
+      extra -= give
+    }
+    return out
+  }
+
   weeks.forEach((gw, wi) => {
     const placed = {} // jour (1–7) → [{sport, hard, long, legs}]
     const put = (d, x) => (placed[d] ||= []).push(x)
@@ -870,7 +934,14 @@ export function generatePlan(setup, today = todayISO()) {
         free.forEach((d) => { const p = penalty(d, role, sport, placed, own); if (p < bp) { bp = p; best = d } })
         free.splice(free.indexOf(best), 1)
         own[role === 'q2' ? 'q2' : role] = best
-        const type = role === 'q' ? qType(sport, wk.phase, lvl, ctx.goal, wk.n) : role === 'q2' ? q2Type(sport, ctx.goal) : role
+        let type = role === 'q' ? qType(sport, wk.phase, lvl, ctx.goal, wk.n) : role === 'q2' ? q2Type(sport, ctx.goal) : role
+        // test au 1er jour de qualité d'un bloc qui suit une récup, en Base et Développement, loin de l'épreuve
+        const isTestWeek = wi > 0 && ctx.phases[wi - 1].phase === 'Récup' && ['Base', 'Développement'].includes(wk.phase) && (ctx.ri < 0 || wi < ctx.ri - 3)
+        // au plus 2 sports testés par bloc, à tour de rôle (3 tests la même semaine, c'est trop)
+        const tSports = ['bike', 'run', 'swim'].filter((x) => sports.includes(x) && !(x === 'run' && ['start', 'health'].includes(goalOf(setup, 'run').type)))
+        const blockNo = ctx.phases.slice(0, wi).filter((x) => x.phase === 'Récup').length
+        const turn = [0, 1].slice(0, Math.min(2, tSports.length)).map((j) => tSports[(blockNo * 2 - 2 + j) % tSports.length])
+        if (role === 'q' && isTestWeek && setup.tests !== false && turn.includes(sport) && !(sport === 'run' && ['start', 'health'].includes(ctx.goal.type))) type = 'test'
         const t = { ...KIND[type] }
         put(best, { sport, hard: !!t.hard, long: !!t.long })
         assigned.push({ day: best, type })
@@ -894,10 +965,12 @@ export function generatePlan(setup, today = todayISO()) {
         const load = target.ramp && wk.phase !== 'Récup' ? Math.min(wk.load, Math.max(1, target.min / vol)) : wk.load
         mins = assigned.map(({ type }) => baseFor(sport, type, L) * scale * (type === 'longue' ? Math.pow(load, 1.4) : load))
       }
+      if (GROW[sport]) mins = capWeek(sport, mins, assigned.map((a) => a.type), longCap(sport, wk.start, wi))
       assigned.forEach(({ day, type }, i) => {
         const date = addDays(wk.start, day - 1)
         const min = Math.max(floorFor(sport, type === 'q' ? 'endu' : type), r5(Math.min(capFor(sport, type), mins[i])))
-        sessions.push({ id: `${date}-${sport}`, ...buildEndurance({ sport, type, min, lvl, wk, lv, W: ctx.ri >= 0 ? ctx.ri + 1 : W, date, ctx, wi }) })
+        ;(done[sport] ||= []).push({ date, min })
+        sessions.push({ id: `${date}-${sport}`, ...(type === 'test' ? buildTest({ sport, wk, date, lvl, lv, ctx, wi }) : buildEndurance({ sport, type, min, lvl, wk, lv, W: ctx.ri >= 0 ? ctx.ri + 1 : W, date, ctx, wi })) })
       })
     })
 

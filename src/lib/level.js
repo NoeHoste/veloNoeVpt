@@ -26,7 +26,10 @@ export function evaluateLevels(activities, today = todayISO()) {
     const weeklyMin = Math.round(secs / 60 / weeks)
     const perWeek = Math.round((acts.length / weeks) * 10) / 10
     const longest = Math.round(Math.max(...acts.map((a) => a.moving_time || 0)) / 60)
-    const r = { sessions: acts.length, perWeek, weeklyMin, longest, weeklyKm: Math.round(dist / 1000 / weeks * 10) / 10 }
+    // plus longue sortie des 30 derniers jours : repère pour ne pas allonger d'un coup (risque de blessure)
+    const last30 = acts.filter((a) => a.start_local.slice(0, 10) >= addDays(today, -30))
+    const longest30 = last30.length ? Math.round(Math.max(...last30.map((a) => a.moving_time || 0)) / 60) : 0
+    const r = { sessions: acts.length, perWeek, weeklyMin, longest, longest30, weeklyKm: Math.round(dist / 1000 / weeks * 10) / 10 }
     let n = 2
     if (sport === 'bike') {
       const outdoor = acts.filter((a) => !a.trainer && a.moving_time >= 2400 && a.distance > 0)

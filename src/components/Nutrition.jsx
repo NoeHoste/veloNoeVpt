@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import Ico from './Icons'
-import { GOALS, JOBS, GYM_TYPES, setGymDay, getGymDays, getProfile, setProfile, getWeights, setWeights, dayNeeds, slotPlan, pickMeal, fmtItem, weightTrend, projection } from '../lib/nutrition'
+import { GOALS, JOBS, GYM_TYPES, setGymDay, getGymDays, getProfile, setProfile, getWeights, setWeights, dayNeeds, slotPlan, slotTargets, pickMeal, fmtItem, weightTrend, projection } from '../lib/nutrition'
 import { SLOTS } from '../data/meals'
 import { parseMeal, solvePortions, qtyLabel, rawHint, portionAdvice } from '../lib/portion'
 import { load, save } from '../lib/storage'
@@ -60,15 +60,14 @@ function GymPicker({ n, p, date, onChange }) {
   )
 }
 
-function MealCalc({ n, shares, carbsForMeals, onLog }) {
+function MealCalc({ n, shares, targets, onLog }) {
   const slots = Object.keys(shares)
   const h = new Date().getHours()
   const guess = h < 10 ? 'pdj' : h < 15 ? 'dej' : h < 18 ? 'col' : h < 22 ? 'din' : 'soir'
   const [slot, setSlot] = useState(slots.includes(guess) ? guess : 'dej')
   const [text, setText] = useState(() => load('nutri.calc', {})[slots.includes(guess) ? guess : 'dej'] || '')
   const [favs, setFavs] = useState(() => load('nutri.favs', []))
-  const sh = shares[slot] || 0
-  const target = { kcal: (n.kcal - (n.bikeCarbs || 0) * 4) * sh, P: n.P * sh, C: carbsForMeals * sh, F: n.F * sh }
+  const target = targets[slot] || { kcal: 0, P: 0, C: 0, F: 0 }
   const parsed = useMemo(() => parseMeal(text), [text])
   const res = useMemo(() => (parsed.items.length ? solvePortions(parsed.items, target) : null), [parsed, slot, n])
   const advice = res ? portionAdvice(parsed.items, res, target, slot) : []
@@ -166,8 +165,8 @@ export default function Nutrition({ stats, activities, excluded, onEditProfile }
   const bikeKcal = (n.bikeCarbs || 0) * 4
   const mealKcal = n.kcal - bikeKcal
   const shares = slotPlan(n, p)
+  const targets = slotTargets(n, shares, Math.max(0, n.C - (n.bikeCarbs || 0)))
   const g = GOALS[n.goal]
-  const perMeal = Math.round(0.4 * n.w)
   const entries = dayLog(date, log)
   const eaten = totals(entries).kcal
   const left = n.kcal - eaten
@@ -249,29 +248,31 @@ export default function Nutrition({ stats, activities, excluded, onEditProfile }
         <div className="slist tips-list">
           {n.hours > 0 ? (
             <>
-              {n.pending && <TipRow c="var(--warn)" t="2–3 h avant">Repas riche en glucides (~{nf(1.5 * n.w)} g), peu de fibres et de gras.</TipRow>}
+              {n.pending && n.when === 'matin' && <TipRow c="var(--warn)" t="Séance le matin">{n.hard ? `Séance dure : une banane ou une tartine de confiture (~${nf(0.5 * n.w)} g de glucides) 30 à 60 min avant, puis le petit-déjeuner en récup.` : 'Endurance facile de moins de 1 h 15 : tu peux la faire à jeun de temps en temps ; sinon une banane avant. Le petit-déjeuner sert de récup.'}</TipRow>}
+              {n.pending && n.when !== 'matin' && <TipRow c="var(--warn)" t="2–3 h avant">Repas riche en glucides (~{nf(1.5 * n.w)} g), peu de fibres et de gras.</TipRow>}
               {n.bikeCarbs > 0 && <TipRow c="var(--accent)" t="Pendant">Suis le ravito de la séance ({n.bikeCarbs} g). Ne coupe jamais les glucides à l'effort, même en sèche.</TipRow>}
               <TipRow c="var(--ok)" t="Dans l'heure après">{Math.round(0.3 * n.w)} g de protéines + {nf(1 * n.w)} g de glucides.</TipRow>
             </>
           ) : <TipRow c="var(--muted)" t="Jour sans endurance">Moins de glucides, protéines et légumes à chaque repas pour récupérer.</TipRow>}
           {n.gym && <TipRow c="var(--gym)" t="Muscu">{Math.round(0.3 * n.w)} g de protéines dans les 2 h qui suivent{n.hours > 0 ? ', et la muscu de préférence après le cardio (ou au moins 6 h d\'écart)' : ''}. Protéines du jour relevées à {nf(n.ppk, 1)} g/kg.</TipRow>}
-          <TipRow c="var(--bike)" t="Protéines">{n.P} g sur la journée, soit ~{perMeal} g par repas sur 4 prises.</TipRow>
+          <TipRow c="var(--bike)" t="Protéines">{n.P} g sur la journée : ~{Math.round(0.35 * n.w)} g à chaque repas (toutes les 3–4 h){p.bed ?? true ? `, et ~${Math.round(0.4 * n.w)} g le soir avant de dormir (fromage blanc, skyr, lait)` : ''}.</TipRow>
           {n.bigTomorrow && <TipRow c="var(--run)" t="Ce soir">Dîner riche en glucides, demain c'est {n.tomorrow.title.toLowerCase()}.</TipRow>}
         </div>
       </section>
 
-      <MealCalc n={n} shares={shares} carbsForMeals={Math.max(0, n.C - (n.bikeCarbs || 0))} onLog={logMeal} />
+      <MealCalc n={n} shares={shares} targets={targets} onLog={logMeal} />
 
       <details className="card fold">
         <summary><h2>Idées de repas</h2><span className="muted small">{Object.keys(shares).length} repas</span><span className="fold-chev"><Ico n="chevron" size={18} /></span></summary>
         <p className="foot-note">Portions ajustées à ta cible du jour : des repères, pas une pesée au gramme près.</p>
         <div className="stack">
-          {Object.entries(shares).map(([slot, sh]) => {
-            const m = pickMeal(slot, n, mealKcal * sh, rot[slot] || 0)
+          {Object.entries(shares).map(([slot]) => {
+            const tk = targets[slot].kcal
+            const m = pickMeal(slot, n, tk, rot[slot] || 0)
             return (
               <div key={slot} className="meal" style={{ '--c': SLOT_COLOR[slot] || 'var(--accent)' }}>
                 <div className="meal-head">
-                  <div><div className="eyebrow">{SLOTS[slot]} · ~{nf(mealKcal * sh)} kcal</div><b>{m.name}</b></div>
+                  <div><div className="eyebrow">{SLOTS[slot]} · ~{nf(tk)} kcal{targets[slot].pre ? ' · avant la séance' : targets[slot].post ? ' · récup' : ''}</div><b>{m.name}</b></div>
                   {m.count > 1 && <button className="icon-btn" title="Autre idée" aria-label="Autre idée" onClick={() => setRot({ ...rot, [slot]: (rot[slot] || 0) + 1 })}><Ico n="refresh" /></button>}
                 </div>
                 <ul className="small tight">{m.items.map((it) => <li key={it[0]}>{fmtItem(it)}</li>)}</ul>

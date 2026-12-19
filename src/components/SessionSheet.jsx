@@ -6,6 +6,7 @@ import { rebuildSession, EDIT_TYPES } from '../lib/planGen'
 import { replaceSession, moveSession, deleteSession, restoreSession, removeCustom } from '../lib/planStore'
 import { CustomForm } from './CustomSession'
 import Fuel from './Fuel'
+import TestResult from './TestResult'
 import SportIcon, { SportLabel } from './SportIcon'
 import Sheet from './Sheet'
 import Tile from './Tile'
@@ -116,7 +117,7 @@ function MovePanel({ s, plan, onPlan, onDone }) {
   )
 }
 
-export default function SessionSheet({ session: s, siblings = [], onSwitch, zones: hrZones, pzones, setup, plan, onPlan, onClose, onOpenActivity, onEditFuel }) {
+export default function SessionSheet({ session: s, siblings = [], onSwitch, zones: hrZones, pzones, setup, plan, onPlan, settings, setSettings, onSetup, onClose, onOpenActivity, onEditFuel }) {
   const [mode, setMode] = useState(null) // edit | move | del
   const actRef = useRef(null)
   useEffect(() => setMode(null), [s.id])
@@ -210,6 +211,7 @@ export default function SessionSheet({ session: s, siblings = [], onSwitch, zone
       )}
       {s.sport === 'swim' && <p className="tip">En natation, la FC est peu fiable : suis les allures aux 100{'\u00a0'}m (calculées depuis ton allure seuil, la CSS) et tes sensations. Z2 = tu pourrais nager longtemps, Z4 = soutenu et régulier, Z5 = rapide.</p>}
 
+      {s.type === 'test' && setSettings && <TestResult session={s} setup={setup} plan={plan} settings={settings} setSettings={setSettings} onSetup={onSetup} onPlan={onPlan} />}
       <Fuel session={s} setup={setup} onEdit={onEditFuel} />
 
       {s.why && <div className="ss-sec"><h4>Pourquoi cette séance</h4><p className="small">{s.why}</p></div>}

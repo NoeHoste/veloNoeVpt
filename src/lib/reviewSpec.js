@@ -30,7 +30,7 @@ export function specFor(s, zones, pz) {
       const z = /Z5/.test(s.target) ? 4 : /Z4/.test(s.target) ? 3 : 2
       return { ...b, kind: ['tempo', 'tempo', 'tempo', 'seuil', 'vo2'][z], maxZone: 1, reps: reps(z) }
     }
-    case 'race': return { ...b, kind: 'free' }
+    case 'race': case 'test': return { ...b, kind: 'free' }
     case 'recup': return s.sport === 'run' ? { ...b, kind: 'run', capHr: zones[1].bpmLo + 5 } : { ...b, kind: 'recup', maxZone: 0 }
     default:
       if (s.sport === 'run') return { ...b, kind: 'run', ...cap }

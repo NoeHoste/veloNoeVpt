@@ -35,6 +35,7 @@ export const KIND = {
   allure: { label: 'Allure course', hard: true },
   cotes: { label: 'Côtes', hard: true },
   race: { label: 'Jour J', hard: true, long: true },
+  test: { label: 'Test', hard: true },
   souple: { label: 'Souple', hard: false },
   recup: { label: 'Récupération', hard: false },
   technique: { label: 'Technique', hard: false },

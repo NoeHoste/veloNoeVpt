@@ -10,7 +10,7 @@ Relecture complète de `docs/01` à `docs/09`, comparée à ce que disent aujour
 
 Chaque point a un identifiant (`A1`, `B3`…), une priorité et l'endroit à modifier.
 
-> **Fait le 19/12/2026** : étape 1 (G1, E1, C3, F4, D4, D1), étape 2 (G2, F1, F5, F3, B3) et étape 3 (D2, A2, A1, E3, F2), marqués **[fait]** ci-dessous. Les docs `01` à `07` décrivent le nouveau comportement.
+> **Fait le 19/12/2026** : étape 1 (G1, E1, C3, F4, D4, D1), étape 2 (G2, F1, F5, F3, B3) étape 3 (D2, A2, A1, E3, F2) et étape 4 (A3, B1, A4, C1, G3, G4, G5, G6, voir les restes ci-dessous), marqués **[fait]** ci-dessous. Les docs `01` à `07` décrivent le nouveau comportement.
 
 - **P1** : impact fort sur la justesse ou la sécurité, à faire en premier ;
 - **P2** : amélioration nette pour une partie des utilisateurs ;
@@ -503,7 +503,7 @@ Technique : une fonction pure `adaptWeek(plan, stats, setup, weekStart)` dans `p
 1. **[fait le 19/12/2026]** **Corrections rapides et sûres** : G1 (MET nets), E1 (récup au seuil), C3 (plafond de la longue), F4 (fréquence des prises), D4 (activation la veille), D1 (récup post-épreuve).
 2. **[fait le 19/12/2026]** **Épreuve** : G2 (charge en glucides, petit-déjeuner du Jour J), F1 (sodium), F5 (débit et intestin), F3 (caféine), B3 (prédiction marathon).
 3. **[fait le 19/12/2026]** **Repères personnels** : D2 (âge, sexe), A2 (FC max, FCS), A1 (zones par sport), E3 (allures natation), F2 (eau).
-4. **Mesures** : A3 (FTP par la courbe de puissance), B1 (meilleurs efforts Strava), A4 (tests), C1 (sortie la plus longue sur 30 jours), G3, G4, G5, G6.
+4. **[fait le 19/12/2026]** **Mesures** (`lib/measures.js`, `TestResult.jsx`, `mergeFuture`). Restes : B1 sans repli sur les seuls footings plats ; A4 sans proposition automatique depuis la review ni réglage pour couper les tests (`setup.tests = false` sans interface) ; G4 sans alerte sur 3 jours du journal ni saisie du % de graisse (`profile.bf` lu s'il existe) ; G6 sans moment par séance ni option « à jeun » dédiée ; docs 01–08 pas encore mises à jour pour l'étape 4 : A3 (FTP par la courbe de puissance), B1 (meilleurs efforts Strava), A4 (tests), C1 (sortie la plus longue sur 30 jours), G3, G4, G5, G6.
 5. **Adaptation** : H1 (charge, forme, règles), B2 (paliers validés), I1, I2.
 
 Après chaque étape : mettre à jour le fichier `docs/0x` concerné et le tester en script (bundle esbuild, voir CLAUDE.md), surtout les cas limites (débutant sans Strava, marathon niveau 1, multisport, femme de 55 ans en perte de poids).

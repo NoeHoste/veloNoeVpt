@@ -50,3 +50,12 @@ export function restoreSession(plan, id) {
   if (!s?.orig) return plan
   return { ...plan, sessions: plan.sessions.map((x) => (x.id === id ? { ...s.orig, id } : x)).sort(byDate) }
 }
+
+// Plan régénéré (après un test, par ex.) : le passé, les séances modifiées et perso restent ;
+// le reste est remplacé à partir de `from`
+export function mergeFuture(old, fresh, from) {
+  const keep = old.sessions.filter((s) => s.date < from || s.edited || s.custom)
+  const ids = new Set(keep.map((s) => s.id))
+  keep.filter((s) => s.custom).forEach((s) => (s.replaced || []).forEach((r) => ids.add(r.id)))
+  return { ...fresh, sessions: [...keep, ...fresh.sessions.filter((s) => s.date >= from && !ids.has(s.id))].sort(byDate) }
+}

@@ -21,9 +21,9 @@ export const GOALS = {
 }
 export const JOBS = { assis: ['Assis (études, bureau)', 1.35], debout: ['Debout, marche', 1.5], actif: ['Travail physique', 1.65] }
 const MET = {
-  bike: { recup: 5, souple: 6.5, endu: 7.5, longue: 7.5, tempo: 8.5, seuil: 9, vo2: 9 },
-  run: { recup: 7, souple: 8, endu: 8.5, longue: 9, tempo: 10, seuil: 10.5, vma: 11, allure: 10.5, cotes: 10.5, race: 11 },
-  swim: { recup: 5, technique: 5.5, endu: 7, longue: 7, seuil: 8.5, vo2: 9.5 }
+  bike: { recup: 5, souple: 6.5, endu: 7.5, longue: 7.5, tempo: 8.5, seuil: 9, vo2: 9, test: 8.5 },
+  run: { recup: 7, souple: 8, endu: 8.5, longue: 9, tempo: 10, seuil: 10.5, vma: 11, allure: 10.5, cotes: 10.5, race: 11, test: 10.5 },
+  swim: { recup: 5, technique: 5.5, endu: 7, longue: 7, seuil: 8.5, vo2: 9.5, test: 8 }
 }
 const HR_MET = [5, 7.5, 9, 10, 11]
 // Dépense NETTE : le métabolisme de base × facteur du métier couvre déjà les 24 h,
@@ -32,10 +32,19 @@ const net = (met, w, h) => Math.max(0, (met - 1) * w * h)
 
 const zoneIdx = (hr, zones) => { for (let i = zones.length - 1; i >= 0; i--) if (hr >= zones[i].bpmLo) return i; return 0 }
 
+// Course : ~1 kcal/kg/km brut, ~0,9 net, presque indépendant de la vitesse ; +10 % par 10 m/km de D+
+const runKcal = (w, km, elev = 0) => 0.9 * w * km * (1 + 0.1 * (km > 0 ? elev / km / 10 : 0))
+// Keytel 2005 : dépense brute (kcal/min) à partir de la FC, du poids, de l'âge et du sexe
+const keytel = (hr, w, age, sex) => (sex === 'f'
+  ? (-20.4022 + 0.4472 * hr - 0.1263 * w + 0.074 * age) / 4.184
+  : (-55.0969 + 0.6309 * hr + 0.1988 * w + 0.2017 * age) / 4.184)
+
 // Dépense nette d'une activité Strava (kcal)
-function actKcal(a, w, zones) {
+function actKcal(a, w, zones, age, sex) {
   const h = (a.moving_time || 0) / 3600
   if (isBike(a) && a.kj) return Math.round(Math.max(0, a.kj - w * h)) // ~1 kJ mécanique ≈ 1 kcal dépensée (rendement ~24 %), moins le repos
+  if (isRun(a) && a.distance > 0) return Math.round(runKcal(w, a.distance / 1000, a.elevation || 0))
+  if (isBike(a) && a.avg_hr && age) return Math.round(Math.max(0, (keytel(a.avg_hr, w, age, sex) - w / 60) * h * 60))
   let met = 5
   if (isBike(a)) met = a.avg_hr ? HR_MET[zoneIdx(a.avg_hr, zones)] : 7
   else if (isRun(a)) met = 9
@@ -45,6 +54,19 @@ function actKcal(a, w, zones) {
 }
 
 const r5 = (v) => Math.round(v / 5) * 5
+
+// Dépense nette d'une séance prévue : vélo avec FTP → kJ ≈ IF × FTP × h × 3,6 ; course → 0,9 × poids × km ;
+// sinon MET par type, × un facteur de niveau à vélo (un débutant développe moins de watts)
+const IF = { recup: 0.5, souple: 0.6, endu: 0.65, longue: 0.68, tempo: 0.75, seuil: 0.8, vo2: 0.78, test: 0.78, race: 0.75 }
+function planKcalOf(x, w, setup, ftp) {
+  const h = x.min / 60
+  if (x.sport === 'bike' && ftp) return Math.round(Math.max(0, (IF[x.type] || 0.65) * ftp * h * 3.6 - w * h))
+  if (x.sport === 'run' && x.km) return Math.round(runKcal(w, x.km))
+  const lvf = x.sport === 'bike' ? [0.85, 0.95, 1.05, 1.15][(setup.levels?.bike?.n || 2) - 1] : 1
+  return Math.round(net(MET[x.sport]?.[x.type] || 7.5, w, h) * lvf)
+}
+// Masse maigre : % de graisse saisi, sinon formule de Boer
+export const leanMass = (w, h, sex, bf) => (+bf > 3 && +bf < 60 ? w * (1 - bf / 100) : sex === 'f' ? 0.252 * w + 0.473 * h - 48.3 : 0.407 * w + 0.267 * h - 19.2)
 
 // ---------- Muscu ----------
 export const GYM_TYPES = {
@@ -85,12 +107,14 @@ export function dayNeeds(date, profile, activities, excluded, zones, today) {
   const acts = activities.filter((a) => localDate(a) === date && !excluded.includes(a.id) && !isGymAct(a))
   const gym = resolveGym(date, profile, activities)
   const gymKcal = gym ? Math.round(net(GYM_TYPES[gym.type].met, w, gym.min / 60)) : 0
-  const done = acts.reduce((s, a) => s + actKcal(a, w, zones), 0)
+  const done = acts.reduce((s, a) => s + actKcal(a, w, zones, age, profile.sex), 0)
   const doneMin = acts.filter((a) => ['bike', 'run', 'swim'].includes(sportOf(a))).reduce((s, a) => s + (a.moving_time || 0) / 60, 0)
   const pendingList = date >= today ? planned.filter((x) => !acts.some((a) => sportOf(a) === x.sport)) : []
   const doneList = planned.filter((x) => acts.some((a) => sportOf(a) === x.sport))
   const pending = pendingList.length > 0
-  const planKcal = pendingList.reduce((t, x) => t + Math.round(net(MET[x.sport]?.[x.type] || 7.5, w, x.min / 60)), 0)
+  const setup = getSetup()
+  const ftp = +load('settings', {})?.ftp || 0
+  const planKcal = pendingList.reduce((t, x) => t + planKcalOf(x, w, setup, ftp), 0)
   const trainMin = doneMin + pendingList.reduce((t, x) => t + x.min, 0)
   const train = done + planKcal + gymKcal
   const hours = trainMin / 60
@@ -101,7 +125,9 @@ export function dayNeeds(date, profile, activities, excluded, zones, today) {
   const tomorrow = tKey || null
   const bigTomorrow = !!tKey
   const day = planned.length ? { title: planned.map((x) => x.title).join(' + '), min: planned.reduce((t, x) => t + x.min, 0), type: 'plan' } : null
-  const setup = getSetup()
+  // moment habituel de la séance principale du jour (matin / midi / soir), pour placer les glucides
+  const main = [...planned].sort((a, b) => b.min - a.min)[0]
+  const when = main ? setup.time?.[main.sport] || null : null
   // Charge en glucides avant une épreuve (ACSM/IOC 2016) : 10 g/kg à J−2 et J−1 si elle dure ≥ 90 min
   // (8 g/kg pour un débutant), 7 g/kg la veille si elle dure 60 à 90 min
   const raceOn = (d) => sessionsOn(d).find((x) => x.type === 'race')
@@ -115,12 +141,20 @@ export function dayNeeds(date, profile, activities, excluded, zones, today) {
   if (goal === 'perte') {
     if (bmi < 20) notes.push(`IMC ${bmi.toFixed(1).replace('.', ',')} : perdre du poids est déconseillé, tu risques de perdre de la puissance. Préfère l'objectif Performance.`)
     if (bmi >= 18.5) {
-      const def = Math.min(550, (profile.pace * 7700) / 7)
+      // rythme plafonné à 0,7 % du poids par semaine (au-delà, la performance baisse : Garthe 2011)
+      const def = Math.min(550, (Math.min(profile.pace, 0.007 * w) * 7700) / 7)
       adj = -Math.round(hours === 0 ? Math.min(600, def * (gym ? 1 : 1.2)) : big || bigTomorrow ? def * 0.3 : hours <= 1.25 ? def : def * 0.7)
       if ((big || bigTomorrow) && !loadRace && !raceToday) notes.push('Séance clé aujourd\'hui ou demain : déficit quasi nul pour garder les jambes.')
     }
   } else if (goal === 'muscle') adj = profile.pace >= 0.5 ? 400 : 250
   if ((loadRace || raceToday) && adj < 0) adj = 0 // jamais de déficit pendant la charge ni le jour J
+  // Disponibilité énergétique (apport − entraînement) ÷ masse maigre : jamais sous 30 kcal/kg (RED-S, IOC 2023)
+  const ffm = Math.max(25, leanMass(w, h, profile.sex, profile.bf))
+  const eaMin = Math.round(train + 30 * ffm)
+  if (adj < 0 && maintenance + adj < eaMin) {
+    adj = Math.min(0, eaMin - maintenance)
+    notes.push(`Déficit réduit aujourd'hui : avec ${Math.round(train)}\u00a0kcal d'entraînement, manger moins ferait passer ton énergie disponible sous 30\u00a0kcal par kg de masse maigre (risque pour les hormones, les os et la récup).`)
+  }
   let kcal = maintenance + adj
 
   // Macros
@@ -164,7 +198,7 @@ export function dayNeeds(date, profile, activities, excluded, zones, today) {
     P: Math.round(P), C: Math.round(C), F: Math.round(F),
     cpk: C / w, ppk: P / w, fpk: F / w,
     bikeCarbs: fuelTotal || null, planned,
-    water, notes, w, load: loadRace ? { title: loadRace.title, cpk: loadCpk } : null, raceToday
+    water, notes, w, when, ea: Math.round((kcal - train) / ffm), ffm: Math.round(ffm), load: loadRace ? { title: loadRace.title, cpk: loadCpk } : null, raceToday
   }
 }
 
@@ -184,6 +218,32 @@ export function slotPlan(n, profile) {
     : { pdj: 0.25, dej: 0.33, col: 0.1, din: 0.27, soir: 0.05 }
   if (!(profile.bed ?? true)) { shares.din += shares.soir; delete shares.soir }
   return shares
+}
+
+// Cible de chaque créneau (G5, G6) :
+// - protéines : ~0,35 g/kg à chaque repas principal (0,4 g/kg pour la collation du soir), le reste au prorata ;
+// - glucides : ~10 % du total déplacés vers le repas d'avant et celui d'après la séance ;
+// - lipides : au prorata. Cmeals = glucides des repas (sans ceux du ravito).
+export const AROUND = { matin: [null, 'pdj'], midi: ['pdj', 'dej'], soir: ['col', 'din'] }
+export function slotTargets(n, shares, Cmeals) {
+  const slots = Object.keys(shares)
+  const P = {}, C = {}, F = {}
+  const fixed = { pdj: 0.35, dej: 0.35, din: 0.35, soir: 0.4 }
+  let base = slots.reduce((t, k) => t + (fixed[k] || 0) * n.w, 0)
+  const k = base > n.P ? n.P / base : 1
+  const restP = Math.max(0, n.P - base * k)
+  slots.forEach((s) => { P[s] = (fixed[s] || 0) * n.w * k + restP * shares[s]; C[s] = Cmeals * shares[s]; F[s] = n.F * shares[s] })
+  const [pre, post] = n.hours > 0 && n.when ? AROUND[n.when] : [null, null]
+  const go = [pre, post].filter((s) => s && slots.includes(s))
+  if (go.length) {
+    const move = Cmeals * 0.1, others = slots.filter((s) => !go.includes(s))
+    const tot = others.reduce((t, s) => t + C[s], 0)
+    if (tot > move) {
+      others.forEach((s) => { C[s] -= move * C[s] / tot })
+      go.forEach((s) => { C[s] += move / go.length })
+    }
+  }
+  return Object.fromEntries(slots.map((s) => [s, { P: P[s], C: C[s], F: F[s], kcal: 4 * P[s] + 4 * C[s] + 9 * F[s], pre: s === pre, post: s === post }]))
 }
 
 // Choix d'un repas pour un créneau, mis à l'échelle de la cible kcal

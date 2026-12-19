@@ -140,7 +140,7 @@ export function fmtTime(sec) {
 export const paceRange = (p) => (!p ? '' : p[0] === p[1] ? `${fmtPace(p[0])}\u00a0/km` : `${fmtPace(p[0])}–${fmtPace(p[1])}\u00a0/km`)
 
 // ---------- VDOT ----------
-const vo2 = (v) => -4.6 + 0.182258 * v + 0.000104 * v * v // v en m/min
+export const vo2 = (v) => -4.6 + 0.182258 * v + 0.000104 * v * v // v en m/min
 const pctMax = (t) => 0.8 + 0.1894393 * Math.exp(-0.012778 * t) + 0.2989558 * Math.exp(-0.1932605 * t) // t en min
 export const vdotOf = (km, sec) => { const t = sec / 60; return vo2((km * 1000) / t) / pctMax(t) }
 const vAt = (vd, f) => { const a = 0.000104, b = 0.182258, c = -(4.6 + f * vd); return (-b + Math.sqrt(b * b - 4 * a * c)) / (2 * a) }
@@ -173,6 +173,9 @@ const LEVEL_PACE = [405, 360, 320, 285] // s/km en endurance par niveau (repli s
 // Forme actuelle en course : chrono récent saisi > allure Strava > niveau
 export function currentVdot(lv = {}) {
   if (+lv.raceKm > 0 && +lv.raceTime > 0) return { vd: vdotOf(+lv.raceKm, +lv.raceTime), src: 'chrono' }
+  // meilleurs efforts Strava, puis relation FC / allure, puis allure médiane (voir lib/measures.js)
+  if (+lv.vdotEff > 0) return { vd: +lv.vdotEff, src: 'effort' }
+  if (+lv.vdotHr > 0) return { vd: +lv.vdotHr, src: 'fc' }
   if (lv.pace) return { vd: vdotFromEasy(lv.pace), src: 'strava' }
   return { vd: vdotFromEasy(LEVEL_PACE[(lv.n || 2) - 1]), src: 'niveau' }
 }

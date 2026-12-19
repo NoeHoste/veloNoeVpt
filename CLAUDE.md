@@ -176,6 +176,7 @@ Dépendances : React et `@anthropic-ai/sdk` (chargé seulement au moment d'une a
 | `nutri.profile` | profil nutrition (poids, taille, âge, sexe, métier, objectif, rythme, collation) |
 | `nutri.weights`, `nutri.gym`, `nutri.calc`, `nutri.favs`, `nutri.log` | poids, muscu forcée par jour, calculateur, favoris, journal (180 j) |
 | `ai.key` | clé API Anthropic (secret : jamais ailleurs) |
+| `measures` | `{runs: {id: {date, race, efforts[{m, s}]}}, rides: {id: {date, p5, p8, p20}}}` : meilleurs efforts et courbe de puissance (`lib/measures.js`, 9 appels Strava max, une fois par activité) |
 | `heat` | météo prévue par date (`cool`, `hot`, `vhot` ; doux par défaut) pour l'eau et le sodium du ravito |
 
 Photos des repas : IndexedDB `velonoevpt-photos`. Les anciennes clés du plan 12 semaines (`tests`, `checkins`, `fuel`) ne sont plus utilisées.

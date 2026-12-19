@@ -8,6 +8,7 @@ import Activities, { ActivityDetail } from './components/Activities'
 import Nutrition from './components/Nutrition'
 import Profile from './components/Profile'
 import { handleRedirect, isConnected, syncActivities, fetchHrHistogram } from './lib/strava'
+import { fillMeasures, getMeasures } from './lib/measures'
 import { computeStats, localDate, addDays, sportOf } from './lib/stats'
 import { load, save, remove } from './lib/storage'
 import { getSetup, saveSetup } from './lib/setup'
@@ -44,6 +45,8 @@ export default function App() {
   const [installPrompt, setInstallPrompt] = useState(null)
   const [online, setOnline] = useState(navigator.onLine)
   const histBusy = useRef(false)
+  const [measures, setMeasures] = useState(getMeasures)
+  const measBusy = useRef(false)
 
   const goTo = (t) => { setTab(t); history.replaceState(null, '', '#' + t); window.scrollTo(0, 0) }
   const setExcluded = (x) => { setExcludedState(x); save('excluded', x) }
@@ -71,6 +74,8 @@ export default function App() {
       const all = await syncActivities({ full })
       setActivities(all); setLastSync(Date.now()); setConnected(true)
       fillHists(all)
+      // meilleurs efforts et courbe de puissance : seulement les nouvelles sorties marquantes
+      if (!measBusy.current) { measBusy.current = true; fillMeasures(all).then(setMeasures).finally(() => { measBusy.current = false }) }
     } catch (e) {
       setError(e.message); setConnected(isConnected())
     } finally { setSyncing(false) }
@@ -107,7 +112,7 @@ export default function App() {
     return (
       <div className="app onb-app">
         {error && <div className="alert danger banner" onClick={() => setError('')}>{error}</div>}
-        <Onboarding activities={activities} connected={connected} syncing={syncing} onSync={sync} settings={settings} setSettings={setSettings}
+        <Onboarding measures={measures} activities={activities} connected={connected} syncing={syncing} onSync={sync} settings={settings} setSettings={setSettings}
           editing={!!editing} onCancel={editing ? () => setEditing(null) : null}
           onDone={(s, p) => { if (!settings.fcs) setSettings({ ...settings, fcs: DEFAULT_FCS }); applyPlan(s, p) }} />
       </div>
@@ -136,13 +141,13 @@ export default function App() {
         {cur === 'acts' && <Activities activities={activities} excluded={excluded} setExcluded={setExcluded} onOpen={setOpen} connected={connected && activities.length > 0} goTo={goTo}
           onSync={() => sync(false)} syncing={syncing} lastSync={lastSync} />}
         {cur === 'food' && <Nutrition stats={stats} activities={activities} excluded={excluded} onEditProfile={() => editPlan('body')} />}
-        {cur === 'profile' && <Profile setup={setup} plan={plan} week={stats.curWeek} connected={connected} athlete={athlete} activities={activities} onSync={sync} syncing={syncing} lastSync={lastSync} installPrompt={installPrompt} onInstall={install} settings={settings} setSettings={setSettings} zones={stats.zones}
+        {cur === 'profile' && <Profile measures={measures} setup={setup} plan={plan} week={stats.curWeek} connected={connected} athlete={athlete} activities={activities} onSync={sync} syncing={syncing} lastSync={lastSync} installPrompt={installPrompt} onInstall={install} settings={settings} setSettings={setSettings} zones={stats.zones}
           onEditPlan={editPlan} onToggleNutrition={toggleNutrition} onReset={reset} />}
       </main>
 
       {sheetSession && (
         <SessionSheet session={sheetSession} siblings={sheet.ids.map((id) => stats.sessions.find((x) => x.id === id)).filter(Boolean)}
-          onSwitch={(x) => setSheet({ ...sheet, id: x.id })} zones={stats.zones} pzones={stats.pzones} setup={setup} plan={plan} onPlan={changePlan}
+          onSwitch={(x) => setSheet({ ...sheet, id: x.id })} zones={stats.zones} pzones={stats.pzones} setup={setup} plan={plan} onPlan={changePlan} settings={settings} setSettings={setSettings} onSetup={(x) => { saveSetup(x); setSetupState(x) }}
           onClose={() => setSheet(null)} onOpenActivity={(a) => { setSheet(null); setOpen(a) }} onEditFuel={() => { setSheet(null); editPlan('fuel') }} />
       )}
       {custom && (
