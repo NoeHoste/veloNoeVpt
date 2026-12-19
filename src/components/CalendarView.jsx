@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import Ico from './Icons'
 import { SPORTS, SPORT_IDS, PHASES, WD_SHORT, fmtMin, nb } from '../data/sports'
 import { addDays, mondayOf, monthLabel, dayLabel, fmtKm, todayISO } from '../lib/stats'
 import { STATUS } from './SessionSheet'
@@ -55,7 +56,7 @@ export function WeekSummary({ w, compact }) {
   )
 }
 
-export default function CalendarView({ stats, plan, onOpen }) {
+export default function CalendarView({ stats, plan, onOpen, onCreate }) {
   const today = todayISO()
   const initial = today < plan.start ? plan.start : today > plan.end ? plan.end : today
   const [month, setMonth] = useState(firstOfMonth(initial))
@@ -111,6 +112,7 @@ export default function CalendarView({ stats, plan, onOpen }) {
             )
           })}
         </div>
+        {onCreate && <button className="btn ghost cal-add" onClick={() => onCreate(sel)}><Ico n="plus" size={16} />Créer une séance le {dayLabel(sel)}</button>}
       </section>
 
       {week ? (

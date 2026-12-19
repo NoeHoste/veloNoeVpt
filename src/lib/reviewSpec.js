@@ -6,6 +6,11 @@ import { isKey } from '../data/sports'
 // pz : zones de puissance (vélo aux watts) → plafond en watts au lieu de la FC
 export function specFor(s, zones, pz) {
   if (!s) return null
+  // Séance perso : le plafond de FC est le haut de la plage choisie par l'utilisateur
+  if (s.custom && s.hr) {
+    const sp = specFor({ ...s, custom: false }, zones, pz)
+    return sp.capHr ? { ...sp, capHr: s.hr[1] + 3 } : sp
+  }
   const pw = s.sport === 'bike' && pz
   const b = { title: s.title, min: s.min, km: s.km || undefined }
   const keys = s.keys || []

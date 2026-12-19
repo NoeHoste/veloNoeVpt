@@ -4,7 +4,7 @@
 // Chaque sport a son objectif (lib/goals.js) : il décide des types de séances, du volume
 // (montée jusqu'à un pic avant une épreuve), de la sortie longue et de l'affûtage.
 import { addDays, diffDays, nextMonday, todayISO } from './dates'
-import { ENDURANCE, GYM_SPLITS, GYM_DAYS, KIND } from '../data/sports'
+import { ENDURANCE, GYM_SPLITS, GYM_DAYS, KIND, zoneIndex } from '../data/sports'
 import { goalOf, raceList, mainRace, planGoalType, taperWeeks, runContext, runPaces, runPeakKm, runLongKm, runMinPeakKm, bikeEventMin, swimMin, gymRx, goalTitle, paceRange, currentVdot } from './goals'
 
 const r5 = (v) => Math.round(v / 5) * 5
@@ -695,6 +695,46 @@ export function rebuildSession(s, patch, setup, plan, date = s.date) {
   if (type === 'race') return { ...s, ...buildRace({ sport: s.sport, wk, date, lvl, lv, ctx }) }
   const min = minutesFor(s.sport, type, dist, lv)
   return { ...s, ...buildEndurance({ sport: s.sport, type, min, lvl, wk, lv, W: plan.weeks.length, date, dist, ctx, wi }) }
+}
+
+// ---------- Séance perso (créée par l'utilisateur) ----------
+// Type déduit de la plage de FC (milieu de la plage) : la review, la nutrition et le ravito
+// la traitent comme une séance du plan.
+export function customType(sport, hr, min, zones) {
+  const zi = zoneIndex((hr[0] + hr[1]) / 2, zones)
+  if (zi === 0) return 'recup'
+  if (zi === 1) return min >= (sport === 'bike' ? 150 : sport === 'run' ? 90 : 60) ? 'longue' : 'endu'
+  if (zi === 2) return 'tempo'
+  if (zi === 3) return 'seuil'
+  return sport === 'run' ? 'vma' : 'vo2'
+}
+export const customTarget = (hr, zones) => {
+  const a = zoneIndex(hr[0], zones) + 1, b = zoneIndex(hr[1], zones) + 1
+  return a === b ? `Z${a}` : `Z${a}–Z${b}`
+}
+// Durée estimée (min) pour une distance et une plage de FC
+export function customMinutes(sport, dist, hr, setup, zones) {
+  if (!(dist > 0)) return 0
+  const lv = setup.levels?.[sport] || {}
+  return minutesFor(sport, customType(sport, hr, 60, zones), dist, lv)
+}
+
+// { sport, title, dist (km, ou m en natation), min, hr: [bas, haut], date } → séance au format du plan
+export function buildCustom({ sport, title, dist, min, hr, date }, setup, plan, zones) {
+  const wk = plan.weeks.find((w) => date >= w.start && date <= w.end)
+  const lvl = setup.levels?.[sport]?.n || 2
+  const type = customType(sport, hr, min, zones)
+  const target = customTarget(hr, zones)
+  const name = (title || '').trim() || `${KIND[type].label} perso`
+  const swim = sport === 'swim'
+  return {
+    date, week: wk?.n || 0, phase: wk?.phase || '', sport, type, custom: true, hr,
+    title: name, min, km: swim ? null : dist, m: swim ? dist : null, target, pace: null,
+    steps: [{ label: name, min, zone: target, note: `Entre ${hr[0]} et ${hr[1]}\u00a0bpm` }],
+    why: 'Séance que tu as créée toi-même : ravito, hydratation et nutrition du jour sont calculés comme pour une séance du plan.',
+    reps: null, keys: [], hard: !!KIND[type]?.hard, long: type === 'longue',
+    carbs: carbsFor(sport, type, min, lvl)
+  }
 }
 
 // Volume prévu semaine par semaine pour un sport (aperçu de l'onboarding) :

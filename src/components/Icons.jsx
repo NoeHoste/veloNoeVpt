@@ -20,7 +20,8 @@ const P = {
   bottle: <><path d="M10 2.5h4v3l1.5 2v13a1 1 0 0 1-1 1h-5a1 1 0 0 1-1-1v-13l1.5-2z" /><path d="M8.5 12h7" /></>,
   scale: <><rect x="3.5" y="3.5" width="17" height="17" rx="4" /><path d="M8.5 9a5 5 0 0 1 7 0l-2.3 2.6" /></>,
   chevron: <path d="m9 6 6 6-6 6" />,
-  close: <path d="M6 6l12 12M18 6 6 18" />
+  close: <path d="M6 6l12 12M18 6 6 18" />,
+  plus: <path d="M12 5v14M5 12h14" />
 }
 
 export default function Ico({ n, size = 18, className = '' }) {

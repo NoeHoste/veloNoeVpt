@@ -38,7 +38,7 @@ function HeroSession({ s, onOpen, group, zones, pzones, all }) {
   )
 }
 
-export default function Today({ stats, plan, setup, activities, excluded, onOpen, onOpenActivity, goTo }) {
+export default function Today({ stats, plan, setup, activities, excluded, onOpen, onOpenActivity, goTo, onCreate }) {
   const t = stats.today
   const todays = stats.sessions.filter((s) => s.date === t)
   const next = stats.sessions.find((s) => s.date > t)
@@ -104,7 +104,8 @@ export default function Today({ stats, plan, setup, activities, excluded, onOpen
         ) : (
           <section className="card rest-card">
             <div className="rest-icon"><Ico n="moon" size={26} /></div>
-            <div><b>Jour de repos</b><p className="muted small">Le repos fait partie de l'entraînement : c'est là que le corps progresse. Marche, étirements, bonne nuit.</p></div>
+            <div><b>Jour de repos</b><p className="muted small">Le repos fait partie de l'entraînement : c'est là que le corps progresse. Marche, étirements, bonne nuit.</p>
+              {onCreate && <button className="link small" onClick={() => onCreate(t)}>Tu roules ou tu cours quand même ? Crée ta séance</button>}</div>
           </section>
         )
       )}

@@ -3,6 +3,7 @@ import Onboarding from './components/Onboarding'
 import Today from './components/Today'
 import CalendarView from './components/CalendarView'
 import SessionSheet from './components/SessionSheet'
+import CustomSheet from './components/CustomSession'
 import Activities, { ActivityDetail } from './components/Activities'
 import Nutrition from './components/Nutrition'
 import Profile from './components/Profile'
@@ -39,6 +40,7 @@ export default function App() {
   const [error, setError] = useState('')
   const [open, setOpen] = useState(null)
   const [sheet, setSheet] = useState(null) // { id, ids }
+  const [custom, setCustom] = useState(null) // { date } : création d'une séance perso
   const [installPrompt, setInstallPrompt] = useState(null)
   const [online, setOnline] = useState(navigator.onLine)
   const histBusy = useRef(false)
@@ -129,8 +131,8 @@ export default function App() {
       {error && <div className="alert danger banner" onClick={() => setError('')}>{error}</div>}
 
       <main>
-        {cur === 'home' && <Today stats={stats} plan={plan} setup={setup} activities={activities} excluded={excluded} onOpen={openSession} onOpenActivity={setOpen} goTo={goTo} />}
-        {cur === 'cal' && <CalendarView stats={stats} plan={plan} onOpen={openSession} />}
+        {cur === 'home' && <Today stats={stats} plan={plan} setup={setup} activities={activities} excluded={excluded} onOpen={openSession} onCreate={(date) => setCustom({ date })} onOpenActivity={setOpen} goTo={goTo} />}
+        {cur === 'cal' && <CalendarView stats={stats} plan={plan} onOpen={openSession} onCreate={(date) => setCustom({ date })} />}
         {cur === 'acts' && <Activities activities={activities} excluded={excluded} setExcluded={setExcluded} onOpen={setOpen} connected={connected && activities.length > 0} goTo={goTo}
           onSync={() => sync(false)} syncing={syncing} lastSync={lastSync} />}
         {cur === 'food' && <Nutrition stats={stats} activities={activities} excluded={excluded} onEditProfile={() => editPlan('body')} />}
@@ -142,6 +144,10 @@ export default function App() {
         <SessionSheet session={sheetSession} siblings={sheet.ids.map((id) => stats.sessions.find((x) => x.id === id)).filter(Boolean)}
           onSwitch={(x) => setSheet({ ...sheet, id: x.id })} zones={stats.zones} pzones={stats.pzones} setup={setup} plan={plan} onPlan={changePlan}
           onClose={() => setSheet(null)} onOpenActivity={(a) => { setSheet(null); setOpen(a) }} onEditFuel={() => { setSheet(null); editPlan('fuel') }} />
+      )}
+      {custom && (
+        <CustomSheet date={custom.date} plan={plan} setup={setup} zones={stats.zones} onClose={() => setCustom(null)}
+          onSave={(p, id) => { storePlan(p); setPlanState(p); setCustom(null); setSheet({ id, ids: p.sessions.filter((x) => x.date === p.sessions.find((y) => y.id === id).date).map((x) => x.id) }) }} />
       )}
       {open && <ActivityDetail activity={open} onClose={() => setOpen(null)} excluded={excluded} setExcluded={setExcluded} zones={stats.zones} pzones={stats.pzones} activities={activities} />}
 

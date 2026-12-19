@@ -3,7 +3,8 @@ import Ico from './Icons'
 import { SPORTS, KIND, ZONE_COLORS, PHASES, GYM_SPLITS, GYM_DAYS, fmtMin, nb, zoneLabel, zoneRange } from '../data/sports'
 import { dayLong, dayLabel, ddmm, fmtKm, fmtDur, addDays, diffDays, mondayOf } from '../lib/stats'
 import { rebuildSession, EDIT_TYPES } from '../lib/planGen'
-import { replaceSession, moveSession, deleteSession, restoreSession } from '../lib/planStore'
+import { replaceSession, moveSession, deleteSession, restoreSession, removeCustom } from '../lib/planStore'
+import { CustomForm } from './CustomSession'
 import Fuel from './Fuel'
 import SportIcon, { SportLabel } from './SportIcon'
 import Sheet from './Sheet'
@@ -138,7 +139,7 @@ export default function SessionSheet({ session: s, siblings = [], onSwitch, zone
       <div className="ss-hero" style={{ '--c': sp.color }}>
         <div className="ss-kicker"><SportLabel sport={s.sport} label={sp.label + (isGym ? '' : ` · ${KIND[s.type]?.label}`)} /></div>
         <h2>{nb(s.title)}</h2>
-        <div className="ss-date">{dayLong(s.date)} · S{s.week} {s.phase}{st && <span className={'status ' + st[1]}>{st[0]}</span>}</div>
+        <div className="ss-date">{dayLong(s.date)}{s.week ? ` · S${s.week} ${s.phase}` : ''}{s.custom && ' · Séance perso'}{st && <span className={'status ' + st[1]}>{st[0]}</span>}</div>
       </div>
 
       <div className="ss-kpis">
@@ -147,7 +148,7 @@ export default function SessionSheet({ session: s, siblings = [], onSwitch, zone
         {s.m ? <div><span>Distance</span><b>{(s.m / 1000).toLocaleString('fr-BE')} km</b></div> : null}
         {s.pace && <div><span>Allure</span><b>{paceRange(s.pace).replace('\u00a0/km', '')}</b><small className="muted">min/km</small></div>}
         {isGym && s.rx && <div><span>Séries × reps</span><b>{s.rx.sets} × {s.rx.reps}</b></div>}
-        {!isGym && <div><span>Intensité</span><b style={{ color: ZONE_COLORS[z - 1] }}>{s.target}</b>{range(s.target) && <small className="muted">{range(s.target)}</small>}</div>}
+        {!isGym && <div><span>Intensité</span><b style={{ color: ZONE_COLORS[z - 1] }}>{s.target}</b>{s.hr ? <small className="muted">{s.hr[0]}–{s.hr[1]} bpm</small> : range(s.target) && <small className="muted">{range(s.target)}</small>}</div>}
         {s.carbs > 0 && <div><span>Glucides</span><b>{s.carbs} g</b></div>}
       </div>
 
@@ -174,7 +175,7 @@ export default function SessionSheet({ session: s, siblings = [], onSwitch, zone
               const n = zoneNum(x.zone)
               return (
                 <li key={i} style={{ '--z': ZONE_COLORS[n - 1] }}>
-                  <div className="ss-step-top"><b>{x.label}</b><span>{x.min ? fmtMin(x.min) : x.dist ? `${x.dist} m` : ''} · <em>{x.zone}</em>{x.pace ? <span className="ss-pace"> · {paceRange(x.pace)}</span> : range(x.zone) && <span className="muted"> · {range(x.zone)}</span>}</span></div>
+                  <div className="ss-step-top"><b>{x.label}</b><span>{x.min ? fmtMin(x.min) : x.dist ? `${x.dist} m` : ''} · <em>{x.zone}</em>{x.pace ? <span className="ss-pace"> · {paceRange(x.pace)}</span> : !s.custom && range(x.zone) && <span className="muted"> · {range(x.zone)}</span>}</span></div>
                   {x.note && <div className="muted small">{x.note}</div>}
                 </li>
               )
@@ -216,22 +217,24 @@ export default function SessionSheet({ session: s, siblings = [], onSwitch, zone
       {onPlan && (
         <div className="ss-sec ss-actions-wrap" ref={actRef}>
           {s.edited && <p className="muted small">Séance modifiée à la main. <button className="link small" onClick={() => onPlan(restoreSession(plan, s.id), 'solo')}>Rétablir l'originale</button></p>}
-          {mode === 'edit' && <EditPanel s={s} plan={plan} setup={setup} onPlan={onPlan} onDone={() => setMode(null)} />}
+          {mode === 'edit' && (s.custom
+            ? <div className="ss-edit"><h4>Modifier ta séance</h4><CustomForm initial={s} plan={plan} setup={setup} zones={hrZones} onSave={(p) => { onPlan(p, 'solo'); setMode(null) }} onCancel={() => setMode(null)} /></div>
+            : <EditPanel s={s} plan={plan} setup={setup} onPlan={onPlan} onDone={() => setMode(null)} />)}
           {mode === 'move' && <MovePanel s={s} plan={plan} onPlan={onPlan} onDone={() => setMode(null)} />}
           {mode === 'del' && (
             <div className="ss-edit">
               <h4>Supprimer cette séance ?</h4>
-              <p className="muted small">Elle disparaît du plan (les autres séances ne bougent pas).</p>
+              <p className="muted small">{s.replaced?.length ? `Elle disparaît du plan et ${s.replaced.length > 1 ? 'les séances qu\'elle remplaçait reviennent' : 'la séance qu\'elle remplaçait revient'}.` : 'Elle disparaît du plan (les autres séances ne bougent pas).'}</p>
               <div className="edit-btns">
                 <button className="btn ghost" onClick={() => setMode(null)}>Annuler</button>
-                <button className="btn danger" onClick={() => onPlan(deleteSession(plan, s.id), 'close')}>Supprimer</button>
+                <button className="btn danger" onClick={() => onPlan(s.custom ? removeCustom(plan, s.id) : deleteSession(plan, s.id), 'close')}>Supprimer</button>
               </div>
             </div>
           )}
           {!mode && (
             <div className="ss-actions">
-              <button className="btn ghost" onClick={() => setMode('edit')}><Ico n="edit" size={16} />Modifier</button>
-              <button className="btn ghost" onClick={() => setMode('move')}><Ico n="calendar" size={16} />Décaler</button>
+              <button className="btn ghost" onClick={() => setMode('edit')}><Ico n="edit" size={16} />{s.custom ? 'Modifier ou décaler' : 'Modifier'}</button>
+              {!s.custom && <button className="btn ghost" onClick={() => setMode('move')}><Ico n="calendar" size={16} />Décaler</button>}
               <button className="btn ghost danger-txt" onClick={() => setMode('del')}><Ico n="trash" size={16} />Supprimer</button>
             </div>
           )}

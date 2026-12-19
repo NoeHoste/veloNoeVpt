@@ -25,6 +25,26 @@ export function moveSession(plan, id, date) {
 
 export const deleteSession = (plan, id) => ({ ...plan, sessions: plan.sessions.filter((s) => s.id !== id) })
 
+// ---------- Séance perso ----------
+// Ajoute (ou met à jour) une séance perso ; les séances remplacées sont gardées dans `replaced`
+// pour pouvoir les remettre si on supprime la séance perso.
+export function putCustom(plan, s, replaceIds = []) {
+  const old = s.id && plan.sessions.find((x) => x.id === s.id)
+  const gone = plan.sessions.filter((x) => replaceIds.includes(x.id))
+  const id = s.id || `cu-${Date.now().toString(36)}`
+  const next = { ...s, id, replaced: [...(old?.replaced || []), ...gone.flatMap((x) => (x.custom ? x.replaced || [] : [x]))] }
+  if (!next.replaced.length) delete next.replaced
+  const rest = plan.sessions.filter((x) => x.id !== id && !replaceIds.includes(x.id))
+  return { ...plan, sessions: [...rest, next].sort(byDate) }
+}
+
+// Supprime une séance perso et remet les séances qu'elle avait remplacées
+export function removeCustom(plan, id, restore = true) {
+  const s = plan.sessions.find((x) => x.id === id)
+  const back = restore ? (s?.replaced || []).filter((r) => !plan.sessions.some((x) => x.id === r.id)) : []
+  return { ...plan, sessions: [...plan.sessions.filter((x) => x.id !== id), ...back].sort(byDate) }
+}
+
 export function restoreSession(plan, id) {
   const s = plan.sessions.find((x) => x.id === id)
   if (!s?.orig) return plan
