@@ -2,10 +2,10 @@ import { useMemo, useState } from 'react'
 import Ico from './Icons'
 import { getConfig, setConfig, startAuth, disconnect, redirectUri, setManualRefreshToken } from '../lib/strava'
 import { downloadFile, load } from '../lib/storage'
-import { SPORTS, PHASES, WEEKDAYS, fmtMin, zoneLabel, ZONE_COLORS } from '../data/sports'
+import { SPORTS, PHASES, fmtMin, zoneLabel, ZONE_COLORS } from '../data/sports'
 import { km, ddmm } from '../lib/stats'
 import { fuelFor, fmtClock, itemsLabel } from '../lib/fueling'
-import { fuelProducts, bottleCfg, bottlesLabel, availOf, freqOf } from '../lib/setup'
+import { freqOf } from '../lib/setup'
 import { getAiKey, setAiKey } from '../lib/aiKey'
 import SportIcon from './SportIcon'
 import PowerSettings from './PowerSettings'
@@ -88,7 +88,6 @@ export default function Profile({ measures, setup, plan, week, connected, athlet
     const from = addDays(todayISO(), -84), e = estimateFtp(activities.filter((a) => a.start_local.slice(0, 10) >= from)), c = ftpFromCurve(measures)
     return c ? { ...e, ftp: c, src: 'curve' } : { ...e, src: e.ftp ? 'np' : null }
   }, [activities, measures])
-  const products = fuelProducts(setup)
   const race = mainRace(setup, addDays(plan.start, -1))
   const perWeek = setup.sports.reduce((n, sp) => n + freqOf(setup, sp), 0)
 
@@ -120,15 +119,6 @@ export default function Profile({ measures, setup, plan, week, connected, athlet
         <div className="hero-s-foot"><button className="hero-s-cta" onClick={() => onEditPlan('overview')}>Modifier mon plan ›</button></div>
       </section>
 
-      <section className="card">
-        <div className="sec-head"><h2>Réglages du plan</h2></div>
-        <div className="slist menu-list">
-          <MenuRow icon="calendar" title="Disponibilités" sub={`${availOf(setup).map((d) => WEEKDAYS[d - 1].slice(0, 3).toLowerCase()).join(', ')} · ${setup.sports.map((sp) => `${freqOf(setup, sp)} ${(SPORTS[sp].short || SPORTS[sp].label).toLowerCase()}`).join(', ')}`} onClick={() => onEditPlan('days')} />
-          <MenuRow icon="star" title="Objectifs" sub={setup.sports.map((sp) => goalTitle(sp, goalOf(setup, sp))).join(' · ')} onClick={() => onEditPlan('goal')} />
-          <MenuRow icon="bolt" title="Niveau et volume" sub={connected ? 'Réévalué avec tes 12 dernières semaines Strava' : 'Type de séances et volume par semaine'} onClick={() => onEditPlan('levels')} />
-          {(setup.sports.includes('bike') || setup.sports.includes('run')) && <MenuRow icon="bottle" title="Ravito" sub={`${products.length ? products.map((x) => x.name).join(', ') : 'aucun produit'}${setup.sports.includes('bike') && bottlesLabel(setup.fuel.bottles) ? ` · ${bottlesLabel(setup.fuel.bottles)}` : ''}`} onClick={() => onEditPlan('fuel')} />}
-        </div>
-      </section>
 
       <section className="card">
         <div className="sec-head"><h2>Mes repères</h2></div>
