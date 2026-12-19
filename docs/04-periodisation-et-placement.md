@@ -47,7 +47,7 @@ Règles :
 Chaque sport a **ses propres phases** autour de **sa propre épreuve** :
 
 - les semaines avant son épreuve passent en Affûtage (nombre selon `taperWeeks`) ;
-- la semaine après est une Récup à 0,6 ;
+- **reprise après l'épreuve** (`postRaceWeeks` dans `goals.js`) : marathon 2 semaines de Récup sans séance dure (0,4 puis 0,6) puis une semaine à 0,8 ; semi ou cyclo ≥ 5 h : Récup à 0,5 puis une semaine à 0,8 ; épreuve plus courte : une Récup à 0,6 ;
 - si la semaine juste avant l'affûtage était une Récup, elle redevient une semaine de charge (Spécifique ou Développement) ;
 - **après son épreuve**, le sport repasse sur un objectif sans date (course → `progress`, vélo → `endurance`, natation → `technique`).
 
@@ -143,7 +143,7 @@ Les sports sont placés dans l'ordre **vélo, course, natation**, puis la muscu.
 ## 4.8 Jour J (`buildRace` et fin de `generatePlan`)
 
 - La séance d'épreuve **remplace tout** ce jour-là (sauf muscu haut du corps) ; les séances du même sport après l'épreuve dans la même semaine sont retirées ; après l'épreuve principale, plus rien.
-- **Veille** : séance courte et facile dans le sport de l'épreuve (vélo 45 min, course 25 min, natation 30 min, en endurance).
+- **Veille** (`eveActivation`) : séance courte et facile dans le sport de l'épreuve, avec une petite activation : vélo 45 min dont 3 × 1 min au seuil, course 25 min + 4 lignes droites, natation 30 min + 4 × 25 m vite.
 - **Avant-veille** : les séances dures ou longues des autres sports passent en récup courte.
 - **Muscu jambes** dans les 2 jours avant : remplacée par une séance du split sans jambes.
 - Séance du Jour J :

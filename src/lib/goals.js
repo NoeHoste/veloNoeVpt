@@ -92,6 +92,16 @@ export function taperWeeks(race, setup) {
   return 1
 }
 
+// Reprise après une épreuve : charge des semaines qui suivent (r = semaine de récup, sans séance dure).
+// Marathon : 2 semaines sans intensité (0,4 puis 0,6) puis 0,8 ; semi ou cyclo ≥ 5 h : 0,5 puis 0,8 ;
+// épreuve plus courte : une semaine de récup à 0,6.
+export function postRaceWeeks(race, setup) {
+  const g = race?.goal || {}
+  if (race?.sport === 'run' && g.km >= 30) return [{ r: true, l: 0.4 }, { r: true, l: 0.6 }, { r: false, l: 0.8 }]
+  if ((race?.sport === 'run' && g.km >= 15) || (race?.sport === 'bike' && bikeEventMin(g, setup?.levels?.bike) >= 300)) return [{ r: true, l: 0.5 }, { r: false, l: 0.8 }]
+  return [{ r: true, l: 0.6 }]
+}
+
 // Nom lisible d'un objectif : « Semi-marathon en 1:45:00 », « Cyclosportive 120 km »
 export function goalTitle(sport, g) {
   if (!g) return ''

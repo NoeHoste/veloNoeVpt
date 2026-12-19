@@ -68,7 +68,7 @@ Séance dure avec des glucides prévus et au moins un gel : un gel **avant le pr
 
 ### d) Prises solides
 
-- Créneaux : première prise à **30 min** (vélo) / **25 min** (course), puis toutes les **40 min** / **30 min**, jusqu'à 15 min de la fin.
+- Créneaux : première prise à **20 min** (vélo) / **25 min** (course), puis toutes les **25 min** au-delà de 50 g/h, sinon **30 min**, jusqu'à 15 min de la fin. Pas de prise dans les 15 min qui suivent le gel d'avant-bloc. Des prises petites et rapprochées passent mieux qu'une grosse toutes les 40 min.
 - À chaque créneau, cible = glucides restants ÷ créneaux restants (rien sous 10 g).
 - On choisit 1 ou 2 produits (en course : gels seulement, s'il y en a) dont la somme est la plus proche de la cible, avec des pénalités :
   - **solide plutôt qu'un gel dans la 1re moitié**, **gel plutôt que solide en fin** (+8 sinon) ;
@@ -93,7 +93,7 @@ Endurance vélo 1 h 30, réglages par défaut (iso 60 g/bidon, gel 30 g, barre 2
 2. Bidons : 1 × 550 ne suffit pas, 2 × 550 = 1100 ml → **2 bidons**.
 3. Pas de gel avant (séance facile).
 4. Iso : cible = max(55 % × 60, …) = 33 g → 1 bidon iso dosé à **35 g**, l'autre en **eau**.
-5. Solides : reste 25 g. Créneaux à 30 et 70 min. À 30 min, cible 12,5 g → **1 barre 20 g** (solide en début de sortie). À 70 min, il reste 5 g : rien.
+5. Solides : reste 25 g. Créneaux à 20 et 50 min. À 20 min, cible 12,5 g → **1 barre 20 g** (solide en début de sortie). À 50 min, il reste 5 g : rien.
 6. Total **55 g** (≈ 37 g/h), proche des 60 g visés.
 
 ---

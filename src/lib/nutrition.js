@@ -22,23 +22,26 @@ export const GOALS = {
 export const JOBS = { assis: ['Assis (études, bureau)', 1.35], debout: ['Debout, marche', 1.5], actif: ['Travail physique', 1.65] }
 const MET = {
   bike: { recup: 5, souple: 6.5, endu: 7.5, longue: 7.5, tempo: 8.5, seuil: 9, vo2: 9 },
-  run: { recup: 7, souple: 8, endu: 8.5, longue: 9, tempo: 10, seuil: 10.5, vma: 11 },
+  run: { recup: 7, souple: 8, endu: 8.5, longue: 9, tempo: 10, seuil: 10.5, vma: 11, allure: 10.5, cotes: 10.5, race: 11 },
   swim: { recup: 5, technique: 5.5, endu: 7, longue: 7, seuil: 8.5, vo2: 9.5 }
 }
 const HR_MET = [5, 7.5, 9, 10, 11]
+// Dépense NETTE : le métabolisme de base × facteur du métier couvre déjà les 24 h,
+// on retire donc la part de repos (1 MET ≈ 1 kcal/kg/h) de chaque séance.
+const net = (met, w, h) => Math.max(0, (met - 1) * w * h)
 
 const zoneIdx = (hr, zones) => { for (let i = zones.length - 1; i >= 0; i--) if (hr >= zones[i].bpmLo) return i; return 0 }
 
-// Dépense d'une activité Strava (kcal)
+// Dépense nette d'une activité Strava (kcal)
 function actKcal(a, w, zones) {
-  if (isBike(a) && a.kj) return Math.round(a.kj) // ~1 kJ mécanique ≈ 1 kcal dépensée (rendement ~24 %)
   const h = (a.moving_time || 0) / 3600
+  if (isBike(a) && a.kj) return Math.round(Math.max(0, a.kj - w * h)) // ~1 kJ mécanique ≈ 1 kcal dépensée (rendement ~24 %), moins le repos
   let met = 5
   if (isBike(a)) met = a.avg_hr ? HR_MET[zoneIdx(a.avg_hr, zones)] : 7
   else if (isRun(a)) met = 9
   else if (sportOf(a) === 'swim') met = 7
   else if (a.sport_type === 'Walk') met = 3.5
-  return Math.round(met * w * h)
+  return Math.round(net(met, w, h))
 }
 
 const r5 = (v) => Math.round(v / 5) * 5
@@ -80,13 +83,13 @@ export function dayNeeds(date, profile, activities, excluded, zones, today) {
   const planned = sessionsOn(date).filter((x) => x.sport !== 'gym')
   const acts = activities.filter((a) => localDate(a) === date && !excluded.includes(a.id) && !isGymAct(a))
   const gym = resolveGym(date, profile, activities)
-  const gymKcal = gym ? Math.round(GYM_TYPES[gym.type].met * w * gym.min / 60) : 0
+  const gymKcal = gym ? Math.round(net(GYM_TYPES[gym.type].met, w, gym.min / 60)) : 0
   const done = acts.reduce((s, a) => s + actKcal(a, w, zones), 0)
   const doneMin = acts.filter((a) => ['bike', 'run', 'swim'].includes(sportOf(a))).reduce((s, a) => s + (a.moving_time || 0) / 60, 0)
   const pendingList = date >= today ? planned.filter((x) => !acts.some((a) => sportOf(a) === x.sport)) : []
   const doneList = planned.filter((x) => acts.some((a) => sportOf(a) === x.sport))
   const pending = pendingList.length > 0
-  const planKcal = pendingList.reduce((t, x) => t + Math.round((MET[x.sport]?.[x.type] || 7.5) * w * (x.min / 60)), 0)
+  const planKcal = pendingList.reduce((t, x) => t + Math.round(net(MET[x.sport]?.[x.type] || 7.5, w, x.min / 60)), 0)
   const trainMin = doneMin + pendingList.reduce((t, x) => t + x.min, 0)
   const train = done + planKcal + gymKcal
   const hours = trainMin / 60

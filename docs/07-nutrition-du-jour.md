@@ -35,19 +35,19 @@
 
 ## 7.3 Dépense d'entraînement
 
-Trois sources additionnées :
+Trois sources additionnées. Toutes les dépenses sont **nettes** : le métabolisme de base × facteur du métier couvre déjà les 24 h, on retire donc la part de repos (1 MET ≈ 1 kcal/kg/h) de chaque séance, sinon elle serait comptée deux fois.
 
 ### a) Activités Strava du jour déjà faites (`actKcal`)
 
-- Vélo avec capteur de puissance : **kJ ≈ kcal** (rendement musculaire ~24 %, compensé par 1 kcal = 4,18 kJ).
-- Sinon `MET × poids × heures`, avec MET :
+- Vélo avec capteur de puissance : **kJ ≈ kcal** (rendement musculaire ~24 %, compensé par 1 kcal = 4,18 kJ), moins `poids × heures` (le repos).
+- Sinon `(MET − 1) × poids × heures`, avec MET :
   - vélo selon la zone de la FC moyenne : Z1 5 · Z2 7,5 · Z3 9 · Z4 10 · Z5 11 (7 sans FC) ;
   - course 9 · natation 7 · marche 3,5 · autre 5.
 - Les activités de muscu (`WeightTraining`, `Workout`, `Crossfit`, `HIIT`) sont exclues ici : elles passent par le bloc muscu.
 
 ### b) Séances prévues pas encore faites (`pending`)
 
-Pour aujourd'hui et les jours à venir, chaque séance du plan sans activité du même sport : `MET(sport, type) × poids × durée` :
+Pour aujourd'hui et les jours à venir, chaque séance du plan sans activité du même sport : `(MET(sport, type) − 1) × poids × durée` :
 
 | | récup | souple / technique | endu | longue | tempo | seuil | vo2 / vma |
 |---|---|---|---|---|---|---|---|
@@ -55,7 +55,7 @@ Pour aujourd'hui et les jours à venir, chaque séance du plan sans activité du
 | Course | 7 | 8 | 8,5 | 9 | 10 | 10,5 | 11 |
 | Natation | 5 | 5,5 | 7 | 7 | — | 8,5 | 9,5 |
 
-(7,5 par défaut.)
+Course `allure` et `cotes` : 10,5 ; Jour J : 11. (7,5 par défaut.)
 
 ### c) Muscu (`resolveGym`)
 
@@ -68,7 +68,7 @@ Séance retenue par priorité : **activité Strava** du jour → **choix fait po
 | Full body | 5,5 | +0,5 g/kg |
 | Gainage / mobilité | 3,5 | 0 |
 
-`kcal muscu = MET × poids × durée`.
+`kcal muscu = (MET − 1) × poids × durée`.
 
 **Heures d'entraînement** du jour = minutes faites (vélo, course, natation) + minutes prévues restantes. Elles pilotent les glucides et l'eau.
 
@@ -160,11 +160,11 @@ Homme, 70 kg, 178 cm, 30 ans, assis, objectif Performance, endurance vélo 1 h 3
 |---|---|---|
 | BMR | 700 + 1112,5 − 150 + 5 | 1668 kcal |
 | Base | × 1,35 | 2251 kcal |
-| Séance | 7,5 × 70 × 1,5 | 788 kcal |
-| Total | pas d'ajustement | **3039 kcal** |
+| Séance | (7,5 − 1) × 70 × 1,5 | 683 kcal |
+| Total | pas d'ajustement | **2934 kcal** |
 | Protéines | 1,8 × 70 | **126 g** |
 | Glucides | 6,5 × 70 (1 h 30 → tranche < 2 h 30) | **455 g** |
-| Lipides | (3039 − 504 − 1820) ÷ 9 | **79 g** (1,1 g/kg, dans les bornes) |
+| Lipides | (2934 − 504 − 1820) ÷ 9 | **68 g** (0,97 g/kg, dans les bornes) |
 | Eau | 2100 + 850 + 450 | **3,4 L** |
 
 ---

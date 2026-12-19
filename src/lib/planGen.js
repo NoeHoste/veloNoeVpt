@@ -5,7 +5,7 @@
 // (montée jusqu'à un pic avant une épreuve), de la sortie longue et de l'affûtage.
 import { addDays, diffDays, nextMonday, todayISO } from './dates'
 import { ENDURANCE, GYM_SPLITS, GYM_DAYS, KIND, zoneIndex } from '../data/sports'
-import { goalOf, raceList, mainRace, planGoalType, taperWeeks, runContext, runPaces, runPeakKm, runLongKm, runMinPeakKm, bikeEventMin, swimMin, gymRx, goalTitle, paceRange, currentVdot } from './goals'
+import { goalOf, raceList, mainRace, planGoalType, taperWeeks, runContext, runPaces, runPeakKm, runLongKm, runMinPeakKm, bikeEventMin, swimMin, gymRx, goalTitle, paceRange, currentVdot, postRaceWeeks } from './goals'
 
 const r5 = (v) => Math.round(v / 5) * 5
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v))
@@ -92,7 +92,7 @@ function volumeCurve(setup, sport, weeks) {
 // Montée vers un pic avant une épreuve : semaines de charge de + rate au plus, plateau sur les
 // 2 dernières, semaines de récup à −25 %, affûtage, puis reprise après l'épreuve.
 const TAPER_V = { 1: [0.55], 2: [0.75, 0.5], 3: [0.8, 0.65, 0.45] }
-function peakCurve(phases, ri, tw, start, peak, rate) {
+function peakCurve(phases, ri, tw, start, peak, rate, post = [{ l: 0.55 }]) {
   start = Math.min(start, peak)
   const loadIdx = phases.map((_, i) => i).filter((i) => i <= ri - tw && phases[i].phase !== 'Récup')
   const nUp = Math.max(1, loadIdx.length - 2)
@@ -100,7 +100,7 @@ function peakCurve(phases, ri, tw, start, peak, rate) {
   const reach = Math.min(peak, start * Math.pow(1 + g, nUp))
   let j = 0, last = start
   const vols = phases.map((p, i) => {
-    if (i > ri) return reach * (i === ri + 1 ? 0.55 : 0.8)
+    if (i > ri) return reach * (post[i - ri - 1]?.l ?? 0.8)
     if (i > ri - tw) return reach * TAPER_V[tw][i - (ri - tw + 1)]
     if (p.phase === 'Récup') return last * 0.75
     last = Math.min(reach, start * Math.pow(1 + g, Math.min(j, nUp)))
@@ -177,6 +177,11 @@ const SETS = {
   }
 }
 const REC = { tempo: 5, seuil: 4, vo2: 3, vma: 2 }
+// Récup entre blocs : vélo, blocs courts (≤ 8 min) → 3 min ; course (Daniels, cruise intervals) :
+// seuil 1 min par 5 min d'effort (au moins 1 min, au ½ min), tempo 2 min, VMA = durée du bloc
+const recBike = (type, dur) => (type !== 'vo2' && dur <= 8 ? 3 : REC[type] || 4)
+const recRun = (type, dur) => (type === 'vma' ? dur : type === 'seuil' ? Math.max(1, Math.round(dur / 5 * 2) / 2) : 2)
+const fmtRec = (r) => String(r).replace('.', ',')
 // Séries à l'allure de l'épreuve [répétitions, mètres, récup en min], par distance
 const ALLURE = {
   5: [[6, 800, 2], [5, 1000, 2.5], [4, 1200, 3], [3, 1600, 3]],
@@ -229,12 +234,16 @@ function sportCtx(setup, weeks, sport) {
   const race = raceList(setup, weeks[0]?.start || '').find((r) => r.sport === sport && r.date <= weeks[weeks.length - 1].end) || null
   const ri = race ? weeks.findIndex((w) => race.date >= w.start && race.date <= w.end) : -1
   const tw = ri >= 0 ? clamp(taperWeeks(race, setup), 1, Math.max(1, Math.min(3, ri - 1))) : 0
+  const post = race ? postRaceWeeks(race, setup) : []
   const k = {}
   const phases = weeks.map((w, i) => {
     let p = { phase: w.phase, load: w.load, k: w.k, raceWeek: false }
     if (ri >= 0) {
       if (i > ri - tw && i <= ri) p = { phase: 'Affûtage', load: TAPER_LOAD[tw][i - (ri - tw + 1)] * 1.15, raceWeek: i === ri }
-      else if (i === ri + 1) p = { phase: 'Récup', load: 0.6 }
+      else if (i > ri && i - ri - 1 < post.length) {
+        const q = post[i - ri - 1]
+        p = q.r ? { phase: 'Récup', load: q.l } : { phase: w.phase, load: Math.min(w.load, q.l), k: w.k }
+      }
       else if (i === ri - tw && w.phase === 'Récup') p = { phase: ri - tw > weeks.length * 0.4 ? 'Spécifique' : 'Développement', load: 1.15 }
     }
     if (p.k == null || p.phase !== w.phase) p.k = k[p.phase] = (k[p.phase] ?? -1) + 1
@@ -242,7 +251,24 @@ function sportCtx(setup, weeks, sport) {
     return p
   })
   const W = ri >= 0 ? ri + 1 : weeks.length
-  return { sport, goal, race, ri, tw, phases, run: sport === 'run' ? runContext(setup, W) : null }
+  return { sport, goal, race, ri, tw, post, phases, run: sport === 'run' ? runContext(setup, W) : null }
+}
+
+// Veille d'épreuve : quelques accélérations courtes pour arriver les jambes vives (pas de fatigue)
+function eveActivation(b, sport) {
+  if (sport === 'bike') {
+    const steps = [
+      { label: 'Endurance', min: b.min - 15, zone: 'Z1–Z2', note: 'Tranquille, vérifie ton vélo et ton matériel' },
+      { label: '3 × 1 min', min: 9, zone: 'Z4', note: 'Déblocage : 3 × 1 min au seuil, 2 min faciles entre chaque', reps: { n: 3, dur: 1, rec: 2 } },
+      { label: 'Retour au calme', min: 6, zone: 'Z1' }
+    ]
+    return { ...b, title: `Veille d'épreuve : ${b.min} min + 3×1 min`, steps, target: 'Z1–Z2', why: 'La veille, on ne gagne plus rien en forme : on garde les jambes réveillées sans se fatiguer.' }
+  }
+  if (sport === 'swim') {
+    const steps = [...b.steps, { label: '4 × 25 m vite', dist: 100, zone: 'Z4', note: 'Rapide mais relâché, 30 s de récup' }]
+    return { ...b, title: `Veille d'épreuve : ${b.title} + 4×25 m`, steps, m: (b.m || 0) + 100, why: 'La veille, on ne gagne plus rien en forme : on garde de bonnes sensations sans se fatiguer.' }
+  }
+  return { ...b, title: `Veille d'épreuve : ${b.title}`, why: 'La veille, on ne gagne plus rien en forme : un footing court avec quelques lignes droites pour garder les jambes vives.' }
 }
 
 // ---------- Rôles des séances d'une semaine ----------
@@ -344,7 +370,7 @@ function enduranceSession({ sport, type, min, lvl, wk, profile, week, want, ctx,
     const list = SETS.bike[type] || SETS.bike.tempo
     let [n, dur] = pick(list[L >= 2 ? 1 : 0], wk.k)
     if (wk.phase === 'Affûtage') n = Math.max(2, Math.round(n * 0.6))
-    const rec = REC[type] || 4
+    const rec = recBike(type, dur)
     const warm = 20, cool = 15
     // Séance longue (ex. distance choisie à la main) : on ajoute des répétitions plutôt
     // que d'allonger l'échauffement, sans dépasser un temps d'effort raisonnable
@@ -420,7 +446,7 @@ function runSession({ type, min, lvl, wk, ctx, wi, W }) {
     const list = SETS.run[type]
     let [n, dur] = pick(list[L >= 2 ? 1 : 0], wk.k)
     if (wk.phase === 'Affûtage') n = Math.max(2, Math.round(n * 0.6))
-    const rec = type === 'vma' ? dur : REC[type]
+    const rec = recRun(type, dur)
     const capWork = { tempo: 60, seuil: 40, vma: 20 }[type] * (L >= 2 ? 1.25 : 1)
     while (wk.phase !== 'Affûtage' && min - warm - cool - (n * dur + (n - 1) * rec) > 25 + dur + rec && (n + 1) * dur <= capWork) n++
     const core = n * dur + (n - 1) * rec
@@ -428,9 +454,9 @@ function runSession({ type, min, lvl, wk, ctx, wi, W }) {
     min = Math.max(min, warm + core + cool)
     const extra = min - warm - core - cool
     pace = { tempo: P.Tp, seuil: P.T, vma: P.I }[type]
-    title = `${{ tempo: 'Tempo', seuil: 'Seuil', vma: 'VMA' }[type]} ${n}×${dur} min, récup ${rec} min`
+    title = `${{ tempo: 'Tempo', seuil: 'Seuil', vma: 'VMA' }[type]} ${n}×${dur} min, récup ${fmtRec(rec)} min`
     steps.push({ label: 'Échauffement', min: warm + Math.floor(extra / 2), zone: 'Z1–Z2', note: 'Footing + 3 accélérations progressives', pace: P.E })
-    steps.push({ label: `${n} × ${dur} min`, min: core, zone, note: `Récup ${rec} min en trottinant entre chaque`, reps: { n, dur, rec }, pace })
+    steps.push({ label: `${n} × ${dur} min`, min: core, zone, note: `Récup ${fmtRec(rec)} min en trottinant entre chaque`, reps: { n, dur, rec }, pace })
     steps.push({ label: 'Retour au calme', min: cool + Math.ceil(extra / 2), zone: 'Z1', pace: P.R })
     reps = { n, dur }
     why = {
@@ -747,7 +773,7 @@ export function goalVolume(setup, sport, today = todayISO()) {
   const ctx = sportCtx(setup, weeks, sport)
   if (ctx.ri < 0) return null
   const t = weeklyTarget(setup, sport)
-  return { ...peakCurve(ctx.phases, ctx.ri, ctx.tw, t.start, t.min, RACE_RAMP[sport]), weeks: ctx.ri + 1, taper: ctx.tw, run: ctx.run }
+  return { ...peakCurve(ctx.phases, ctx.ri, ctx.tw, t.start, t.min, RACE_RAMP[sport], ctx.post), weeks: ctx.ri + 1, taper: ctx.tw, run: ctx.run }
 }
 
 // ---------- Génération ----------
@@ -770,7 +796,7 @@ export function generatePlan(setup, today = todayISO()) {
     const L = (lv.n || 2) - 1
     const t = weeklyTarget(setup, s)
     const hasLong = rolesFor((setup.days[s] || []).length, 'Base', lv.n || 2).includes('longue')
-    if (t.peak && ctx.ri >= 0) curve[s] = { fixed: true, vols: peakCurve(ctx.phases, ctx.ri, ctx.tw, t.start, t.min, RACE_RAMP[s]).vols }
+    if (t.peak && ctx.ri >= 0) curve[s] = { fixed: true, vols: peakCurve(ctx.phases, ctx.ri, ctx.tw, t.start, t.min, RACE_RAMP[s], ctx.post).vols }
     else curve[s] = { fixed: false, vols: volumeCurve(setup, s, weeks) }
     // Sortie longue qui progresse vers ce que demande l'épreuve
     if (!hasLong || ctx.ri < 0) return
@@ -787,7 +813,11 @@ export function generatePlan(setup, today = todayISO()) {
       peak = clamp(swimMin(+g.m * 1.1, lv), BASE.swim.longue[L], MAXS.swim.longue)
       from = Math.min(BASE.swim.longue[L], peak * 0.7)
     }
-    if (peak) longs[s] = { vols: peakCurve(ctx.phases, ctx.ri, ctx.tw, from, peak, s === 'run' ? 0.1 : 0.12).vols, pct: s === 'run' ? (+g.km >= 30 ? 0.6 : +g.km >= 15 ? 0.45 : 0.4) : 0.65 }
+    // Part max de la semaine pour la sortie longue : course 35 / 40 / 50 % (5–10 km / semi / marathon),
+    // +5 points si 3 jours ou moins ; vélo 55 % (65 % si 3 jours ou moins) ; natation 65 %
+    const few = (setup.days[s] || []).length <= 3
+    const pct = s === 'run' ? (+g.km >= 30 ? 0.5 : +g.km >= 15 ? 0.4 : 0.35) + (few ? 0.05 : 0) : s === 'bike' ? (few ? 0.65 : 0.55) : 0.65
+    if (peak) longs[s] = { vols: peakCurve(ctx.phases, ctx.ri, ctx.tw, from, peak, s === 'run' ? 0.1 : 0.12, ctx.post).vols, pct }
   })
 
   weeks.forEach((gw, wi) => {
@@ -906,7 +936,9 @@ export function generatePlan(setup, today = todayISO()) {
         const sLv = setup.levels?.[s.sport] || {}
         const m = s.sport === 'bike' ? 45 : s.sport === 'run' ? 25 : 30
         const sw = { ...wk, phase: s.phase, k: 0 }
-        return { ...s, ...buildEndurance({ sport: s.sport, type: k === 1 && s.sport === sport ? 'endu' : 'recup', min: m, lvl: sLv.n || 2, wk: sw, lv: sLv, W, date: d, ctx: ctxs[s.sport], wi: ctx.ri }) }
+        const eve = k === 1 && s.sport === sport
+        const b = buildEndurance({ sport: s.sport, type: eve ? 'endu' : 'recup', min: m, lvl: sLv.n || 2, wk: sw, lv: sLv, W, date: d, ctx: ctxs[s.sport], wi: ctx.ri })
+        return { ...s, ...(eve ? eveActivation(b, s.sport) : b) }
       })
     })
     sessions = sessions.filter((s) => s.id !== `${date}-${sport}`)

@@ -39,7 +39,10 @@ On prend la série d'indice `k` (rang de la semaine dans sa phase) : les séries
 | Course seuil | 4×4 → 4×5 → 5×5 → 4×6 | 4×6 → 3×8 → 4×8 → 3×10 → 2×15 |
 | Course VMA | 8×1 → 10×1 → 6×2 → 8×2 | 10×1 → 8×2 → 6×3 → 5×4 |
 
-**Récupération** entre blocs : tempo 5 min, seuil 4 min, VO2 3 min ; VMA en course = durée du bloc.
+**Récupération** entre blocs (`recBike`, `recRun`) :
+
+- vélo : tempo 5 min, seuil 4 min, VO2 3 min ; blocs tempo ou seuil de 8 min ou moins : 3 min ;
+- course (cruise intervals de Daniels) : seuil **1 min par 5 min d'effort** (au moins 1 min, arrondi à la demi-minute), tempo 2 min, VMA = durée du bloc.
 
 ### Construction
 

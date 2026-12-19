@@ -1,5 +1,5 @@
 // Ravito d'une séance calculé avec les produits de l'utilisateur :
-// bidons (iso dosé selon le besoin), gels, barres… une prise toutes les 30–45 min.
+// bidons (iso dosé selon le besoin), gels, barres… une prise toutes les 25–30 min.
 import { fuelProducts, bottleCfg, ownedBottles } from './setup'
 
 export const fmtClock = (m) => `${Math.floor(m / 60)}:${String(Math.round(m % 60)).padStart(2, '0')}`
@@ -34,8 +34,9 @@ export function fuelFor(session, setup) {
   const cfg = sport === 'bike' ? setup.fuel?.bottles : setup.fuel?.flasks
   const maxCarry = bottleCfg(cfg).max
   const owned = ownedBottles(cfg).slice(0, 12)
-  const every = sport === 'bike' ? 40 : 30
-  const firstAt = sport === 'bike' ? 30 : 25
+  // Prises rapprochées et plus petites (mieux tolérées) : toutes les 25 min au-delà de 50 g/h, sinon 30 min
+  const every = carbs / h > 50 ? 25 : 30
+  const firstAt = sport === 'bike' ? 20 : 25
 
   // Bidons emportés : parmi ceux qu'on a, au plus `maxCarry`, la combinaison la plus légère
   // qui couvre le besoin (sinon celle qui en couvre le plus)
@@ -82,7 +83,7 @@ export function fuelFor(session, setup) {
 
   // Prises solides
   const times = []
-  for (let t = firstAt; t <= min - 15; t += every) times.push(t)
+  for (let t = firstAt; t <= min - 15; t += every) if (!pre || t - pre.t >= 15) times.push(t) // pas de prise juste après le gel d'avant-bloc
   const intakes = []
   if (pre) intakes.push({ t: pre.t, items: [pre.item], note: pre.note })
   let remaining = carbs - isoCarbs - preG

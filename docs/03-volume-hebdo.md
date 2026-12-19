@@ -71,7 +71,7 @@ Entrées : phases du sport, semaine de l'épreuve `ri`, semaines d'affûtage `tw
    - charge : `min(reach, départ × (1+g)^j)` ;
    - **récup** : volume de la dernière semaine de charge × **0,75** ;
    - **affûtage** : `reach ×` 0,55 (1 sem.) · 0,75 → 0,5 (2 sem.) · 0,8 → 0,65 → 0,45 (3 sem.) ;
-   - après l'épreuve : 0,55 la semaine suivante puis 0,8.
+   - après l'épreuve : selon `postRaceWeeks` (marathon 0,4 → 0,6 → 0,8 ; semi ou cyclo ≥ 5 h 0,5 → 0,8 ; sinon 0,55), puis 0,8.
 
 Taux max (`RACE_RAMP`) pour le volume : 10 % (vélo, natation), **8 % (course)**. Pour la sortie longue : 10 % (course), 12 % (vélo, natation).
 
@@ -107,7 +107,7 @@ Plancher : séance de qualité 60 min (vélo), 45 min (course), 30 min (natation
 
 ### Cas 2 : prépa d'épreuve (`distribute`)
 
-- Le total de la semaine vient de la courbe de pic, la sortie longue de sa propre courbe, plafonnée à **40 / 45 / 60 %** du volume (5–10 km / semi / marathon), 65 % à vélo et en natation.
+- Le total de la semaine vient de la courbe de pic, la sortie longue de sa propre courbe, plafonnée à **35 / 40 / 50 %** du volume (5–10 km / semi / marathon), +5 points si le sport n'a que 3 jours ou moins ; vélo **55 %** (65 % avec 3 jours ou moins) ; natation 65 %. Une grosse sortie isolée dans une petite semaine est le profil qui se blesse le plus.
 - Le reste est réparti entre les autres séances au prorata de leurs repères (bornés plancher/plafond, 6 itérations).
 - La sortie longue reste toujours au moins **15 % plus longue** que la plus longue des autres séances.
 
