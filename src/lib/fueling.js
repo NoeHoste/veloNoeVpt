@@ -1,5 +1,6 @@
 // Ravito d'une séance calculé avec les produits de l'utilisateur :
-// bidons (iso dosé selon le besoin), gels, barres… une prise toutes les 25–30 min.
+// bidons (iso dosé selon le besoin), gels, barres… le moins de prises possible (~40–45 g chacune,
+// espacées de 20 à 75 min avec de l'iso, 45 min sans) plutôt qu'une petite barre toutes les 25 min.
 import { fuelProducts, bottleCfg, ownedBottles } from './setup'
 import { load, save } from './storage'
 import { ISO_NA_PER_G } from '../data/sports'
@@ -90,8 +91,6 @@ export function fuelFor(session, setup) {
   const cfg = sport === 'bike' ? setup.fuel?.bottles : setup.fuel?.flasks
   const maxCarry = bottleCfg(cfg).max
   const owned = ownedBottles(cfg).slice(0, 12)
-  // Prises rapprochées et plus petites (mieux tolérées) : toutes les 25 min au-delà de 50 g/h, sinon 30 min
-  const every = carbs / h > 50 ? 25 : 30
   const firstAt = sport === 'bike' ? 20 : 25
 
   // Bidons emportés : parmi ceux qu'on a, au plus `maxCarry`, la combinaison la plus légère
@@ -126,7 +125,7 @@ export function fuelFor(session, setup) {
   const isoSlots = iso ? carried + (sport === 'bike' ? refills : 0) : 0
   let dose = 0, isoCount = 0
   if (iso && isoSlots && carbs - preG > 0) {
-    let want = solids.length ? Math.max(carbs * 0.55, carbs - preG - Math.floor((min - firstAt) / every + 1) * 45) : carbs - preG
+    let want = solids.length ? Math.max(carbs * 0.55, carbs - preG - Math.floor((min - firstAt) / 40 + 1) * 45) : carbs - preG
     if (min < 120 && carbs - preG <= isoMax * 0.9) want = carbs - preG
     want = Math.min(want, carbs - preG, isoMax * isoSlots)
     isoCount = Math.min(isoSlots, Math.max(1, Math.ceil(want / isoMax)))
@@ -137,38 +136,54 @@ export function fuelFor(session, setup) {
   const refill = refills ? { count: refills, isoCount: refillIso, g: refillIso ? dose : 0, ml: big } : null
   const isoCarbs = dose * isoCount
 
-  // Prises solides
-  const times = []
-  for (let t = firstAt; t <= min - 15; t += every) if (!pre || t - pre.t >= 15) times.push(t) // pas de prise juste après le gel d'avant-bloc
+  // Prises solides : peu de prises, chacune d'environ un gros gel (40–45 g)
   const intakes = []
   if (pre) intakes.push({ t: pre.t, items: [pre.item], note: pre.note })
   let remaining = carbs - isoCarbs - preG
   const opts = options(solids, sport)
+  const optG = (o) => o.reduce((s, x) => s + x.g, 0)
+  const maxOpt = opts.length ? Math.max(...opts.map(optG)) : 0
+  const unit = Math.min(45, maxOpt) // taille visée d'une prise
+  const from = pre ? Math.max(firstAt, pre.t + 25) : firstAt // pas de prise juste après le gel d'avant-bloc
+  const to = min - 15, span = Math.max(0, to - from)
+  const times = []
+  if (opts.length && remaining >= 10 && span >= 0) {
+    let n = Math.max(1, Math.round(remaining / unit))
+    if (remaining / n > maxOpt) n = Math.ceil(remaining / maxOpt)
+    n = Math.min(n, Math.max(1, Math.floor(span / 20))) // 20 min au moins entre deux prises
+    // et pas trop d'écart : 75 min au plus si l'iso apporte déjà des glucides en continu, sinon 45 min
+    n = Math.max(n, Math.ceil(span / (isoCarbs ? 75 : 45)))
+    n = Math.min(n, Math.max(1, Math.floor(remaining / 10))) // jamais de prise de moins de ~10 g
+    for (let i = 0; i < n; i++) times.push(round5(from + (span * (i + 0.5)) / n)) // réparties au milieu de chaque tranche
+  }
   // Caféine : dans le budget en mg, seulement dans les derniers 40 % (ou avant les blocs)
   if (pre?.item.caf) cafMg -= pre.item.mg || 75
+  let prev = null
   times.forEach((t, i) => {
-    if (!opts.length || remaining < 10) return
+    if (remaining < 10) return
     const left = times.length - i
     const tgt = remaining / left
     if (tgt < 10) return
     const firstHalf = t < min / 2
     let best = null, bs = Infinity
     for (const o of opts) {
-      const g = o.reduce((s, x) => s + x.g, 0)
+      const g = optG(o)
       let sc = Math.abs(g - tgt)
       const hasSolid = o.some((x) => x.kind !== 'gel'), allSolid = o.every((x) => x.kind !== 'gel')
-      if (firstHalf && !hasSolid && solids.some((x) => x.kind !== 'gel')) sc += 8 // solide en début de sortie
+      if (firstHalf && !hasSolid && solids.some((x) => x.kind !== 'gel')) sc += 4 // plutôt du solide en début de sortie
       if (!firstHalf && allSolid && gels.length) sc += 8 // gels en fin de sortie
-      if (o.length === 2) sc += 3
+      if (o.length === 2) sc += o[0].id === o[1].id ? 4 : 6 // un seul produit par prise si possible
+      if (prev && o.map((x) => x.id).join() === prev) sc += 6 // varier les produits d'une prise à l'autre
       const caf = o.filter((x) => x.caf).length, mg = o.reduce((a, x) => a + (x.caf ? x.mg || 75 : 0), 0)
       if (caf && (mg > cafMg || t < min * 0.6 || min < 75)) continue
       if (caf) sc -= 2 // fin de séance : la caféine relance
       if (sc < bs) { bs = sc; best = o }
     }
     if (!best) return
+    prev = best.map((x) => x.id).join()
     const cafN = best.filter((x) => x.caf).length
     cafMg -= best.reduce((a, x) => a + (x.caf ? x.mg || 75 : 0), 0)
-    remaining -= best.reduce((s, x) => s + x.g, 0)
+    remaining -= optG(best)
     intakes.push({ t, items: best, note: cafN ? 'caféine pour finir' : '' })
   })
   intakes.sort((a, b) => a.t - b.t)

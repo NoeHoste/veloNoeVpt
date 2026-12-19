@@ -73,11 +73,14 @@ Séance dure avec des glucides prévus et au moins un gel : un gel **avant le pr
 
 ### d) Prises solides
 
-- Créneaux : première prise à **20 min** (vélo) / **25 min** (course), puis toutes les **25 min** au-delà de 50 g/h, sinon **30 min**, jusqu'à 15 min de la fin. Pas de prise dans les 15 min qui suivent le gel d'avant-bloc. Des prises petites et rapprochées passent mieux qu'une grosse toutes les 40 min.
+- **Peu de prises** (19/12/2026) : plutôt que 5 ou 6 petites barres, on vise des prises d'environ **un gros gel** (45 g, ou le plus gros produit / paire de produits s'il est plus petit). Nombre de prises = glucides solides ÷ 45 g, puis borné : au moins **20 min** entre deux prises, au plus **75 min** si l'iso apporte déjà des glucides en continu (**45 min** sans iso), jamais de prise sous ~10 g.
+- Fenêtre : de **20 min** (vélo) / **25 min** (course) — ou 25 min après le gel d'avant-bloc — jusqu'à 15 min de la fin ; les prises sont placées au milieu de tranches égales de cette fenêtre.
 - À chaque créneau, cible = glucides restants ÷ créneaux restants (rien sous 10 g).
 - On choisit 1 ou 2 produits (en course : gels seulement, s'il y en a) dont la somme est la plus proche de la cible, avec des pénalités :
-  - **solide plutôt qu'un gel dans la 1re moitié**, **gel plutôt que solide en fin** (+8 sinon) ;
-  - 2 produits d'un coup : +3 ;
+  - **gel plutôt que solide en fin** (+8 sinon) ;
+  - **solide plutôt qu'un gel dans la 1re moitié** ne pèse plus que +4 (les gros gels passent devant les petites barres) ;
+  - 2 produits d'un coup : +4 (deux fois le même) ou +6 ;
+  - même produit qu'à la prise d'avant : +6 (varier) ;
   - **caféine** : budget de **3 mg/kg** par séance (**6 mg/kg** le jour J), 400 mg au plus (ISSN 2021), poids du profil nutrition sinon 70 kg ; gels caféinés seulement après 60 % de la séance et si elle dure au moins 1 h 15 ; bonus −2 en fin de séance.
 
 ### e) Sodium
