@@ -10,7 +10,7 @@ Relecture complète de `docs/01` à `docs/09`, comparée à ce que disent aujour
 
 Chaque point a un identifiant (`A1`, `B3`…), une priorité et l'endroit à modifier.
 
-> **Fait le 19/12/2026** : étape 1 (G1, E1, C3, F4, D4, D1), étape 2 (G2, F1, F5, F3, B3) étape 3 (D2, A2, A1, E3, F2) et étape 4 (A3, B1, A4, C1, G3, G4, G5, G6, voir les restes ci-dessous), marqués **[fait]** ci-dessous. Les docs `01` à `07` décrivent le nouveau comportement.
+> **Fait le 19/12/2026** : étape 1 (G1, E1, C3, F4, D4, D1), étape 2 (G2, F1, F5, F3, B3) étape 3 (D2, A2, A1, E3, F2) étape 4 (A3, B1, A4, C1, G3, G4, G5, G6) et étape 5 (H1, B2, I1, I2), voir les restes ci-dessous, marqués **[fait]** ci-dessous. Les docs `01` à `07` décrivent le nouveau comportement.
 
 - **P1** : impact fort sur la justesse ou la sécurité, à faire en premier ;
 - **P2** : amélioration nette pour une partie des utilisateurs ;
@@ -26,28 +26,28 @@ Chaque point a un identifiant (`A1`, `B3`…), une priorité et l'endroit à mod
 | G2 | P1 | **[fait]** Pas de charge en glucides avant une épreuve > 90 min | `nutrition.js` |
 | A1 | P1 | **[fait]** Zones FC propres à chaque sport (course ≠ vélo), natation à l'allure | `sports.js`, `level.js`, `stats.js` |
 | A2 | P1 | **[fait]** Meilleure estimation de la FCS et de la FC max (âge, FC de repos, efforts réels) | `level.js` |
-| C1 | P1 | Sortie la plus longue ≤ 110 % de la plus longue des 30 derniers jours (course) | `planGen.js`, `level.js` |
+| C1 | P1 | **[fait]** Sortie la plus longue ≤ 110 % de la plus longue des 30 derniers jours (course) | `planGen.js`, `level.js` |
 | C3 | P1 | **[fait]** Part de la sortie longue marathon trop grosse (jusqu'à 60 % de la semaine) | `planGen.js`, `goals.js` |
-| H1 | P1 | Plan adaptatif : séances manquées, charge réelle, fatigue | `planGen.js`, `planStore.js`, `stats.js` |
+| H1 | P1 | **[fait]** Plan adaptatif : séances manquées, charge réelle, fatigue | `planGen.js`, `planStore.js`, `stats.js` |
 | F1 | P1 | **[fait]** Sodium absent du ravito | `fueling.js`, `sports.js` |
 | F2 | P2 | **[fait]** Eau à 550 / 450 ml/h fixe : à caler sur le poids, la chaleur et le taux de sudation | `fueling.js`, `nutrition.js` |
-| B1 | P2 | Allure Strava médiane → VDOT trop fragile (trail, côtes, fractionné) | `goals.js`, `level.js` |
-| B2 | P2 | Allures qui accélèrent chaque semaine sans preuve de progrès | `goals.js`, `planGen.js` |
+| B1 | P2 | **[fait]** Allure Strava médiane → VDOT trop fragile (trail, côtes, fractionné) | `goals.js`, `level.js` |
+| B2 | P2 | **[fait]** Allures qui accélèrent chaque semaine sans preuve de progrès | `goals.js`, `planGen.js` |
 | B3 | P2 | **[fait]** Prédiction marathon de VDOT trop optimiste pour les petits volumes | `goals.js` |
-| A3 | P2 | FTP estimée depuis la NP × facteur de durée : mieux vaut la meilleure puissance sur 20 min | `level.js` |
-| A4 | P2 | Tests de terrain réguliers dans le plan (FTP, 5 km/VMA, CSS) | `planGen.js` |
+| A3 | P2 | **[fait]** FTP estimée depuis la NP × facteur de durée : mieux vaut la meilleure puissance sur 20 min | `level.js` |
+| A4 | P2 | **[fait]** Tests de terrain réguliers dans le plan (FTP, 5 km/VMA, CSS) | `planGen.js` |
 | E1 | P2 | **[fait]** Récup entre blocs au seuil en course trop longue (4 min) | `planGen.js` |
 | E2 | P2 | Séance 30/15 (Rønnestad) et sweet spot à vélo | `planGen.js`, `sports.js` |
 | E3 | P2 | **[fait]** Allures cibles en natation (CSS) | `planGen.js` |
 | F3 | P2 | **[fait]** Caféine en mg/kg et pas tard le soir | `fueling.js` |
 | F4 | P2 | **[fait]** Prises toutes les 40 min à vélo : trop espacées au-delà de 60 g/h | `fueling.js` |
 | F5 | P2 | **[fait]** Jusqu'à 90 g/h au-delà de 2 h 30 (glucose + fructose, intestin entraîné) | `planGen.js` (`carbsFor`) |
-| G3 | P2 | Dépense des sorties : course au km, vélo à la FC (Keytel) ou à la FTP | `nutrition.js` |
-| G4 | P2 | Disponibilité énergétique (RED-S) en perte de poids | `nutrition.js` |
-| G5 | P2 | Protéines par repas (0,3–0,4 g/kg), collation du soir protéinée | `nutrition.js` |
-| G6 | P2 | Glucides placés autour de l'heure de la séance | `nutrition.js`, onboarding |
-| I1 | P2 | Review des fractionnés en course jugée à l'allure, pas seulement à la FC | `reviewCore.js`, `reviewSpec.js` |
-| I2 | P2 | Associer une activité faite la veille ou le lendemain à la séance prévue | `stats.js` |
+| G3 | P2 | **[fait]** Dépense des sorties : course au km, vélo à la FC (Keytel) ou à la FTP | `nutrition.js` |
+| G4 | P2 | **[fait]** Disponibilité énergétique (RED-S) en perte de poids | `nutrition.js` |
+| G5 | P2 | **[fait]** Protéines par repas (0,3–0,4 g/kg), collation du soir protéinée | `nutrition.js` |
+| G6 | P2 | **[fait]** Glucides placés autour de l'heure de la séance | `nutrition.js`, onboarding |
+| I1 | P2 | **[fait]** Review des fractionnés en course jugée à l'allure, pas seulement à la FC | `reviewCore.js`, `reviewSpec.js` |
+| I2 | P2 | **[fait]** Associer une activité faite la veille ou le lendemain à la séance prévue | `stats.js` |
 | D1 | P2 | **[fait]** Récup après un marathon trop courte | `planGen.js` (`sportCtx`) |
 | D2 | P2 | **[fait]** Âge et sexe demandés à tous (récup des masters, FC max) | onboarding, `setup.js` |
 | D3 | P3 | Pas de jours de course consécutifs pour les débutants, au moins 1 jour de repos | `planGen.js` (`penalty`) |
@@ -504,7 +504,7 @@ Technique : une fonction pure `adaptWeek(plan, stats, setup, weekStart)` dans `p
 2. **[fait le 19/12/2026]** **Épreuve** : G2 (charge en glucides, petit-déjeuner du Jour J), F1 (sodium), F5 (débit et intestin), F3 (caféine), B3 (prédiction marathon).
 3. **[fait le 19/12/2026]** **Repères personnels** : D2 (âge, sexe), A2 (FC max, FCS), A1 (zones par sport), E3 (allures natation), F2 (eau).
 4. **[fait le 19/12/2026]** **Mesures** (`lib/measures.js`, `TestResult.jsx`, `mergeFuture`). Restes : B1 sans repli sur les seuls footings plats ; A4 sans proposition automatique depuis la review ni réglage pour couper les tests (`setup.tests = false` sans interface) ; G4 sans alerte sur 3 jours du journal ni saisie du % de graisse (`profile.bf` lu s'il existe) ; G6 sans moment par séance ni option « à jeun » dédiée  : A3 (FTP par la courbe de puissance), B1 (meilleurs efforts Strava), A4 (tests), C1 (sortie la plus longue sur 30 jours), G3, G4, G5, G6.
-5. **Adaptation** : H1 (charge, forme, règles), B2 (paliers validés), I1, I2.
+5. **[fait le 19/12/2026]** **Adaptation** (`lib/load.js`, `lib/adapt.js`, `findPaceReps`). Restes : RPE pas encore utilisé dans la charge ni dans les règles ; pas de validation des paliers d'allure par la review ; pas de carte de forme dans Activités ; recalibrage automatique après une course ou une FC max plus haute non fait (le test, lui, recalibre) : H1 (charge, forme, règles), B2 (paliers validés), I1, I2.
 
 Après chaque étape : mettre à jour le fichier `docs/0x` concerné et le tester en script (bundle esbuild, voir CLAUDE.md), surtout les cas limites (débutant sans Strava, marathon niveau 1, multisport, femme de 55 ans en perte de poids).
 

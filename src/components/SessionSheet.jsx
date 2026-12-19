@@ -141,7 +141,7 @@ export default function SessionSheet({ session: s, siblings = [], onSwitch, zone
       <div className="ss-hero" style={{ '--c': sp.color }}>
         <div className="ss-kicker"><SportLabel sport={s.sport} label={sp.label + (isGym ? '' : ` · ${KIND[s.type]?.label}`)} /></div>
         <h2>{nb(s.title)}</h2>
-        <div className="ss-date">{dayLong(s.date)}{s.week ? ` · S${s.week} ${s.phase}` : ''}{s.custom && ' · Séance perso'}{st && <span className={'status ' + st[1]}>{st[0]}</span>}</div>
+        <div className="ss-date">{dayLong(s.date)}{s.week ? ` · S${s.week} ${s.phase}` : ''}{s.custom && ' · Séance perso'}{s.doneOn && ` · faite le ${ddmm(s.doneOn)}`}{s.adapt && ' · adaptée'}{st && <span className={'status ' + st[1]}>{st[0]}</span>}</div>
       </div>
 
       <div className="ss-kpis">
@@ -211,6 +211,7 @@ export default function SessionSheet({ session: s, siblings = [], onSwitch, zone
       )}
       {s.sport === 'swim' && <p className="tip">En natation, la FC est peu fiable : suis les allures aux 100{'\u00a0'}m (calculées depuis ton allure seuil, la CSS) et tes sensations. Z2 = tu pourrais nager longtemps, Z4 = soutenu et régulier, Z5 = rapide.</p>}
 
+      {s.doneOn && <p className="alert small">Faite le {ddmm(s.doneOn)} (« {s.acts?.[0]?.name} »). <button className="link" onClick={() => onPlan(moveSession(plan, s.id, s.doneOn), 'solo')}>Déplacer la séance au {ddmm(s.doneOn)}</button></p>}
       {s.type === 'test' && setSettings && <TestResult session={s} setup={setup} plan={plan} settings={settings} setSettings={setSettings} onSetup={onSetup} onPlan={onPlan} />}
       <Fuel session={s} setup={setup} onEdit={onEditFuel} />
 

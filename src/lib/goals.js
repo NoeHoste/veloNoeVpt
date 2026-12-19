@@ -226,8 +226,14 @@ export function runContext(setup, W) {
     curTime: g.km ? rt(cur.vd, +g.km) : null,
     plannedTime: raceVd ? (feas === 'easy' || feas === 'ok' ? +g.time : rt(raceVd, +g.km)) : null,
     reachTime: g.km ? rt(cur.vd + gain, +g.km) : null,
-    // VDOT de la semaine i (0…W-1) : progresse de la forme actuelle vers la forme visée
-    vdAt: (i) => cur.vd + (planned - cur.vd) * clamp(i / Math.max(1, W - 1), 0, 1),
+    // VDOT de la semaine i (0…W-1) : progresse de la forme actuelle vers la forme visée par paliers
+    // (Daniels) : changement seulement au début d'un bloc, d'au plus 1 point par bloc, sans dépasser
+    // la courbe linéaire. Un test ou un chrono saisi recale la forme actuelle (voir TestResult).
+    vdAt: (i) => {
+      const B = setup.blocks === 3 ? 3 : 4, b = Math.floor(i / B)
+      const lin = cur.vd + (planned - cur.vd) * clamp((b * B) / Math.max(1, W - 1), 0, 1)
+      return Math.min(lin, cur.vd + b)
+    },
     racePace: raceVd ? Math.round((feas === 'easy' || feas === 'ok' ? +g.time : rt(raceVd, +g.km)) / +g.km) : null
   }
 }

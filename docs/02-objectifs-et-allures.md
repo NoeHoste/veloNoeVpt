@@ -107,7 +107,7 @@ Avec `want` = VDOT du chrono visé et `need = want − forme actuelle` :
 - `raceVd` (forme le jour J) = `min(objectif, forme actuelle + gain)` ; sans temps visé : `forme actuelle + 0,6 × gain`.
 - `planned` (forme d'entraînement) = `max(forme actuelle, raceVd)` : un objectif facile ne ralentit jamais les allures.
 - Sans épreuve : `planned = actuelle + 0,5 × gain` (progresser), ou `+ 0,2 × gain` (forme, débuter).
-- **Chaque semaine** `i`, les allures sont calculées avec `vdAt(i)` : interpolation linéaire de la forme actuelle vers `planned`. Les allures accélèrent donc doucement semaine après semaine.
+- **Chaque semaine** `i`, les allures sont calculées avec `vdAt(i)`, **par paliers** (Daniels) : elles ne changent qu'au début d'un bloc (toutes les 4 semaines, 3 avec `setup.blocks = 3`), d'au plus **1 point de VDOT** par bloc, sans dépasser l'interpolation linéaire de la forme actuelle vers `planned`. Un test (séance `test`) ou un chrono saisi recale la forme actuelle et donc tous les paliers suivants. Pas encore de validation des paliers par la review des séances au seuil.
 - `plannedTime` : le temps visé si `easy`/`ok`, sinon le temps atteignable `raceTime(raceVd, km)`. `racePace = plannedTime ÷ km` sert pour les séances à allure et le Jour J.
 - `curTime` (temps possible aujourd'hui) et `reachTime` (temps atteignable au mieux) sont affichés à l'onboarding.
 

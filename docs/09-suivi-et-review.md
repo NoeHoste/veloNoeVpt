@@ -16,11 +16,35 @@ On associe chaque séance du plan aux activités Strava **du même jour et du m�
 | `partial` | activité faite mais < 80 % |
 | `missed` | jour passé, aucune activité |
 
+**Séance faite un autre jour** : une séance `missed` (hors muscu) reprend une activité hors plan du même sport faite **la veille ou le lendemain** (±2 jours pour une sortie longue) si elle dure au moins 60 % de la séance, et si ce jour-là n'a pas déjà sa propre séance du même sport. La séance porte `doneOn` : la fiche affiche « faite le JJ/MM » et propose « Déplacer la séance au JJ/MM » (`moveSession`).
+
 Les activités sans séance correspondante pendant le plan sont des **`extras`** (hors plan).
 
 Par semaine : prévu et fait par sport (`by` / `done` : nombre, km, m, minutes), nombre de séances faites. Sur le plan : répartition du temps par zone (vélo et course), avec l'histogramme FC s'il est téléchargé, sinon la FC moyenne de toute la sortie. Historique : heures et km des 12 dernières semaines.
 
 ---
+
+## 9.1 bis Charge, forme et fatigue (`lib/load.js`)
+
+Charge de chaque activité sur une échelle « TSS » (1 h au seuil = 100) :
+
+- vélo avec capteur et FTP : `heures × IF² × 100`, `IF = NP ÷ FTP` ;
+- avec la FC (hors natation) : TRIMP de Banister `min × r × 0,64 × e^(1,92 r)` (femme `0,86 × e^(1,67 r)`), `r = (FCmoy − FCrepos) ÷ (FCmax − FCrepos)` (FC de repos par défaut 60), ramené à 100 pour 1 h à la FC au seuil du sport ;
+- sinon une intensité supposée : vélo 0,7, course 0,75, natation 0,7, muscu 0,6, autre 0,55.
+
+`fitness` : sur 120 jours, **forme** (CTL, moyenne exponentielle 42 j), **fatigue** (ATL, 7 j), **fraîcheur** (TSB = CTL − ATL) : < −30 fatigue élevée, < −10 en charge, jusqu'à +10 équilibré, au-delà frais. Carte « Forme et fatigue » dans Aujourd'hui (dès que la forme atteint 5). Le RPE saisi dans la review n'est pas encore utilisé.
+
+## 9.1 ter Adaptation de la semaine (`lib/adapt.js`)
+
+Une fois par lundi, **après une synchro Strava réussie dans la session**, `adaptWeek` ajuste la semaine qui commence (jamais le passé). Rien ne bouge sans activité Strava depuis 28 jours, en semaine d'épreuve ou d'affûtage, ni pour les séances modifiées, perso, de test ou d'épreuve.
+
+| Situation | Ajustement |
+|---|---|
+| 8 jours ou plus sans activité | séances d'endurance de la semaine × 0,7 |
+| semaine passée faite à moins de 60 % | volume ramené à ce qui a été fait + 10 % (× 0,5 au minimum) |
+| fraîcheur < −30 | la 1re séance dure de la semaine passe en endurance (même durée) |
+
+Les séances changées gardent leur version d'origine (`orig`, `adapt: true`) ; `plan.adapted[lundi] = {reasons, ids}` évite de recommencer et alimente la carte « Semaine adaptée » d'Aujourd'hui, avec « Garder la semaine prévue » (`undoAdapt`). La date de l'épreuve et l'affûtage ne bougent jamais.
 
 ## 9.2 Ce que chaque séance attend (`specFor`)
 
@@ -43,6 +67,14 @@ Par semaine : prévu et fait par sport (`by` / `done` : nombre, km, m, minutes),
 `groupsForDate` regroupe les activités du jour : une séance vélo ou course prévue + les activités du même sport → groupe « prévu » ; le reste → « hors plan » (avec un drapeau jour de repos ou activité en plus).
 
 ---
+
+### Course : blocs jugés à l'allure
+
+Pour une séance de course à blocs avec allure cible (`reps.pace`, sauf `cotes`), si la vitesse est disponible (`findPaceReps`) : un bloc est une période à moins de 10 % de l'allure lente de la cible ; chaque bloc est noté selon l'écart à sa plage (± 3 % → 1 ; ± 6 % → 0,7 ; sinon 0,4). La review dit combien de blocs étaient trop rapides ou trop lents. Footing : si la FC dépasse le plafond mais que l'allure moyenne reste dans l'allure facile, la note d'intensité garde au moins 0,9 (terrain ou chaleur).
+
+### Séances de test
+
+`test` vélo et course : `kind: 'test'`, `testDur` 20 ou 30 min : la review cherche le meilleur effort de cette durée, estime la FTP (× 0,95) et la FC au seuil (moyenne des 20 dernières minutes en course), et renvoie vers « Résultat du test » dans la fiche. Natation : sortie libre.
 
 ## 9.3 Préparation des données (`binStreams`)
 

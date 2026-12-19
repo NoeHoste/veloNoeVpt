@@ -9,6 +9,9 @@ import { dayLog, totals } from '../lib/journal'
 import SportIcon, { SportLabel } from './SportIcon'
 import Ico from './Icons'
 import { nextRace, paceRange } from '../lib/goals'
+import { adaptNote } from '../lib/adapt'
+import { FORM_STATE } from '../lib/load'
+import Tile from './Tile'
 
 const nf = (v) => Math.round(v).toLocaleString('fr-BE')
 
@@ -38,7 +41,7 @@ function HeroSession({ s, onOpen, group, zones, pzones, all }) {
   )
 }
 
-export default function Today({ stats, plan, setup, activities, excluded, onOpen, onOpenActivity, goTo, onCreate }) {
+export default function Today({ stats, plan, setup, activities, excluded, onOpen, onOpenActivity, goTo, onCreate, onUndoAdapt }) {
   const t = stats.today
   const todays = stats.sessions.filter((s) => s.date === t)
   const next = stats.sessions.find((s) => s.date > t)
@@ -79,6 +82,18 @@ export default function Today({ stats, plan, setup, activities, excluded, onOpen
         </section>
       )}
 
+      {(() => {
+        const a = adaptNote(plan, t)
+        return a && (
+          <section className="card">
+            <div className="sec-head"><h2>Semaine adaptée</h2><span className="status warn">Auto</span></div>
+            <div className="stack">{a.reasons.map((r) => <p key={r} className="small">{r}</p>)}</div>
+            <p className="foot-note">Le plan s'ajuste à ce que tu as vraiment fait. La date de ton épreuve et l'affûtage ne bougent pas.</p>
+            {onUndoAdapt && <button className="link small" onClick={() => onUndoAdapt(a.monday)}>Garder la semaine prévue</button>}
+          </section>
+        )
+      })()}
+
       {!stats.started && plan.start && (
         <section className="card accent-card">
           <div className="eyebrow">Ton plan commence</div>
@@ -109,6 +124,21 @@ export default function Today({ stats, plan, setup, activities, excluded, onOpen
           </section>
         )
       )}
+
+      {stats.form?.has && stats.form.ctl >= 5 && (() => {
+        const f = stats.form, st = FORM_STATE[f.state]
+        return (
+          <section className="card">
+            <div className="sec-head"><h2>Forme et fatigue</h2><span className="status" style={{ color: st[1] }}>{st[0]}</span></div>
+            <div className="tiles three">
+              <Tile label="Forme" value={f.ctl} sub="charge sur 6 sem." c="var(--accent)" />
+              <Tile label="Fatigue" value={f.atl} sub="charge sur 7 j" c="var(--warn)" />
+              <Tile label="Fraîcheur" value={(f.tsb > 0 ? '+' : '') + f.tsb} sub="forme − fatigue" c={st[1]} />
+            </div>
+            <p className="foot-note">{st[2]}</p>
+          </section>
+        )
+      })()}
 
       {others.length > 0 && (
         <section className="card">

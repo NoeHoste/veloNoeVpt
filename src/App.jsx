@@ -9,6 +9,7 @@ import Nutrition from './components/Nutrition'
 import Profile from './components/Profile'
 import { handleRedirect, isConnected, syncActivities, fetchHrHistogram } from './lib/strava'
 import { fillMeasures, getMeasures } from './lib/measures'
+import { adaptWeek, undoAdapt } from './lib/adapt'
 import { computeStats, localDate, addDays, sportOf } from './lib/stats'
 import { load, save, remove } from './lib/storage'
 import { getSetup, saveSetup } from './lib/setup'
@@ -100,7 +101,7 @@ export default function App() {
     return () => { clearInterval(id); window.removeEventListener('hashchange', onHash); document.removeEventListener('visibilitychange', onVis); window.removeEventListener('online', on); window.removeEventListener('offline', off); window.removeEventListener('beforeinstallprompt', bip) }
   }, [sync])
 
-  const stats = useMemo(() => computeStats({ activities, excluded, hists, fcs: settings.fcs || DEFAULT_FCS, fcsRun: fcsRunOf(settings), ftp: settings.ftp, power: settings.basis === 'power', plan }), [activities, excluded, hists, settings.fcs, settings.fcsRun, settings.ftp, settings.basis, plan])
+  const stats = useMemo(() => computeStats({ activities, excluded, hists, fcs: settings.fcs || DEFAULT_FCS, fcsRun: fcsRunOf(settings), ftp: settings.ftp, power: settings.basis === 'power', plan, fcmax: settings.fcmax, restHr: settings.restHr, sex: load('nutri.profile', {})?.sex }), [activities, excluded, hists, settings.fcs, settings.fcsRun, settings.ftp, settings.basis, settings.fcmax, settings.restHr, plan])
   const install = async () => { if (!installPrompt) return; installPrompt.prompt(); await installPrompt.userChoice; setInstallPrompt(null) }
 
   const applyPlan = (s, p) => { setSetupState(s); storePlan(p); setPlanState(p); setEditing(null); goTo('home') }
@@ -124,6 +125,14 @@ export default function App() {
   const openSession = (s, list) => setSheet({ id: s.id, ids: (list || [s]).map((x) => x.id) })
   const sheetSession = sheet && stats.sessions.find((x) => x.id === sheet.id)
   // Séance modifiée, décalée ou supprimée depuis la fiche
+  // Adaptation de la semaine (une fois par lundi), seulement après une synchro réussie dans cette session
+  const [synced, setSynced] = useState(false)
+  useEffect(() => { if (lastSync && connected && activities.length) setSynced(true) }, [lastSync])
+  useEffect(() => {
+    if (!synced || !setup.done || !plan.start) return
+    const p = adaptWeek(plan, stats, setup, activities.filter((a) => !excluded.includes(a.id)))
+    if (p) { storePlan(p); setPlanState(p) }
+  }, [synced, stats])
   const changePlan = (p, after) => {
     storePlan(p); setPlanState(p)
     if (after === 'close') setSheet(null)
@@ -136,7 +145,7 @@ export default function App() {
       {error && <div className="alert danger banner" onClick={() => setError('')}>{error}</div>}
 
       <main>
-        {cur === 'home' && <Today stats={stats} plan={plan} setup={setup} activities={activities} excluded={excluded} onOpen={openSession} onCreate={(date) => setCustom({ date })} onOpenActivity={setOpen} goTo={goTo} />}
+        {cur === 'home' && <Today onUndoAdapt={(m) => changePlan(undoAdapt(plan, m))} stats={stats} plan={plan} setup={setup} activities={activities} excluded={excluded} onOpen={openSession} onCreate={(date) => setCustom({ date })} onOpenActivity={setOpen} goTo={goTo} />}
         {cur === 'cal' && <CalendarView stats={stats} plan={plan} onOpen={openSession} onCreate={(date) => setCustom({ date })} />}
         {cur === 'acts' && <Activities activities={activities} excluded={excluded} setExcluded={setExcluded} onOpen={setOpen} connected={connected && activities.length > 0} goTo={goTo}
           onSync={() => sync(false)} syncing={syncing} lastSync={lastSync} />}

@@ -120,7 +120,39 @@ const nz = (a) => a.filter((x) => x > 0)
 
 // Détection des blocs d'effort (puissance si capteur, sinon FC)
 // pz : zones de puissance (vélo aux watts) → les blocs sont jugés en watts au lieu de la FC
+// Course à blocs avec allure cible (reps.pace = [rapide, lent] en s/km) : blocs détectés sur la vitesse,
+// jugés à l'allure (la FC est en retard de 30 à 90 s sur des blocs courts)
+const fmtPace = (s) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`
+function findPaceReps(B, reps) {
+  const repBins = Math.round(reps.dur / BIN)
+  const V = roll(B.V), moving = V.filter((x) => x > 4)
+  if (moving.length < 10) return null
+  const [fast, slow] = reps.pace
+  // seuil calé sur l'allure visée : un bloc est ce qui va à moins de 10 % de l'allure lente de la cible
+  // (les récups trottinées sont bien plus lentes) ; plus robuste que la distribution des vitesses
+  const thr = 3600 / (slow * 1.1)
+  let segs = segments(V, (x) => x >= thr, 6, Math.max(3, Math.round(repBins * 0.5)))
+  if (segs.length > reps.n) segs = [...segs].sort((x, y) => mean(slice(V, y.a, y.b)) - mean(slice(V, x.a, x.b))).slice(0, reps.n).sort((x, y) => x.a - y.a)
+  const vHi = 3600 / (fast * 0.97), vLo = 3600 / (slow * 1.03) // bande ± 3 %
+  const list = segs.map((s) => {
+    const vs = nz(slice(B.V, s.a, s.b)), hrs = nz(slice(B.H, s.a, s.b + 6))
+    const pace = vs.length ? Math.round(3600 / mean(vs)) : null
+    const dev = !pace ? 1 : pace < fast ? (fast - pace) / fast : pace > slow ? (pace - slow) / slow : 0
+    return {
+      a: s.a, b: s.b, dur: sum(slice(B.D, s.a, s.b)), pace, dev,
+      hr: hrs.length ? Math.round(mean(hrs)) : null, hrMax: hrs.length ? Math.max(...hrs) : null,
+      // note du bloc : ± 3 % → 1 ; ± 6 % → 0,7 ; sinon 0,4 (lue comme une part « dans la cible »)
+      inZone: dev <= 0.03 ? 1 : dev <= 0.06 ? 0.7 * 0.7 : 0.4 * 0.7,
+      above: vs.length ? vs.filter((v) => v > vHi).length / vs.length : 0,
+      below: vs.length ? vs.filter((v) => v < vLo).length / vs.length : 0,
+      w: null, cad: B.has.cad ? Math.round(mean(nz(slice(B.C, s.a, s.b)))) : null
+    }
+  })
+  return { mode: 'v', list, lo: fast, hi: slow, unit: '/km' }
+}
+
 function findReps(B, zones, reps, pz) {
+  if (reps.pace && B.has.v && !B.has.w && !B.summary) { const r = findPaceReps(B, reps); if (r) return r }
   const repBins = Math.round(reps.dur / BIN)
   let segs, mode
   if (B.has.w) {
@@ -318,6 +350,9 @@ export function reviewSession(spec, ctx) {
     else if (kind === 'run') {
       const cap = spec.capHr
       base = !cap || !m.avgHr || m.avgHr <= cap ? 1 : clamp(1 - (m.avgHr - cap) * 0.06)
+      // allure facile respectée (vallonné, chaleur) : la FC seule ne pénalise pas
+      const vAvg = mean(nz(B.V)), paceAvg = vAvg > 0 ? 3600 / vAvg : 0
+      if (spec.pace && paceAvg && base < 1 && paceAvg >= spec.pace[0] * 0.97) { base = Math.max(base, 0.9); good.push(`Allure moyenne ${fmtPace(paceAvg)} /km, dans l'allure facile : la FC haute vient sans doute du terrain ou de la chaleur.`) }
       baseNote = `FC moy. ${Math.round(m.avgHr || 0)} bpm${cap ? ` (cible < ${cap})` : ''}`
       if (cap && m.avgHr) (m.avgHr <= cap ? good : improve).push(m.avgHr <= cap ? `FC moyenne ${Math.round(m.avgHr)} bpm, sous ${cap} : allure facile respectée.` : `FC moyenne ${Math.round(m.avgHr)} bpm, au-dessus de ${cap} : ralentis ou ajoute des pauses marchées.`)
     } else {
@@ -355,11 +390,13 @@ export function reviewSession(spec, ctx) {
       const durS = L.length ? mean(L.slice(0, n).map((r) => clamp(r.dur / (dur * 0.85)))) : 0
       const zs = L.filter((r) => r.inZone != null)
       let zoneS = null
-      const hitRep = (r) => (repInfo.unit === 'W' ? r.w >= repInfo.lo * 0.97 : r.hrMax >= repInfo.lo)
-      if (zs.length) zoneS = spec.reps.zone >= 4 ? zs.filter(hitRep).length / zs.length : mean(zs.map((r) => clamp(r.inZone / 0.7)))
+      const byPace = repInfo.unit === '/km'
+      const rl = (v) => (byPace ? fmtPace(v) : v)
+      const hitRep = (r) => (byPace ? r.dev <= 0.03 || (r.pace && r.pace < repInfo.lo) : repInfo.unit === 'W' ? r.w >= repInfo.lo * 0.97 : r.hrMax >= repInfo.lo)
+      if (zs.length) zoneS = spec.reps.zone >= 4 && !byPace ? zs.filter(hitRep).length / zs.length : mean(zs.map((r) => clamp(r.inZone / 0.7)))
       const rep = zoneS == null ? 0.6 * cnt + 0.4 * durS : 0.4 * cnt + 0.25 * durS + 0.35 * zoneS
       I = 0.65 * rep + 0.35 * base
-      parts.reps = { v: rep, note: `${L.length} bloc${L.length > 1 ? 's' : ''} détecté${L.length > 1 ? 's' : ''} pour ${n} prévus${repInfo.mode === 'hr' ? ' (détection par FC)' : repInfo.unit === 'W' ? ' (jugés en watts)' : ''}` }
+      parts.reps = { v: rep, note: `${L.length} bloc${L.length > 1 ? 's' : ''} détecté${L.length > 1 ? 's' : ''} pour ${n} prévus${repInfo.mode === 'hr' ? ' (détection par FC)' : repInfo.unit === 'W' ? ' (jugés en watts)' : byPace ? ' (jugés à l\'allure)' : ''}` }
       if (!L.length) improve.push(`Aucun bloc de ${fmtRep(dur)} détecté : ${B.summary ? 'analyse détaillée indisponible (connexion Strava ou données manquantes).' : 'les blocs étaient-ils assez intenses et continus ?'}`)
       else {
         if (L.length >= n) good.push(`${n} blocs sur ${n} réalisés.`)
@@ -367,7 +404,12 @@ export function reviewSession(spec, ctx) {
         const short = L.filter((r) => r.dur < dur * 0.8)
         if (short.length) improve.push(`${short.length} bloc${short.length > 1 ? 's' : ''} plus court${short.length > 1 ? 's' : ''} que ${fmtRep(dur)}.`)
         const u = repInfo.unit
-        if (spec.reps.zone >= 4) {
+        if (byPace) {
+          const ok = L.filter((r) => r.dev <= 0.03).length, fastN = L.filter((r) => r.pace && r.pace < repInfo.lo * 0.97).length, slowN = L.filter((r) => r.pace && r.pace > repInfo.hi * 1.03).length
+          if (ok === L.length) good.push(`Tous les blocs à l'allure prévue (${rl(repInfo.lo)}–${rl(repInfo.hi)} /km).`)
+          else if (fastN > slowN) improve.push(`${fastN} bloc${fastN > 1 ? 's' : ''} plus rapide${fastN > 1 ? 's' : ''} que ${rl(repInfo.lo)} /km : trop vite ne rend pas plus fort, ça fatigue plus. Tiens l'allure prévue.`)
+          else improve.push(`${ok}/${L.length} blocs à l'allure prévue (${rl(repInfo.lo)}–${rl(repInfo.hi)} /km) : ${slowN} trop lent${slowN > 1 ? 's' : ''}. Fatigue, chaleur ou terrain ? Sinon monte d'un cran.`)
+        } else if (spec.reps.zone >= 4) {
           const hit = L.filter((r) => (u === 'W' ? r.w : r.hrMax) && hitRep(r)).length
           if (u === 'W') {
             if (hit === L.length) good.push(`Toutes les répétitions à ${repInfo.lo} W ou plus : la zone VO2max a bien été touchée.`)
@@ -380,7 +422,7 @@ export function reviewSession(spec, ctx) {
           else if (ab > 0.25) improve.push(`Blocs trop intenses : ${pct(ab)} du temps au-dessus de ${repInfo.hi} ${u}. ${u === 'W' ? 'Pars un cran plus bas et tiens la puissance jusqu\'au bout.' : 'Pars plus prudemment, la FC monte en retard.'}`)
           else improve.push(`Seulement ${pct(inZ)} du temps des blocs dans ${repInfo.lo}–${repInfo.hi} ${u} : un peu trop facile, monte d'un cran.`)
         }
-        data.push(['Blocs', L.map((r, i) => `#${i + 1} ${fmtRep(r.dur)}${r.w ? ` · ${r.w} W` : ''}${r.hr ? ` · ${r.hr} bpm` : ''}${r.hrMax && spec.reps.zone >= 4 ? ` (max ${r.hrMax})` : ''}`).join('\n')])
+        data.push(['Blocs', L.map((r, i) => `#${i + 1} ${fmtRep(r.dur)}${r.pace ? ` · ${fmtPace(r.pace)} /km` : ''}${r.w ? ` · ${r.w} W` : ''}${r.hr ? ` · ${r.hr} bpm` : ''}${r.hrMax && spec.reps.zone >= 4 ? ` (max ${r.hrMax})` : ''}`).join('\n')])
       }
     }
     // Test 20/30 min
@@ -399,7 +441,7 @@ export function reviewSession(spec, ctx) {
           const last20 = nz(slice(B.H, bw.b - Math.round(1200 / BIN) + 1, bw.b))
           const fcs = Math.round(mean(last20))
           data.push(['FCS estimée', `${fcs} bpm (FC moy. des 20 dernières min)`])
-          next.push(`Reporte ta FCS (${fcs} bpm) dans Progrès : les zones seront recalculées.`)
+          next.push(`Reporte ta FC au seuil (${fcs} bpm) dans la fiche de la séance (Résultat du test) : zones et allures seront recalculées.`)
         }
         if (wins) {
           const avg = mean(wins)

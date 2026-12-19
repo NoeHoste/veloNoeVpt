@@ -782,9 +782,11 @@ export function rebuildSession(s, patch, setup, plan, date = s.date) {
   const lv = setup.levels?.[s.sport] || {}
   const lvl = lv.n || 2
   const type = patch.type || s.type
-  const dist = +patch.dist || (s.sport === 'swim' ? s.m : s.km)
+  // patch.min (adaptation automatique) : on garde le type et on change la durée ; la distance suit
+  const byMin = +patch.min > 0 && !patch.dist
+  const dist = byMin ? (s.sport === 'swim' && s.m ? Math.round(s.m * patch.min / s.min / 100) * 100 : null) : +patch.dist || (s.sport === 'swim' ? s.m : s.km)
   if (type === 'race') return withCarbs({ ...s, ...buildRace({ sport: s.sport, wk, date, lvl, lv, ctx }) }, setup)
-  const min = minutesFor(s.sport, type, dist, lv)
+  const min = byMin ? +patch.min : minutesFor(s.sport, type, dist, lv)
   return withCarbs({ ...s, ...buildEndurance({ sport: s.sport, type, min, lvl, wk, lv, W: plan.weeks.length, date, dist, ctx, wi }) }, setup)
 }
 

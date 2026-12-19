@@ -16,7 +16,9 @@ export function specFor(s, zones, pz) {
   const b = { title: s.title, min: s.min, km: s.km || undefined }
   const keys = s.keys || []
   const drills = ['sprints', 'velo', 'force'].filter((k) => keys.includes(k))
-  const reps = (zone) => (s.reps ? { n: s.reps.n, dur: s.reps.dur * 60, zone } : null)
+  // allure des blocs (course, hors côtes) : la review juge les blocs à l'allure si la vitesse est là
+  const rPace = s.sport === 'run' && s.type !== 'cotes' ? s.steps?.find((x) => x.reps && x.pace)?.pace : null
+  const reps = (zone) => (s.reps ? { n: s.reps.n, dur: s.reps.dur * 60, zone, ...(rPace ? { pace: rPace } : {}) } : null)
   const cap = pw ? { capW: pz[2].bpmLo + 10 } : { capHr: zones[2].bpmLo + 5 }
   switch (s.type) {
     case 'tempo': return { ...b, kind: 'tempo', maxZone: 1, reps: reps(2) }
@@ -30,10 +32,11 @@ export function specFor(s, zones, pz) {
       const z = /Z5/.test(s.target) ? 4 : /Z4/.test(s.target) ? 3 : 2
       return { ...b, kind: ['tempo', 'tempo', 'tempo', 'seuil', 'vo2'][z], maxZone: 1, reps: reps(z) }
     }
-    case 'race': case 'test': return { ...b, kind: 'free' }
+    case 'race': return { ...b, kind: 'free' }
+    case 'test': return s.sport === 'swim' ? { ...b, kind: 'free' } : { ...b, kind: 'test', testDur: s.sport === 'run' ? 1800 : 1200, ftp: pw ? Math.round(pz[3].bpmLo / 0.91) : null }
     case 'recup': return s.sport === 'run' ? { ...b, kind: 'run', capHr: zones[1].bpmLo + 5 } : { ...b, kind: 'recup', maxZone: 0 }
     default:
-      if (s.sport === 'run') return { ...b, kind: 'run', ...cap }
+      if (s.sport === 'run') return { ...b, kind: 'run', ...cap, pace: s.pace || null }
       if (s.type === 'souple') return { ...b, kind: 'endu', maxZone: 1, cad: [88, 102] }
       if (s.type === 'longue') return { ...b, kind: 'long', maxZone: 1, ...cap, reps: reps(2), cad: [85, 95] }
       return { ...b, kind: 'endu', maxZone: 1, ...cap, drills, cad: drills.includes('force') ? [75, 100] : [85, 95] }

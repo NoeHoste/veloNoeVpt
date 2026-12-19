@@ -1,6 +1,7 @@
 import { hrZones, zonesOf, powerZonesFor, zoneIndex, SPORT_IDS } from '../data/sports'
 import { todayISO, addDays, mondayOf, diffDays } from './dates'
 import { sportOf } from './level'
+import { fitness } from './load'
 export { todayISO, addDays, diffDays, mondayOf, dayLabel, dayLong, monthLabel, ddmm, weekday } from './dates'
 export { sportOf }
 
@@ -32,7 +33,7 @@ export function activityZones(a, hist, zones) {
 
 const emptyBy = () => Object.fromEntries(SPORT_IDS.map((s) => [s, { n: 0, km: 0, m: 0, min: 0 }]))
 
-export function computeStats({ activities, excluded = [], hists = {}, fcs, fcsRun, ftp, power, plan }) {
+export function computeStats({ activities, excluded = [], hists = {}, fcs, fcsRun, ftp, power, plan, fcmax, restHr, sex }) {
   const zones = hrZones(fcs, fcsRun) // zones vélo, zones course dans zones.run
   // Zones de puissance (vélo), seulement si l'utilisateur s'entraîne aux watts
   const pzones = power ? powerZonesFor(ftp) : null
@@ -54,6 +55,20 @@ export function computeStats({ activities, excluded = [], hists = {}, fcs, fcsRu
     if (s.date === today) status = did && full ? 'done' : did ? 'partial' : 'today'
     else if (s.date < today) status = !did ? 'missed' : full ? 'done' : 'partial'
     return { ...s, acts: match, actualMin, actualKm, status }
+  })
+  // I2 : séance manquée mais faite la veille ou le lendemain (±2 j pour la sortie longue) par une
+  // activité hors plan du même sport d'au moins 60 % de la durée prévue
+  sessions.forEach((s, i) => {
+    if (s.status !== 'missed' || s.sport === 'gym') return
+    const span = s.long ? 2 : 1
+    const cand = acts.filter((a) => !used.has(a.id) && sportOf(a) === s.sport && Math.abs(diffDays(s.date, localDate(a))) <= span && (a.moving_time || 0) / 60 >= s.min * 0.6)
+      .filter((a) => !plan.sessions.some((x) => x.date === localDate(a) && x.sport === s.sport))
+      .sort((a, b) => Math.abs(diffDays(s.date, localDate(a))) - Math.abs(diffDays(s.date, localDate(b))))
+    const a = cand[0]
+    if (!a) return
+    used.add(a.id)
+    const actualMin = (a.moving_time || 0) / 60
+    sessions[i] = { ...s, acts: [a], actualMin, actualKm: km(a.distance), status: actualMin >= s.min * 0.8 ? 'done' : 'partial', doneOn: localDate(a) }
   })
   const extras = acts.filter((a) => !used.has(a.id) && localDate(a) >= plan.start && localDate(a) <= plan.end)
 
@@ -100,6 +115,7 @@ export function computeStats({ activities, excluded = [], hists = {}, fcs, fcsRu
     planZones: zoneSum(planActs), history,
     sessionsDone: sessions.filter((s) => s.status === 'done').length,
     sessionsPast: sessions.filter((s) => s.date < today).length,
-    connected: activities.length > 0
+    connected: activities.length > 0,
+    form: fitness(acts, { fcs, fcsRun, ftp, fcmax, restHr, sex }, today)
   }
 }
