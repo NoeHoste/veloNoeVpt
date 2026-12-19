@@ -1,9 +1,12 @@
-// Séance perso : l'utilisateur choisit le sport, la distance, la durée estimée et sa plage de FC,
-// puis le jour. Si une séance est déjà prévue ce jour-là, on lui demande s'il faut la remplacer.
+// Séance perso : l'utilisateur choisit le sport puis soit un type de séance (Z2, tempo, fractionné, sprints…)
+// et une durée, et la séance est construite toute faite ; soit « Libre » : distance, durée estimée et plage de FC.
+// Si une séance est déjà prévue ce jour-là, on lui demande s'il faut la remplacer.
 import { useMemo, useState } from 'react'
-import { SPORTS, ENDURANCE, KIND, ZONE_COLORS, fmtMin, nb, zonesOf } from '../data/sports'
+import { SPORTS, ENDURANCE, KIND, ZONE_COLORS, fmtMin, nb, zonesOf, zoneRange } from '../data/sports'
 import { ddmm, todayISO } from '../lib/stats'
-import { buildCustom, customMinutes } from '../lib/planGen'
+import { buildCustom, buildCustomTyped, customMinutes, customTypes } from '../lib/planGen'
+import { paceRange } from '../lib/goals'
+import { fmtPace } from '../lib/level'
 import { putCustom } from '../lib/planStore'
 import { parseGpx } from '../lib/gpx'
 import { SportLabel } from './SportIcon'
@@ -11,6 +14,8 @@ import Sheet from './Sheet'
 
 const num = (v) => parseFloat(String(v).replace(',', '.'))
 const digits = (v) => v.replace(/[^0-9]/g, '')
+const zoneNum = (z) => { const m = String(z || '').match(/Z(\d)(?!.*Z\d)/); return m ? +m[1] : 2 }
+const hm = (min) => ({ h: String(Math.floor(min / 60)), m: String(min % 60) })
 
 // Plage de FC proposée pour chaque zone
 function zoneHr(zones, i) {
@@ -23,10 +28,16 @@ export function CustomForm({ initial, date: date0, plan, setup, zones: allZones,
   const mine = ENDURANCE.filter((x) => setup.sports?.includes(x))
   const [sport, setSport] = useState(initial?.sport || mine[0] || 'bike')
   const zones = zonesOf(allZones, sport)
-  const [title, setTitle] = useState(initial?.title || '')
+  const types = customTypes(sport, setup)
+  // Type de séance : 'free' = libre (plage de FC), sinon un type du plan
+  const [ctype, setCtype] = useState(initial ? initial.ctype || 'free' : 'free')
+  const free = ctype === 'free'
+  const defOf = (t, sp = sport) => customTypes(sp, setup).find((x) => x[0] === t)?.[2] || 60
+  const [dur, setDur] = useState(initial?.ctype && sport !== 'swim' ? hm(initial.cmin || initial.min) : hm(60))
+  const [title, setTitle] = useState(initial?.ctype ? initial.cname || '' : initial?.title || '')
   const [date, setDate] = useState(initial?.date || date0 || todayISO())
   const swim = sport === 'swim'
-  const [dist, setDist] = useState(initial ? String((swim ? initial.m : initial.km) || '').replace('.', ',') : '')
+  const [dist, setDist] = useState(initial ? String((initial.ctype && swim ? initial.cmin : swim ? initial.m : initial.km) || '').replace('.', ',') : '')
   const z2 = zoneHr(zones, 1)
   const [lo, setLo] = useState(String(initial?.hr?.[0] || z2[0]))
   const [hi, setHi] = useState(String(initial?.hr?.[1] || z2[1]))
@@ -55,8 +66,19 @@ export function CustomForm({ initial, date: date0, plan, setup, zones: allZones,
   const est = hrOk ? customMinutes(sport, d, hr, setup, zones, up) : 0
   const min = manual ? (+manual.h || 0) * 60 + (+manual.m || 0) : est
   const ok = d > 0 && min > 0 && hrOk && !!date
+  const tMin = (+dur.h || 0) * 60 + (+dur.m || 0)
+  const okT = !!date && (swim ? d >= 300 : tMin >= 15)
 
-  const built = useMemo(() => (ok ? buildCustom({ sport, title, dist: d, min, hr, date, elev: up, gpx }, setup, plan, zones) : null), [ok, sport, title, d, min, lo, hi, date, up, gpx])
+  const built = useMemo(() => (free ? (ok ? buildCustom({ sport, title, dist: d, min, hr, date, elev: up, gpx }, setup, plan, zones) : null)
+    : okT ? buildCustomTyped({ sport, ctype, title, min: tMin, dist: d, date }, setup, plan) : null),
+  [free, ok, okT, ctype, sport, title, d, min, tMin, lo, hi, date, up, gpx])
+  const pickType = (t) => {
+    if (t === ctype) return
+    setCtype(t)
+    if (t === 'free') { if (swim) setDist(''); return }
+    if (swim) setDist(String(defOf(t))); else setDur(hm(defOf(t)))
+    setGpx(null); setElev('')
+  }
 
   // Séances déjà prévues ce jour-là
   const others = plan.sessions.filter((x) => x.date === date && x.id !== initial?.id)
@@ -67,7 +89,14 @@ export function CustomForm({ initial, date: date0, plan, setup, zones: allZones,
   const replaceIds = others.length && answer === 'replace' ? sel : []
 
   const changeDate = (v) => { if (!v) return; setDate(v); setAnswer(null); setPicked(null) }
-  const changeSport = (x) => { if (x === sport) return; setSport(x); setDist(''); setElev(''); setGpx(null); setPicked(null) }
+  const changeSport = (x) => {
+    if (x === sport) return
+    setSport(x); setDist(''); setElev(''); setGpx(null); setPicked(null)
+    if (ctype === 'free') return
+    const t = customTypes(x, setup).some((y) => y[0] === ctype) ? ctype : 'endu'
+    setCtype(t)
+    if (x === 'swim') setDist(String(defOf(t, x))); else setDur(hm(defOf(t, x)))
+  }
   const save = () => {
     const id = initial?.id || `cu-${Date.now().toString(36)}`
     onSave(putCustom(plan, { ...built, id }, replaceIds), id)
@@ -82,14 +111,35 @@ export function CustomForm({ initial, date: date0, plan, setup, zones: allZones,
         ))}
       </div>
 
+      <div className="muted small">Type de séance</div>
+      <div className="edit-chips">
+        {types.map(([t, lbl]) => <button key={t} className={'chip ' + (ctype === t ? 'on' : '')} onClick={() => pickType(t)}>{lbl}</button>)}
+        <button className={'chip ' + (free ? 'on' : '')} onClick={() => pickType('free')}>Libre (plage de FC)</button>
+      </div>
+
       <label className="field-row"><span>Nom</span>
-        <input className="cu-title" value={title} maxLength={60} placeholder="Ex. Sortie avec le club" onChange={(e) => setTitle(e.target.value)} />
+        <input className="cu-title" value={title} maxLength={60} placeholder={free ? 'Ex. Sortie avec le club' : 'Facultatif'} onChange={(e) => setTitle(e.target.value)} />
       </label>
 
       <label className="field-row"><span>Jour</span>
         <input type="date" value={date} onChange={(e) => changeDate(e.target.value)} />
       </label>
 
+      {!free && (swim ? (
+        <label className="field-row"><span>Distance</span>
+          <span className="edit-dist"><input inputMode="numeric" value={dist} placeholder="2000" onChange={(e) => setDist(digits(e.target.value))} /> m</span>
+        </label>
+      ) : (
+        <div className="field-row"><span>Durée</span>
+          <span className="edit-dist cu-time">
+            <input inputMode="numeric" value={dur.h} placeholder="0" aria-label="Heures" onChange={(e) => setDur({ ...dur, h: digits(e.target.value) })} /> h
+            <input inputMode="numeric" value={dur.m} placeholder="00" aria-label="Minutes" onChange={(e) => setDur({ ...dur, m: digits(e.target.value).slice(0, 2) })} /> min
+          </span>
+        </div>
+      ))}
+      {!free && <p className="foot-note">{swim ? 'Le déroulé (échauffement, séries, retour au calme) est construit pour cette distance.' : 'Le déroulé (échauffement, séries, récup, retour au calme) est construit pour cette durée, à ton niveau et dans tes zones.'}</p>}
+
+      {free && <>
       {!swim && (
         <div className="field-row"><span>Parcours GPX</span>
           <label className="btn ghost small cu-gpx">{gpx ? 'Changer' : 'Importer un GPX'}<input type="file" accept=".gpx,application/gpx+xml,application/xml,text/xml" hidden onChange={loadGpx} /></label>
@@ -135,6 +185,7 @@ export function CustomForm({ initial, date: date0, plan, setup, zones: allZones,
         {manual ? <>Durée saisie à la main. {est > 0 && <button className="link small" onClick={() => setManual(null)}>Revenir à l'estimation ({fmtMin(est)})</button>}</>
           : `Estimée avec ta vitesse habituelle et ta plage de FC${up ? ', dénivelé compris' : ''} : change-la si tu sais combien de temps tu mettras.`}
       </p>
+      </>}
 
       {built && (
         <p className="edit-preview">
@@ -142,6 +193,16 @@ export function CustomForm({ initial, date: date0, plan, setup, zones: allZones,
           {KIND[built.type].label} · {fmtMin(built.min)} · {built.target}{built.carbs > 0 && <> · {built.carbs} g de glucides</>}
           <span className="muted"> — ravito, hydratation et nutrition calculés comme une séance du plan.</span>
         </p>
+      )}
+      {built && !free && (
+        <ol className="ss-steps">
+          {built.steps.map((x, i) => (
+            <li key={i} style={{ '--z': ZONE_COLORS[zoneNum(x.zone) - 1] }}>
+              <div className="ss-step-top"><b>{x.label}</b><span>{x.min ? fmtMin(x.min) : x.dist ? `${x.dist}\u00a0m` : ''} · <em>{x.zone}</em>{x.pace ? <span className="ss-pace"> · {paceRange(x.pace)}</span> : x.swimPace ? <span className="ss-pace"> · {fmtPace(x.swimPace[0])}–{fmtPace(x.swimPace[1])}{'\u00a0'}/100{'\u00a0'}m</span> : !swim && !x.noHr && zoneRange(x.zone, zones) && <span className="muted"> · {zoneRange(x.zone, zones)}</span>}</span></div>
+              {x.note && <div className="muted small">{x.note}</div>}
+            </li>
+          ))}
+        </ol>
       )}
 
       {others.length > 0 && (
@@ -183,7 +244,7 @@ export default function CustomSheet({ date, plan, setup, zones, onSave, onClose 
       <div className="ss-hero" style={{ '--c': 'var(--accent)' }}>
         <div className="ss-kicker">Séance perso</div>
         <h2>Créer une séance</h2>
-        <div className="ss-date">Un GPX ou une distance, et ta plage de FC : le reste est calculé pour toi.</div>
+        <div className="ss-date">Choisis un type de séance et une durée : elle est construite pour toi. Ou « Libre » : un GPX ou une distance et ta plage de FC.</div>
       </div>
       <CustomForm date={date} plan={plan} setup={setup} zones={zones} onSave={onSave} onCancel={onClose} />
     </Sheet>

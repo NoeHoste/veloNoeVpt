@@ -178,7 +178,7 @@ export default function SessionSheet({ session: s, siblings = [], onSwitch, zone
               const n = zoneNum(x.zone)
               return (
                 <li key={i} style={{ '--z': ZONE_COLORS[n - 1] }}>
-                  <div className="ss-step-top"><b>{x.label}</b><span>{x.min ? fmtMin(x.min) : x.dist ? `${x.dist} m` : ''} · <em>{x.zone}</em>{x.pace ? <span className="ss-pace"> · {paceRange(x.pace)}</span> : x.swimPace ? <span className="ss-pace"> · {fmtPace(x.swimPace[0])}–{fmtPace(x.swimPace[1])}{'\u00a0'}/100{'\u00a0'}m</span> : !s.custom && range(x.zone) && <span className="muted"> · {range(x.zone)}</span>}</span></div>
+                  <div className="ss-step-top"><b>{x.label}</b><span>{x.min ? fmtMin(x.min) : x.dist ? `${x.dist} m` : ''} · <em>{x.zone}</em>{x.pace ? <span className="ss-pace"> · {paceRange(x.pace)}</span> : x.swimPace ? <span className="ss-pace"> · {fmtPace(x.swimPace[0])}–{fmtPace(x.swimPace[1])}{'\u00a0'}/100{'\u00a0'}m</span> : !(s.custom && s.hr) && !x.noHr && range(x.zone) && <span className="muted"> · {range(x.zone)}</span>}</span></div>
                   {x.note && <div className="muted small">{x.note}</div>}
                 </li>
               )

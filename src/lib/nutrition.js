@@ -21,9 +21,9 @@ export const GOALS = {
 }
 export const JOBS = { assis: ['Assis (études, bureau)', 1.35], debout: ['Debout, marche', 1.5], actif: ['Travail physique', 1.65] }
 const MET = {
-  bike: { recup: 5, souple: 6.5, endu: 7.5, longue: 7.5, tempo: 8.5, seuil: 9, vo2: 9, test: 8.5 },
-  run: { recup: 7, souple: 8, endu: 8.5, longue: 9, tempo: 10, seuil: 10.5, vma: 11, allure: 10.5, cotes: 10.5, race: 11, test: 10.5 },
-  swim: { recup: 5, technique: 5.5, endu: 7, longue: 7, seuil: 8.5, vo2: 9.5, test: 8 }
+  bike: { recup: 5, souple: 6.5, endu: 7.5, longue: 7.5, tempo: 8.5, seuil: 9, vo2: 9, sprint: 8, test: 8.5 },
+  run: { recup: 7, souple: 8, endu: 8.5, longue: 9, tempo: 10, seuil: 10.5, vma: 11, allure: 10.5, cotes: 10.5, sprint: 9.5, race: 11, test: 10.5 },
+  swim: { recup: 5, technique: 5.5, endu: 7, longue: 7, seuil: 8.5, vo2: 9.5, sprint: 8.5, test: 8 }
 }
 const HR_MET = [5, 7.5, 9, 10, 11]
 // Dépense NETTE : le métabolisme de base × facteur du métier couvre déjà les 24 h,
@@ -57,7 +57,7 @@ const r5 = (v) => Math.round(v / 5) * 5
 
 // Dépense nette d'une séance prévue : vélo avec FTP → kJ ≈ IF × FTP × h × 3,6 ; course → 0,9 × poids × km ;
 // sinon MET par type, × un facteur de niveau à vélo (un débutant développe moins de watts)
-const IF = { recup: 0.5, souple: 0.6, endu: 0.65, longue: 0.68, tempo: 0.75, seuil: 0.8, vo2: 0.78, test: 0.78, race: 0.75 }
+const IF = { recup: 0.5, souple: 0.6, endu: 0.65, longue: 0.68, tempo: 0.75, seuil: 0.8, vo2: 0.78, sprint: 0.7, test: 0.78, race: 0.75 }
 function planKcalOf(x, w, setup, ftp) {
   const h = x.min / 60
   if (x.sport === 'bike' && ftp) return Math.round(Math.max(0, (IF[x.type] || 0.65) * ftp * h * 3.6 - w * h))

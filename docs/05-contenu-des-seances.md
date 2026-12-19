@@ -152,13 +152,22 @@ Depuis la fiche séance, l'utilisateur change **le type et la distance** (ou le 
 2. La semaine et la phase suivent la date ; on reconstruit la séance avec les **mêmes fonctions** que le générateur (`buildEndurance` / `buildGym`), donc titre, déroulé, zones, allures et glucides sont recalculés.
 3. `planStore` garde l'original dans `orig` (`edited: true`) pour pouvoir restaurer ; `moveSession` décale sans changer l'id.
 
-Types proposés : vélo `recup, souple, endu, longue, tempo, seuil, vo2` · course `recup, endu, longue, tempo, seuil, vma, allure, cotes` · natation `recup, technique, endu, longue, seuil, vo2`.
+Types proposés : vélo `recup, souple, endu, longue, tempo, seuil, vo2, sprint` · course `recup, endu, longue, tempo, seuil, vma, sprint, allure, cotes` · natation `recup, technique, endu, longue, seuil, vo2, sprint`.
+
+**Sprints** (`sprint`, jamais placé par le générateur, seulement choisi à la main) : récup complète, l'étape de sprint porte `noHr` (pas de plage de FC affichée : trop court pour que la FC monte).
+- Vélo : `séries × sprints × secondes` = 2×4×10 s, 2×5×12 s, 3×5×15 s, 3×6×15 s selon le niveau ; 3 min entre sprints, 6 min entre séries ; le reste en endurance ; `keys: ['sprints']` (la review le juge comme une endurance avec sprints).
+- Course : 6×15 s, 8×15 s, 10×20 s, 10×25 s à ~95 %, 2 min de marche entre chaque.
+- Natation : 6 à 12 × 25 m à fond (40 s de récup), puis nage souple.
 
 ---
 
-## 5.8 Séance perso (`buildCustom`)
+## 5.8 Séance perso (`buildCustomTyped`, `buildCustom`)
 
-L'utilisateur donne sport, nom, jour, distance, **plage de FC** et temps.
+L'utilisateur choisit d'abord un **type de séance** (`CUSTOM_TYPES` : Z2 endurance, récup, souple, sortie longue, tempo, seuil, fractionné VO2max / VMA, sprints, côtes, allure objectif si objectif de course, technique en natation) ou **Libre**.
+
+**Type choisi** (`buildCustomTyped`) : on donne une durée (une distance en natation), proposée par type. La séance est construite par `buildEndurance` dans la semaine et la phase de la date (`ctxAt`, la semaine la plus proche si la date sort du plan), avec `plain: true` (pas de sprints, vélocité ou lignes droites ajoutés à une endurance). Elle garde `ctype`, `cmin` (durée ou distance demandée) et `cname` (nom saisi, facultatif) pour être modifiée avec le même formulaire ; `hr: null`, donc la review la juge exactement comme la séance du plan du même type.
+
+**Libre** (`buildCustom`) : l'utilisateur donne sport, nom, jour, distance, **plage de FC** et temps.
 
 - **Type déduit** du milieu de la plage de FC (`customType`) :
   Z1 → récup · Z2 → endu, ou **longue** si la durée ≥ 2 h 30 (vélo), 1 h 30 (course), 1 h (natation) · Z3 → tempo · Z4 → seuil · Z5 → VMA (course) ou VO2.

@@ -34,6 +34,7 @@ export const KIND = {
   vma: { label: 'VMA', hard: true },
   allure: { label: 'Allure course', hard: true },
   cotes: { label: 'Côtes', hard: true },
+  sprint: { label: 'Sprints', hard: true },
   race: { label: 'Jour J', hard: true, long: true },
   test: { label: 'Test', hard: true },
   souple: { label: 'Souple', hard: false },

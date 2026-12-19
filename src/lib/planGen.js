@@ -358,17 +358,31 @@ function penalty(day, role, sport, week, own) {
 }
 
 // ---------- Contenu d'une séance d'endurance ----------
-function enduranceSession({ sport, type, min, lvl, wk, profile, week, want, ctx, wi }) {
+function enduranceSession({ sport, type, min, lvl, wk, profile, week, want, ctx, wi, plain }) {
   const L = lvl - 1
   const steps = []
   let title = '', target = '', why = '', reps = null, keys = []
-  const zone = { endu: 'Z2', longue: 'Z2', recup: 'Z1', souple: 'Z1–Z2', technique: 'Z1–Z2', tempo: 'Z3', seuil: 'Z4', vo2: 'Z5', vma: 'Z5' }[type]
+  const zone = { endu: 'Z2', longue: 'Z2', recup: 'Z1', souple: 'Z1–Z2', technique: 'Z1–Z2', tempo: 'Z3', seuil: 'Z4', vo2: 'Z5', vma: 'Z5', sprint: 'Z2' }[type]
 
   if (sport === 'swim') return swimSession({ type, min, L, wk, profile, want })
-  if (sport === 'run') return runSession({ type, min, lvl, wk, ctx, wi, W: week.total })
+  if (sport === 'run') return runSession({ type, min, lvl, wk, ctx, wi, W: week.total, plain })
 
   const g = ctx?.goal || {}
-  if (['tempo', 'seuil', 'vo2'].includes(type)) {
+  if (type === 'sprint') {
+    // Séries de sprints courts à fond sur un fond d'endurance : récup longue pour repartir frais
+    const [sets, n, sec] = [[2, 4, 10], [2, 5, 12], [3, 5, 15], [3, 6, 15]][L]
+    const rec = 3, setRec = 6, warm = 20, cool = 10
+    const core = Math.round(sets * n * (sec / 60 + rec) + (sets - 1) * (setRec - rec))
+    min = Math.max(min, warm + core + cool)
+    const extra = min - warm - core - cool
+    title = `Sprints ${sets}×${n}×${sec} s`
+    keys.push('sprints')
+    steps.push({ label: 'Échauffement', min: warm + Math.floor(extra / 2), zone: 'Z1–Z2', note: 'Progressif, avec 3 accélérations de 10 s pour préparer les jambes' })
+    steps.push({ label: `${sets} × ${n} sprints de ${sec} s`, min: core, zone: 'Z5', noHr: true, note: `À fond, départ lancé sur un gros braquet. ${rec} min très facile entre chaque sprint, ${setRec} min entre les séries` })
+    steps.push({ label: 'Retour au calme', min: cool + Math.ceil(extra / 2), zone: 'Z1' })
+    target = 'Z2'
+    why = 'Les sprints courts développent la puissance maximale et le recrutement des fibres rapides. Récup longue : chaque sprint doit être aussi puissant que le premier.'
+  } else if (['tempo', 'seuil', 'vo2'].includes(type)) {
     const list = SETS.bike[type] || SETS.bike.tempo
     let [n, dur] = pick(list[L >= 2 ? 1 : 0], wk.k)
     if (wk.phase === 'Affûtage') n = Math.max(2, Math.round(n * 0.6))
@@ -408,7 +422,7 @@ function enduranceSession({ sport, type, min, lvl, wk, profile, week, want, ctx,
     } else {
       steps.push({ label: 'Échauffement', min: 10, zone: 'Z1' })
       let main = min - 15
-      if (type === 'endu' && wk.phase !== 'Affûtage') {
+      if (type === 'endu' && wk.phase !== 'Affûtage' && !plain) {
         const drill = ['sprints', 'velo', 'force'][wk.n % 3]
         if (drill === 'sprints') { title += ' + 6 sprints de 10 s'; keys.push('sprints'); steps.push({ label: 'Corps de séance', min: main, zone: 'Z2', note: '6 sprints de 10 s à fond au milieu, 3 min de récup entre chaque' }); main = 0 }
         if (drill === 'velo') { title += ' + 5×1 min à 105–110 rpm'; keys.push('velo'); steps.push({ label: 'Corps de séance', min: main, zone: 'Z2', note: 'Vélocité : 5×1 min à 105–110 rpm, 2 min normal entre chaque' }); main = 0 }
@@ -431,20 +445,33 @@ function enduranceSession({ sport, type, min, lvl, wk, profile, week, want, ctx,
 
 // ---------- Course à pied : séances avec allures cibles ----------
 const mid = (p) => (p[0] + p[1]) / 2
-function runSession({ type, min, lvl, wk, ctx, wi, W }) {
+function runSession({ type, min, lvl, wk, ctx, wi, W, plain }) {
   const L = lvl - 1
   const g = ctx.goal, rc = ctx.run
   const P = runPaces(rc.vdAt(wi))
   const steps = []
   let title = '', why = '', reps = null, pace = null
-  const zone = { endu: 'Z2', longue: 'Z2', recup: 'Z1', souple: 'Z1–Z2', tempo: 'Z3', seuil: 'Z4', vma: 'Z5', cotes: 'Z5' }[type] || 'Z2'
+  const zone = { endu: 'Z2', longue: 'Z2', recup: 'Z1', souple: 'Z1–Z2', tempo: 'Z3', seuil: 'Z4', vma: 'Z5', cotes: 'Z5', sprint: 'Z2' }[type] || 'Z2'
   const d = g.type === 'race' ? distKey(+g.km) : null
   const rp = rc.racePace
   const warm = 15, cool = 10
   const start = g.type === 'start'
   const walkSpan = start ? Math.max(2, Math.round(W * 0.75)) : Math.max(3, Math.round(W / 2))
 
-  if (['tempo', 'seuil', 'vma'].includes(type)) {
+  if (type === 'sprint') {
+    // Sprints courts (80–150 m) à ~95 %, récup complète en marchant : vitesse et foulée
+    const [n, sec] = [[6, 15], [8, 15], [10, 20], [10, 25]][L]
+    const rec = 2
+    const core = Math.round(n * (sec / 60 + rec))
+    min = Math.max(min, warm + core + cool)
+    const extra = min - warm - core - cool
+    title = `Sprints ${n}×${sec} s`
+    steps.push({ label: 'Échauffement', min: warm + Math.floor(extra / 2), zone: 'Z1–Z2', note: 'Footing + gammes (montées de genoux, talons-fesses) et 3 accélérations progressives', pace: P.E })
+    steps.push({ label: `${n} sprints de ${sec} s`, min: core, zone: 'Z5', noHr: true, note: `Vite mais relâché (~95 %), sur du plat. ${rec} min de récup en marchant entre chaque` })
+    steps.push({ label: 'Retour au calme', min: cool + Math.ceil(extra / 2), zone: 'Z1', pace: P.R })
+    pace = P.E
+    why = 'Les sprints courts améliorent la vitesse, la foulée et l\'économie de course, sans grosse fatigue : récup complète, chaque sprint doit être aussi rapide que le premier.'
+  } else if (['tempo', 'seuil', 'vma'].includes(type)) {
     const list = SETS.run[type]
     let [n, dur] = pick(list[L >= 2 ? 1 : 0], wk.k)
     if (wk.phase === 'Affûtage') n = Math.max(2, Math.round(n * 0.6))
@@ -542,7 +569,7 @@ function runSession({ type, min, lvl, wk, ctx, wi, W }) {
     } else {
       let note = type === 'longue' ? 'Régulier, à l\'aise : tu dois pouvoir parler' : type === 'recup' ? 'Vraiment lent : la récup se fait à petite allure' : 'Allure conversation'
       if (type === 'longue' && g.type === 'race' && d <= 10 && wk.phase === 'Spécifique') note = 'Les 10 dernières minutes un peu plus vite (progressif)'
-      if (type === 'endu' && wk.phase !== 'Affûtage' && lvl >= 2 && wk.n % 2) { title += ' + 6 lignes droites'; note += '. À la fin : 6 accélérations de 20 s, retour en marchant' }
+      if (type === 'endu' && !plain && wk.phase !== 'Affûtage' && lvl >= 2 && wk.n % 2) { title += ' + 6 lignes droites'; note += '. À la fin : 6 accélérations de 20 s, retour en marchant' }
       if (type === 'endu' && wk.phase === 'Affûtage' && ctx.phases?.[wi]?.raceWeek) { title += ' + 4 lignes droites'; note = 'Footing court pour garder les jambes vives : 4 accélérations de 15 s à la fin' }
       steps.push({ label: type === 'recup' ? 'Tout en souplesse' : 'Footing', min, zone, note, pace })
     }
@@ -553,7 +580,7 @@ function runSession({ type, min, lvl, wk, ctx, wi, W }) {
       souple: 'Footing facile pour accumuler du volume sans fatigue.'
     }[type] || ''
   }
-  return { title, min: r5(min), target: steps.find((x) => x.reps)?.zone || zone, steps, why, reps, keys: [], pace }
+  return { title, min: r5(min), target: type === 'sprint' ? 'Z2' : steps.find((x) => x.reps)?.zone || zone, steps, why, reps, keys: [], pace }
 }
 
 // Distance d'une séance de course : somme des étapes à leur allure
@@ -581,6 +608,13 @@ function swimSession({ type, min, L, wk, profile, want }) {
     steps.push({ label: `${n} × 100 m`, dist: n * 100, zone: 'Z2', note: 'Allure souple, focus sur la glisse, 15 s de récup', swimPace: sp(css, 10, 14) })
     title = `Technique + ${n}×100 m`
     why = 'La technique est le premier levier de progrès en natation : mieux glisser coûte moins d\'énergie.'
+  } else if (type === 'sprint') {
+    const n = [6, 8, 10, 12][L]
+    steps.push({ label: `${n} × 25 m sprint`, dist: n * 25, zone: 'Z5', note: 'À fond, départ poussée au mur — 40 s de récup', swimPace: sp(css, -12, -8) })
+    main -= n * 25
+    if (main >= 100) steps.push({ label: `${Math.round(main / 50) * 50} m souple`, dist: Math.round(main / 50) * 50, zone: 'Z2', note: 'Récupère en nageant long et relâché', swimPace: sp(css, 10, 14) })
+    title = `Sprints ${n}×25 m`
+    why = 'Des sprints très courts pour la puissance et la fréquence de bras, avec une vraie récup entre chaque.'
   } else if (type === 'seuil' || type === 'vo2') {
     const sets = type === 'seuil' ? [[8, 100, 20], [6, 150, 20], [5, 200, 20], [4, 300, 30]] : [[12, 50, 30], [10, 100, 40], [8, 100, 30], [6, 150, 45]]
     let [n, d, r] = pick(sets, wk.k)
@@ -642,21 +676,21 @@ function gutTraining(sessions, ctxs) {
 function distanceFor(sport, type, min, profile, L) {
   if (sport === 'bike') {
     const v = profile.speed || DEFAULT_SPEED[L]
-    const f = { recup: 0.85, souple: 0.92, longue: 0.97, tempo: 1.02, seuil: 1.02, vo2: 0.95 }[type] || 1
+    const f = { recup: 0.85, souple: 0.92, longue: 0.97, tempo: 1.02, seuil: 1.02, vo2: 0.95, sprint: 0.95 }[type] || 1
     return Math.round(((v * f * min) / 60) * 2) / 2
   }
   if (sport === 'run') {
     const p = 3600 / kmPerHour('run', profile)
-    const f = { recup: 1.1, souple: 1.05, longue: 1.03, tempo: 0.93, seuil: 0.92, vma: 0.95, allure: 0.92, cotes: 1.05 }[type] || 1
+    const f = { recup: 1.1, souple: 1.05, longue: 1.03, tempo: 0.93, seuil: 0.92, vma: 0.95, allure: 0.92, cotes: 1.05, sprint: 1.08 }[type] || 1
     return Math.round(((min * 60) / (p * f)) * 10) / 10
   }
   return null
 }
 
 // ---------- Construction d'une séance (aussi utilisée pour recalculer une séance modifiée) ----------
-function buildEndurance({ sport, type, min, lvl, wk, lv, W, date, dist, ctx, wi }) {
+function buildEndurance({ sport, type, min, lvl, wk, lv, W, date, dist, ctx, wi, plain }) {
   const L = lvl - 1
-  const s = enduranceSession({ sport, type, min, lvl, wk, profile: lv, week: { total: W }, want: sport === 'swim' ? dist : null, ctx, wi })
+  const s = enduranceSession({ sport, type, min, lvl, wk, profile: lv, week: { total: W }, want: sport === 'swim' ? dist : null, ctx, wi, plain })
   const d = sport === 'swim' ? s.dist : sport === 'run' ? runKm(s.steps, runPaces(ctx.run.vdAt(wi))) : distanceFor(sport, type, s.min, lv, L)
   return {
     date, week: wk.n, phase: wk.phase, sport, type,
@@ -766,22 +800,30 @@ export function minutesFor(sport, type, dist, lv = {}) {
 
 // Types proposés quand on modifie une séance
 export const EDIT_TYPES = {
-  bike: ['recup', 'souple', 'endu', 'longue', 'tempo', 'seuil', 'vo2'],
-  run: ['recup', 'endu', 'longue', 'tempo', 'seuil', 'vma', 'allure', 'cotes'],
-  swim: ['recup', 'technique', 'endu', 'longue', 'seuil', 'vo2']
+  bike: ['recup', 'souple', 'endu', 'longue', 'tempo', 'seuil', 'vo2', 'sprint'],
+  run: ['recup', 'endu', 'longue', 'tempo', 'seuil', 'vma', 'sprint', 'allure', 'cotes'],
+  swim: ['recup', 'technique', 'endu', 'longue', 'seuil', 'vo2', 'sprint']
 }
 
 // Recalcule une séance à partir d'une modification { type, dist } (endurance) ou { gymDay, min } (muscu)
-export function rebuildSession(s, patch, setup, plan, date = s.date) {
-  const wi0 = plan.weeks.findIndex((w) => date >= w.start && date <= w.end)
-  const wi = wi0 >= 0 ? wi0 : Math.max(0, plan.weeks.findIndex((w) => w.n === s.week))
-  const gw = plan.weeks[wi] || { n: s.week, phase: s.phase, k: 0, load: 1 }
-  if (s.sport === 'gym') return { ...s, ...buildGym({ g: patch.gymDay || s.gymDay, min: +patch.min || s.min, wk: gw, date, warn: s.warn, goal: goalOf(setup, 'gym').type }) }
-  const ctx = plan.weeks[0]?.start ? sportCtx(setup, plan.weeks, s.sport) : { goal: goalOf(setup, s.sport), phases: [], run: s.sport === 'run' ? runContext(setup, plan.weeks.length) : null }
-  const p = ctx.phases[wi]
+// Semaine, contexte du sport et niveau pour une date (wi0 : semaine de repli si la date sort du plan)
+function ctxAt(sport, setup, plan, date, fallback = {}) {
+  const wi1 = plan.weeks.findIndex((w) => date >= w.start && date <= w.end)
+  const wi = wi1 >= 0 ? wi1 : Math.max(0, fallback.week ? plan.weeks.findIndex((w) => w.n === fallback.week) : plan.weeks[0] && date < plan.weeks[0].start ? 0 : plan.weeks.length - 1)
+  const gw = plan.weeks[wi] || { n: fallback.week || 0, phase: fallback.phase || 'Base', k: 0, load: 1 }
+  const ctx = sport === 'gym' ? null : plan.weeks[0]?.start ? sportCtx(setup, plan.weeks, sport) : { goal: goalOf(setup, sport), phases: [], run: sport === 'run' ? runContext(setup, Math.max(1, plan.weeks.length)) : null }
+  const p = ctx?.phases[wi]
   const wk = p ? { ...gw, phase: p.phase, k: p.k, load: p.load } : gw
-  const lv = setup.levels?.[s.sport] || {}
-  const lvl = lv.n || 2
+  const lv = setup.levels?.[sport] || {}
+  return { wi, gw, wk, ctx, lv, lvl: lv.n || 2 }
+}
+
+export function rebuildSession(s, patch, setup, plan, date = s.date) {
+  if (s.sport === 'gym') {
+    const { gw } = ctxAt('gym', setup, plan, date, s)
+    return { ...s, ...buildGym({ g: patch.gymDay || s.gymDay, min: +patch.min || s.min, wk: gw, date, warn: s.warn, goal: goalOf(setup, 'gym').type }) }
+  }
+  const { wi, wk, ctx, lv, lvl } = ctxAt(s.sport, setup, plan, date, s)
   const type = patch.type || s.type
   // patch.min (adaptation automatique) : on garde le type et on change la durée ; la distance suit
   const byMin = +patch.min > 0 && !patch.dist
@@ -818,6 +860,28 @@ export function customMinutes(sport, dist, hr, setup, zones, elev = 0) {
   if (sport === 'run' && elev > 0) return minutesFor(sport, type, dist + elev / 100, lv)
   const base = minutesFor(sport, type, dist, lv)
   return sport === 'bike' && elev > 0 ? r5(base + (elev / 1000) * CLIMB_MIN[(lv.n || 2) - 1]) : base
+}
+
+// Séance perso « toute faite » : l'utilisateur choisit un type (Z2, tempo, fractionné, sprints…) et une durée
+// (une distance en natation) ; le déroulé vient des mêmes fonctions que le générateur.
+// Libellés et durées proposées (min, ou m en natation) par type
+export const CUSTOM_TYPES = {
+  bike: [['endu', 'Z2 endurance', 90], ['recup', 'Récup', 45], ['souple', 'Souple', 60], ['longue', 'Sortie longue', 180], ['tempo', 'Tempo', 75], ['seuil', 'Seuil', 75], ['vo2', 'Fractionné VO2max', 75], ['sprint', 'Sprints', 75]],
+  run: [['endu', 'Footing Z2', 45], ['recup', 'Récup', 30], ['longue', 'Sortie longue', 90], ['tempo', 'Tempo', 50], ['seuil', 'Seuil', 55], ['vma', 'Fractionné VMA', 50], ['sprint', 'Sprints', 45], ['cotes', 'Côtes', 50], ['allure', 'Allure objectif', 60]],
+  swim: [['endu', 'Endurance', 2000], ['recup', 'Récup', 1500], ['technique', 'Technique', 2000], ['longue', 'Nage longue', 3000], ['seuil', 'Seuil', 2500], ['vo2', 'Fractionné', 2000], ['sprint', 'Sprints', 1800]]
+}
+export const customTypes = (sport, setup) => (CUSTOM_TYPES[sport] || []).filter(([t]) => t !== 'allure' || goalOf(setup, 'run').type === 'race')
+
+// { sport, ctype, title, min, dist (m, natation), date } → séance au format du plan (custom, sans plage de FC)
+export function buildCustomTyped({ sport, ctype, title, min, dist, date }, setup, plan) {
+  const { wi, wk, ctx, lv, lvl } = ctxAt(sport, setup, plan, date)
+  const swim = sport === 'swim'
+  const b = withCarbs(buildEndurance({ sport, type: ctype, min: swim ? 30 : min, lvl, wk, lv, W: Math.max(1, plan.weeks.length), date, dist: swim ? dist : null, ctx, wi, plain: true }), setup)
+  const name = (title || '').trim()
+  return {
+    ...b, custom: true, ctype, cmin: swim ? dist : min, cname: name, hr: null, elev: 0, title: name || b.title,
+    why: `${name ? `${b.title}. ` : ''}${b.why} Séance que tu as créée toi-même : ravito, hydratation et nutrition du jour sont calculés comme pour une séance du plan.`
+  }
 }
 
 // { sport, title, dist (km, ou m en natation), min, hr: [bas, haut], date } → séance au format du plan
