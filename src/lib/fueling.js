@@ -6,13 +6,39 @@ import { ISO_NA_PER_G } from '../data/sports'
 
 // Météo prévue pour une séance (par date) : change l'eau et le sodium
 export const HEAT = {
-  cool: { label: 'Frais', hint: '< 15 °C', w: 0.8, na: 0.75 },
-  mild: { label: 'Doux', hint: '15–24 °C', w: 1, na: 1 },
-  hot: { label: 'Chaud', hint: '25–30 °C', w: 1.25, na: 1.5 },
-  vhot: { label: 'Très chaud', hint: '> 30 °C', w: 1.45, na: 2 }
+  cool: { label: 'Frais', hint: '< 15\u00a0°C', w: 0.8, na: 0.75 },
+  mild: { label: 'Doux', hint: '15–24\u00a0°C', w: 1, na: 1 },
+  hot: { label: 'Chaud', hint: '25–30\u00a0°C', w: 1.25, na: 1.5 },
+  vhot: { label: 'Très chaud', hint: '> 30\u00a0°C', w: 1.45, na: 2 }
 }
-export const getHeat = (date) => load('heat', {})[date] || 'mild'
-export const setHeat = (date, k) => { const all = load('heat', {}); if (k === 'mild') delete all[date]; else all[date] = k; save('heat', all) }
+export const heatOfTemp = (t) => (t < 15 ? 'cool' : t < 25 ? 'mild' : t <= 30 ? 'hot' : 'vhot')
+export const getHeat = (date) => load('heat', {})[date] || heatOfTemp(load('heat.temp', {})[date]?.t ?? 20)
+// choix à la main : passe devant la prévision
+export const setHeat = (date, k) => { const all = load('heat', {}); all[date] = k; save('heat', all) }
+export const getTemp = (date) => load('heat.temp', {})[date] || null
+export const isManualHeat = (date) => !!load('heat', {})[date]
+export const clearHeat = (date) => { const all = load('heat', {}); delete all[date]; save('heat', all) }
+
+// Prévision locale (Open-Meteo, gratuit, sans clé) : température à l'heure habituelle de la séance, 16 jours.
+// La position n'est demandée qu'au clic et envoyée arrondie (~1 km), rien n'est gardé à part les températures.
+const HOUR = { matin: 8, midi: 12, soir: 18 }
+export async function fetchForecast(time = {}) {
+  const pos = await new Promise((ok, ko) => {
+    if (!navigator.geolocation) return ko(new Error('Ton appareil ne donne pas sa position.'))
+    navigator.geolocation.getCurrentPosition(ok, () => ko(new Error('Position refusée : choisis la météo à la main.')), { timeout: 10000, maximumAge: 3600e3 })
+  })
+  const lat = pos.coords.latitude.toFixed(2), lon = pos.coords.longitude.toFixed(2)
+  const r = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&hourly=apparent_temperature&forecast_days=16&timezone=auto`)
+  if (!r.ok) throw new Error('Météo indisponible pour le moment.')
+  const j = await r.json(), out = {}
+  const h = Object.values(time).map((x) => HOUR[x]).find(Boolean) ?? 10
+  j.hourly.time.forEach((iso, i) => {
+    const d = iso.slice(0, 10), hr = +iso.slice(11, 13)
+    if (hr === h) out[d] = { t: Math.round(j.hourly.apparent_temperature[i]), at: Date.now() }
+  })
+  save('heat.temp', { ...load('heat.temp', {}), ...out })
+  return out
+}
 // Taux de sudation mesuré (ml/h) : (poids avant − poids après) × 1000 + bu, ramené à l'heure
 const dec = (v) => parseFloat(String(v ?? '').replace(',', '.')) || 0
 export const sweatRate = (t) => {
@@ -56,7 +82,7 @@ export function fuelFor(session, setup) {
   const h = min / 60
   // Eau : ~7,5 ml/kg/h à vélo, 6,5 en course (ou 80 % du taux de sudation mesuré), +10 % en séance dure,
   // corrigé par la météo ; le but est de perdre au plus ~2 % du poids, sans boire plus que ce qu'on perd
-  const heat = getHeat(session.date), hf = HEAT[heat] || HEAT.mild
+  const heat = getHeat(session.date), hf = HEAT[heat] || HEAT.mild, temp = getTemp(session.date)?.t ?? null
   const sweat = +setup.fuel?.sweat?.[sport]
   const base = sweat ? sweat * 0.8 : (sport === 'bike' ? 7.5 : 6.5) * w
   const rate = Math.round(Math.max(300, Math.min(1000, base * (session.hard ? 1.1 : 1) * hf.w)) / 10) * 10
@@ -170,6 +196,6 @@ export function fuelFor(session, setup) {
   return {
     sport, fluid, rate, bottles, refill, dose, isoCarbs, intakes, total, target: carbs,
     perHour: h ? Math.round(total / h) : 0, pack, sip: Math.round(((rate / 60) * 15) / 10) * 10,
-    heat, sweat: !!sweat, naRate: Math.round(400 * hf.na), noProducts: !solids.length && !iso, short: carbs - total > 15, na, cafLeft: Math.round(cafMg)
+    heat, temp, sweat: !!sweat, naRate: Math.round(400 * hf.na), noProducts: !solids.length && !iso, short: carbs - total > 15, na, cafLeft: Math.round(cafMg)
   }
 }

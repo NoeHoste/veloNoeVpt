@@ -11,6 +11,12 @@
 
 ---
 
+## 4.1 bis Jours disponibles (`spreadDays`, `weekDays` dans `lib/setup.js`)
+
+- L'utilisateur coche ses **jours disponibles** (`setup.avail`) et un **nombre de séances par sport** (`setup.freq`) ; `spreadDays` en tire `setup.days` : sports d'endurance d'abord (le plus de séances en premier), 1re séance le week-end si possible (sortie longue), puis les jours les moins chargés et les plus espacés des autres séances du même sport, au plus 2 sports par jour (plus seulement s'il le faut).
+- **Dispos d'une semaine précise** (« Mes dispos cette semaine » dans le calendrier) : `setup.availWeeks[lundi]`. Le générateur appelle `weekDays(setup, lundi)` à chaque semaine ; seule la fin de cette semaine est régénérée (`mergeRange`), le volume de la semaine ne change pas.
+- Anciens réglages (jours fixes par sport) : `availOf` = union des jours, `freqOf` = nombre de jours.
+
 ## 4.2 Semaines et phases (`buildWeeks`)
 
 Blocs de 4 semaines : **3 de charge + 1 de récup**. Option `setup.blocks = 3` : **2 de charge + 1 de récup** (récup plus fréquente, cochée par défaut à partir de 50 ans, proposée dès 45 ans à l'étape Niveau).

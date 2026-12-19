@@ -2,10 +2,10 @@ import { useMemo, useState } from 'react'
 import Ico from './Icons'
 import { getConfig, setConfig, startAuth, disconnect, redirectUri, setManualRefreshToken } from '../lib/strava'
 import { downloadFile, load } from '../lib/storage'
-import { SPORTS, PHASES, fmtMin, zoneLabel, ZONE_COLORS } from '../data/sports'
+import { SPORTS, PHASES, WEEKDAYS, fmtMin, zoneLabel, ZONE_COLORS } from '../data/sports'
 import { km, ddmm } from '../lib/stats'
 import { fuelFor, fmtClock, itemsLabel } from '../lib/fueling'
-import { fuelProducts, bottleCfg, bottlesLabel } from '../lib/setup'
+import { fuelProducts, bottleCfg, bottlesLabel, availOf, freqOf } from '../lib/setup'
 import { getAiKey, setAiKey } from '../lib/aiKey'
 import SportIcon from './SportIcon'
 import PowerSettings from './PowerSettings'
@@ -90,7 +90,7 @@ export default function Profile({ measures, setup, plan, week, connected, athlet
   }, [activities, measures])
   const products = fuelProducts(setup)
   const race = mainRace(setup, addDays(plan.start, -1))
-  const perWeek = setup.sports.reduce((n, sp) => n + (setup.days[sp] || []).length, 0)
+  const perWeek = setup.sports.reduce((n, sp) => n + freqOf(setup, sp), 0)
 
   return (
     <div className="stack">
@@ -103,7 +103,7 @@ export default function Profile({ measures, setup, plan, week, connected, athlet
       </div>
 
       <section className="hero-s" style={{ '--c': PHASES[week?.phase]?.color || SPORTS[setup.sports[0]]?.color }}>
-        <button className="hero-s-main" onClick={() => onEditPlan('sports')}>
+        <button className="hero-s-main" onClick={() => onEditPlan('overview')}>
           <div className="hero-s-top"><span>Mon plan</span><span className="hero-kind">{race ? 'Objectif course' : 'Objectifs'}</span></div>
           <div className="hero-s-title">{race ? goalTitle(race.sport, race.goal) : `${plan.weeks.length}\u00a0semaines d'entraînement`}</div>
           <div className="hero-s-kpis">
@@ -113,37 +113,33 @@ export default function Profile({ measures, setup, plan, week, connected, athlet
           </div>
           <div className="hero-sports">
             {setup.sports.map((sp) => (
-              <span key={sp}><SportIcon sport={sp} size={15} />{SPORTS[sp].short || SPORTS[sp].label} · {(setup.days[sp] || []).length}{'\u00a0'}j · {goalTitle(sp, goalOf(setup, sp))}</span>
+              <span key={sp}><SportIcon sport={sp} size={15} />{SPORTS[sp].short || SPORTS[sp].label} · {freqOf(setup, sp)}× · {goalTitle(sp, goalOf(setup, sp))}</span>
             ))}
           </div>
         </button>
-        <div className="hero-s-foot"><button className="hero-s-cta" onClick={() => onEditPlan('sports')}>Modifier mon plan ›</button></div>
+        <div className="hero-s-foot"><button className="hero-s-cta" onClick={() => onEditPlan('overview')}>Modifier mon plan ›</button></div>
       </section>
 
       <section className="card">
-        <div className="sec-head"><h2>Mon ravito</h2><button className="link small" onClick={() => onEditPlan('fuel')}>Modifier ›</button></div>
-        {products.length ? (
-          <div className="tiles two">
-            {products.map((p) => p.kind === 'salt'
-              ? <Tile key={p.id} label={p.name} value={p.na} unit={'\u00a0mg'} sub="de sodium" c="var(--accent)" />
-              : <Tile key={p.id} label={p.name} value={p.g} unit={'\u00a0g'} sub={p.id === 'iso' ? 'de glucides par bidon' : p.caf ? `de glucides · ${p.mg}\u00a0mg de caféine` : 'de glucides'} c="var(--accent)" />)}
-          </div>
-        ) : <p className="empty-line">Aucun produit renseigné.</p>}
-        {setup.fuel.gf && <p className="foot-note">Glucose + fructose : jusqu'à 80–90{'\u00a0'}g/h sur les longues sorties.</p>}
-        <div className="slist">
-          {setup.sports.includes('bike') && <InfoRow icon="bottle" c="var(--bike)" title="Bidons" sub={`${bottlesLabel(setup.fuel.bottles) || 'aucun'}${bottleCfg(setup.fuel.bottles).max ? ` · ${bottleCfg(setup.fuel.bottles).max} max par sortie` : ''}`} />}
-          {setup.sports.includes('run') && bottlesLabel(setup.fuel.flasks) && <InfoRow icon="bottle" c="var(--run)" title="Flasques" sub={`${bottlesLabel(setup.fuel.flasks)} · ${bottleCfg(setup.fuel.flasks).max} max par sortie`} />}
+        <div className="sec-head"><h2>Réglages du plan</h2></div>
+        <div className="slist menu-list">
+          <MenuRow icon="calendar" title="Disponibilités" sub={`${availOf(setup).map((d) => WEEKDAYS[d - 1].slice(0, 3).toLowerCase()).join(', ')} · ${setup.sports.map((sp) => `${freqOf(setup, sp)} ${(SPORTS[sp].short || SPORTS[sp].label).toLowerCase()}`).join(', ')}`} onClick={() => onEditPlan('days')} />
+          <MenuRow icon="star" title="Objectifs" sub={setup.sports.map((sp) => goalTitle(sp, goalOf(setup, sp))).join(' · ')} onClick={() => onEditPlan('goal')} />
+          <MenuRow icon="bolt" title="Niveau et volume" sub={connected ? 'Réévalué avec tes 12 dernières semaines Strava' : 'Type de séances et volume par semaine'} onClick={() => onEditPlan('levels')} />
+          {(setup.sports.includes('bike') || setup.sports.includes('run')) && <MenuRow icon="bottle" title="Ravito" sub={`${products.length ? products.map((x) => x.name).join(', ') : 'aucun produit'}${setup.sports.includes('bike') && bottlesLabel(setup.fuel.bottles) ? ` · ${bottlesLabel(setup.fuel.bottles)}` : ''}`} onClick={() => onEditPlan('fuel')} />}
         </div>
       </section>
 
       <section className="card">
-        <div className="sec-head"><h2>Fréquence cardiaque</h2></div>
+        <div className="sec-head"><h2>Mes repères</h2></div>
         <div className="tiles two">
           <label className="tile input-tile" style={{ '--c': 'var(--bad)' }}><span>FC max</span><input inputMode="numeric" value={settings.fcmax || ''} onChange={(e) => setSettings({ ...settings, fcmax: +e.target.value || '', manual: true })} /><small>bpm</small></label>
           <label className="tile input-tile" style={{ '--c': 'var(--bad)' }}><span>Au repos</span><input inputMode="numeric" value={settings.restHr ?? ''} placeholder="52" onChange={(e) => setSettings({ ...settings, restHr: e.target.value ? +e.target.value : undefined })} /><small>bpm</small></label>
           {(setup.sports.includes('bike') || !setup.sports.includes('run')) && <label className="tile input-tile" style={{ '--c': 'var(--bike)' }}><span>Seuil vélo</span><input inputMode="numeric" value={settings.fcs || ''} onChange={(e) => setSettings({ ...settings, fcs: +e.target.value || '', manual: true })} /><small>bpm</small></label>}
           {setup.sports.includes('run') && <label className="tile input-tile" style={{ '--c': 'var(--run)' }}><span>Seuil course</span><input inputMode="numeric" value={settings.fcsRun || ''} placeholder={String(zones.run?.[4]?.bpmLo || '')} onChange={(e) => setSettings({ ...settings, fcsRun: +e.target.value || '', manual: true })} /><small>bpm</small></label>}
         </div>
+        <details className="adv">
+        <summary>Voir mes zones</summary>
         {[['bike', 'Vélo', zones], ['run', 'Course', zones.run]].filter(([sp]) => setup.sports.includes(sp) || (sp === 'bike' && !setup.sports.includes('run'))).map(([sp, label, zs], _, all) => (
           <div key={sp}>
             {all.length > 1 && <div className="group-head">{label}</div>}
@@ -152,14 +148,14 @@ export default function Profile({ measures, setup, plan, week, connected, athlet
             </div>
           </div>
         ))}
+        </details>
+        {setup.sports.includes('bike') && (
+          <details className="adv">
+            <summary>Puissance à vélo{settings.basis === 'power' && settings.ftp ? ` · FTP ${settings.ftp}\u00a0W` : ''}</summary>
+            <PowerSettings settings={settings} setSettings={setSettings} estimate={ftpEstimate} showZones />
+          </details>
+        )}
       </section>
-
-      {setup.sports.includes('bike') && (
-        <section className="card">
-          <div className="sec-head"><h2>Puissance à vélo</h2>{settings.basis === 'power' && settings.ftp ? <span className="status accent">FTP {settings.ftp}{'\u00a0'}W</span> : null}</div>
-          <PowerSettings settings={settings} setSettings={setSettings} estimate={ftpEstimate} showZones />
-        </section>
-      )}
 
       <section className="card">
         <div className="sec-head"><h2>Nutrition</h2></div>
@@ -183,7 +179,6 @@ export default function Profile({ measures, setup, plan, week, connected, athlet
               <button className="btn ghost small wide" onClick={() => onSync(true)} disabled={syncing}>Tout resynchroniser</button>
             </div>
             <div className="slist">
-              <MenuRow icon="bolt" title="Réévaluer mon niveau" sub="D'après tes 12 dernières semaines Strava" onClick={() => onEditPlan('levels')} />
               <MenuRow icon="close" title="Déconnecter Strava" sub="Tes activités restent sur cet appareil" danger onClick={() => { disconnect(); window.location.reload() }} />
             </div>
           </>
@@ -212,18 +207,10 @@ export default function Profile({ measures, setup, plan, week, connected, athlet
       {setup.nutrition && <AiSettings />}
 
       <section className="card">
-        <div className="sec-head"><h2>Installer l'app</h2></div>
-        {installPrompt ? <button className="btn" style={{ width: '100%' }} onClick={onInstall}>Installer</button> : (
-          <div className="slist">
-            <InfoRow icon="phone" c="var(--text)" title="iPhone" sub="Partager → « Sur l'écran d'accueil »" />
-            <InfoRow icon="phone" c="var(--text)" title="Android" sub="Menu ⋮ → « Installer l'application »" />
-          </div>
-        )}
-      </section>
-
-      <section className="card">
-        <div className="sec-head"><h2>Mes données</h2></div>
+        <div className="sec-head"><h2>L'app et mes données</h2></div>
+        {installPrompt && <button className="btn" style={{ width: '100%' }} onClick={onInstall}>Installer l'app</button>}
         <div className="slist menu-list">
+          {!installPrompt && <InfoRow icon="phone" c="var(--text)" title="Installer l'app" sub="iPhone : Partager → « Sur l'écran d'accueil » · Android : menu ⋮ → « Installer »" />}
           <MenuRow icon="calendar" title="Exporter le plan" sub="Fichier .ics pour ton agenda" onClick={() => exportICS(plan, setup)} />
           <MenuRow icon="download" title="Activités Strava" sub="Tableau .csv" disabled={!activities.length} onClick={() => exportCSV(activities)} />
           <MenuRow icon="download" title="Sauvegarde complète" sub="Plan, réglages et nutrition (.json)" onClick={() => downloadFile('plan-sauvegarde.json', JSON.stringify({ setup, settings, plan, excluded: load('excluded', []), nutrition: { profile: load('nutri.profile', {}), weights: load('nutri.weights', {}), gym: load('nutri.gym', {}), journal: load('nutri.log', {}) } }, null, 2))} />

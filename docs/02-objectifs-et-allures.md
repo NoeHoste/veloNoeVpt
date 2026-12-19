@@ -86,7 +86,7 @@ Le VDOT est un indice de forme qui permet de passer d'un chrono à des allures d
 
 ### Gain de forme possible
 
-Gain de VDOT par semaine selon le niveau (`GAIN`) : **0,32 · 0,24 · 0,17 · 0,11** (débutant → expert). Sur un plan de W semaines : `gain = GAIN × max(1, W − 1)`.
+Gain de VDOT par semaine selon la **forme réelle** (`gainPerWeek(VDOT actuel)`, interpolé) : **0,32** à VDOT 30 ou moins, **0,24** à 40, **0,17** à 50, **0,11** à 60 et plus. Sur un plan de W semaines : `gain = gainPerWeek × max(1, W − 1)`. Le niveau déclaré n'entre plus dans ce calcul (avant, « Débutant » rendait un objectif plus atteignable qu'« Expert » pour le même chrono) ; il ne joue que sur le type de séances et le volume proposé. Un chrono saisi règle aussi le niveau (`levelOfVdot` : < 35, < 45, < 55, sinon expert).
 
 Exemple : intermédiaire, 12 semaines → gain ≈ 0,24 × 11 = 2,6 points de VDOT.
 

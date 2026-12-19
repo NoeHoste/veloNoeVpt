@@ -1,9 +1,44 @@
 import { useMemo, useState } from 'react'
 import Ico from './Icons'
 import { SPORTS, SPORT_IDS, PHASES, WD_SHORT, fmtMin, nb } from '../data/sports'
-import { addDays, mondayOf, monthLabel, dayLabel, fmtKm, todayISO } from '../lib/stats'
+import { addDays, mondayOf, monthLabel, dayLabel, fmtKm, todayISO, sportOf } from '../lib/stats'
 import { STATUS } from './SessionSheet'
 import SportIcon, { SportLabel } from './SportIcon'
+import { DayPicker } from './Onboarding'
+import { availOf } from '../lib/setup'
+import { generatePlan } from '../lib/planGen'
+import { mergeRange } from '../lib/planStore'
+
+// Dispos d'une semaine précise : régénère seulement ce qui reste de cette semaine
+function WeekAvail({ week, setup, plan, onSetup, onPlan }) {
+  const today = todayISO()
+  const own = setup.availWeeks?.[week.start]
+  const [open, setOpen] = useState(false)
+  const [days, setDays] = useState(own || availOf(setup))
+  if (week.end < today) return null
+  const apply = (v) => {
+    const aw = { ...(setup.availWeeks || {}) }
+    if (v) aw[week.start] = v; else delete aw[week.start]
+    const next = { ...setup, availWeeks: aw }
+    onSetup(next)
+    const from = week.start > today ? week.start : today
+    onPlan(mergeRange(plan, generatePlan(next), from, week.end))
+    setOpen(false)
+  }
+  if (!open) return <button className="link small week-avail" onClick={() => { setDays(own || availOf(setup)); setOpen(true) }}><Ico n="calendar" size={14} />{own ? 'Dispos changées cette semaine · modifier' : 'Mes dispos cette semaine'}</button>
+  return (
+    <div className="week-avail-box">
+      <b className="small">Jours où tu peux t'entraîner cette semaine</b>
+      <DayPicker value={days} color="var(--accent)" onChange={setDays} />
+      <p className="foot-note">Les séances restantes de la semaine sont réparties sur ces jours. Le volume reste le même ; les séances que tu as modifiées ou créées ne bougent pas.</p>
+      <div className="btn-row">
+        <button className="btn small" disabled={!days.length} onClick={() => apply(days)}>Appliquer</button>
+        {own && <button className="btn ghost small" onClick={() => apply(null)}>Revenir à d'habitude</button>}
+        <button className="btn ghost small" onClick={() => setOpen(false)}>Annuler</button>
+      </div>
+    </div>
+  )
+}
 
 const nf = (v, d = 0) => (+v || 0).toLocaleString('fr-BE', { minimumFractionDigits: d, maximumFractionDigits: d })
 const firstOfMonth = (iso) => iso.slice(0, 8) + '01'
@@ -56,7 +91,19 @@ export function WeekSummary({ w, compact }) {
   )
 }
 
-export default function CalendarView({ stats, plan, onOpen, onCreate }) {
+// Activité faite hors plan, dans la liste de la semaine
+function ExtraRow({ a, onOpen }) {
+  const sp = sportOf(a)
+  return (
+    <button className="srow" style={{ '--c': SPORTS[sp]?.color || 'var(--muted)' }} onClick={() => onOpen?.(a)}>
+      <span className="srow-icon"><SportIcon sport={sp} size={20} /></span>
+      <span className="srow-main"><span className="srow-day">{dayLabel(a.start_local.slice(0, 10))} · hors plan</span><b>{a.name}</b><span className="srow-meta">{fmtMin(Math.round((a.moving_time || a.elapsed_time || 0) / 60))}{a.distance > 500 ? ` · ${fmtKm(a.distance / 1000)}\u00a0km` : ''}</span></span>
+      <span className="srow-st ok">✓</span>
+    </button>
+  )
+}
+
+export default function CalendarView({ stats, plan, onOpen, onCreate, onOpenActivity, setup, onSetup, onPlan }) {
   const today = todayISO()
   const initial = today < plan.start ? plan.start : today > plan.end ? plan.end : today
   const [month, setMonth] = useState(firstOfMonth(initial))
@@ -67,7 +114,12 @@ export default function CalendarView({ stats, plan, onOpen, onCreate }) {
     stats.sessions.forEach((s) => (m[s.date] ||= []).push(s))
     return m
   }, [stats.sessions])
-  const extraDates = useMemo(() => new Set(stats.extras.map((a) => a.start_local.slice(0, 10))), [stats.extras])
+  // activités faites hors plan (muscu en plus, sortie libre…) : affichées dans le mois et la semaine
+  const extraBy = useMemo(() => {
+    const m = {}
+    ;(stats.offPlan || stats.extras).forEach((a) => (m[a.start_local.slice(0, 10)] ||= []).push(a))
+    return m
+  }, [stats.offPlan, stats.extras])
 
   const gridStart = mondayOf(month)
   const cells = Array.from({ length: 42 }, (_, i) => addDays(gridStart, i))
@@ -79,6 +131,7 @@ export default function CalendarView({ stats, plan, onOpen, onCreate }) {
     setSel(d)
     const list = byDate[d] || []
     if (list.length) onOpen(list[0], list)
+    else if (extraBy[d]?.length && onOpenActivity) onOpenActivity(extraBy[d][0])
   }
   const moveWeek = (n) => {
     const d = addDays(sel, n * 7)
@@ -106,13 +159,13 @@ export default function CalendarView({ stats, plan, onOpen, onCreate }) {
                 <span className="cal-n">{+d.slice(8)}</span>
                 <span className="cal-ics">
                   {list.map((s) => <i key={s.id} className={'ci st-' + s.status} style={{ '--c': SPORTS[s.sport].color }} title={`${SPORTS[s.sport].label} · ${s.title}`}><SportIcon sport={s.sport} size={list.length > 2 ? 11 : 13} /></i>)}
-                  {!list.length && extraDates.has(d) && <i className="cd extra" />}
+                  {(extraBy[d] || []).slice(0, Math.max(0, 3 - list.length)).map((a) => { const sp = sportOf(a); return <i key={a.id} className="ci st-extra" style={{ '--c': SPORTS[sp]?.color || 'var(--muted)' }} title={`Hors plan · ${a.name}`}><SportIcon sport={sp} size={list.length + (extraBy[d] || []).length > 2 ? 11 : 13} /></i> })}
                 </span>
               </button>
             )
           })}
         </div>
-        {onCreate && <button className="btn ghost cal-add" onClick={() => onCreate(sel)}><Ico n="plus" size={16} />Créer une séance le {dayLabel(sel)}</button>}
+        {onCreate && <button className="btn ghost cal-add" onClick={() => onCreate(sel)}><Ico n="plus" size={16} />Créer une séance</button>}
       </section>
 
       {week ? (
@@ -126,8 +179,10 @@ export default function CalendarView({ stats, plan, onOpen, onCreate }) {
             <button className="icon-btn" onClick={() => moveWeek(1)} aria-label="Semaine suivante">›</button>
           </div>
           <WeekSummary w={week} />
+          {setup && onPlan && <WeekAvail key={week.start} week={week} setup={setup} plan={plan} onSetup={onSetup} onPlan={onPlan} />}
           <div className="slist">
             {week.sessions.map((s) => <SessionRow key={s.id} s={s} showDay onOpen={(x) => onOpen(x, byDate[x.date])} />)}
+            {Object.entries(extraBy).filter(([d]) => d >= week.start && d <= week.end).sort().flatMap(([, l]) => l).map((a) => <ExtraRow key={a.id} a={a} onOpen={onOpenActivity} />)}
           </div>
         </section>
       ) : (

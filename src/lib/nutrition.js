@@ -61,7 +61,7 @@ const IF = { recup: 0.5, souple: 0.6, endu: 0.65, longue: 0.68, tempo: 0.75, seu
 function planKcalOf(x, w, setup, ftp) {
   const h = x.min / 60
   if (x.sport === 'bike' && ftp) return Math.round(Math.max(0, (IF[x.type] || 0.65) * ftp * h * 3.6 - w * h))
-  if (x.sport === 'run' && x.km) return Math.round(runKcal(w, x.km))
+  if (x.sport === 'run' && x.km) return Math.round(runKcal(w, x.km, x.elev || 0))
   const lvf = x.sport === 'bike' ? [0.85, 0.95, 1.05, 1.15][(setup.levels?.bike?.n || 2) - 1] : 1
   return Math.round(net(MET[x.sport]?.[x.type] || 7.5, w, h) * lvf)
 }
@@ -99,7 +99,7 @@ export function dayNeeds(date, profile, activities, excluded, zones, today) {
   if (!w || !h || !age) return null
   const goal = GOALS[profile.goal] ? profile.goal : 'perf'
   const bmr = 10 * w + 6.25 * h - 5 * age + (profile.sex === 'f' ? -161 : 5)
-  const base = bmr * JOBS[profile.job || 'assis'][1]
+  const base = bmr * (JOBS[profile.job] || JOBS.assis)[1]
   const bmi = w / (h / 100) ** 2
 
   // Entraînement : réel (Strava) + séances prévues pas encore faites

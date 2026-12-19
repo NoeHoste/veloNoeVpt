@@ -71,6 +71,8 @@ export function computeStats({ activities, excluded = [], hists = {}, fcs, fcsRu
     sessions[i] = { ...s, acts: [a], actualMin, actualKm: km(a.distance), status: actualMin >= s.min * 0.8 ? 'done' : 'partial', doneOn: localDate(a) }
   })
   const extras = acts.filter((a) => !used.has(a.id) && localDate(a) >= plan.start && localDate(a) <= plan.end)
+  // pour le calendrier : toutes les activités hors plan, même avant le début ou après la fin du plan
+  const offPlan = acts.filter((a) => !used.has(a.id))
 
   const weeks = plan.weeks.map((w) => {
     const ws = sessions.filter((s) => s.week === w.n)
@@ -110,7 +112,7 @@ export function computeStats({ activities, excluded = [], hists = {}, fcs, fcsRu
   })
 
   return {
-    zones, pzones, today, sessions, extras, weeks, curWeek, started, finished,
+    zones, pzones, today, sessions, extras, offPlan, weeks, curWeek, started, finished,
     dayIndex: plan.start ? diffDays(plan.start, today) + 1 : 0,
     planZones: zoneSum(planActs), history,
     sessionsDone: sessions.filter((s) => s.status === 'done').length,

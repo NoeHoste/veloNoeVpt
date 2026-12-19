@@ -60,70 +60,6 @@ function GymPicker({ n, p, date, onChange }) {
   )
 }
 
-function MealCalc({ n, shares, targets, onLog }) {
-  const slots = Object.keys(shares)
-  const h = new Date().getHours()
-  const guess = h < 10 ? 'pdj' : h < 15 ? 'dej' : h < 18 ? 'col' : h < 22 ? 'din' : 'soir'
-  const [slot, setSlot] = useState(slots.includes(guess) ? guess : 'dej')
-  const [text, setText] = useState(() => load('nutri.calc', {})[slots.includes(guess) ? guess : 'dej'] || '')
-  const [favs, setFavs] = useState(() => load('nutri.favs', []))
-  const target = targets[slot] || { kcal: 0, P: 0, C: 0, F: 0 }
-  const parsed = useMemo(() => parseMeal(text), [text])
-  const res = useMemo(() => (parsed.items.length ? solvePortions(parsed.items, target) : null), [parsed, slot, n])
-  const advice = res ? portionAdvice(parsed.items, res, target, slot) : []
-  const changeText = (v) => { setText(v); const all = load('nutri.calc', {}); all[slot] = v; save('nutri.calc', all) }
-  const pickSlot = (k) => { setSlot(k); setText(load('nutri.calc', {})[k] || '') }
-  const fav = () => { const t = text.trim(); if (!t) return; const f = [t, ...favs.filter((x) => x !== t)].slice(0, 8); setFavs(f); save('nutri.favs', f) }
-  const delFav = (t) => { const f = favs.filter((x) => x !== t); setFavs(f); save('nutri.favs', f) }
-  const pctOf = (v, t) => (t ? Math.round((v / t) * 100) : 0)
-  const [logged, setLogged] = useState(false)
-  const logIt = () => {
-    onLog({ slot, name: text.trim(), detail: res.rows.filter((r) => r.g > 0).map((r) => `${r.food.name.replace(/ \(.*\)/, '')} ${qtyLabel(r)}`).join(', '), ...res.tot })
-    setLogged(true); setTimeout(() => setLogged(false), 2500)
-  }
-
-  return (
-    <section className="card">
-      <div className="sec-head"><h2>Combien en mettre dans mon assiette ?</h2></div>
-      <div className="chip-row">
-        {slots.map((k) => <button key={k} className={'chip ' + (slot === k ? 'on' : '')} onClick={() => pickSlot(k)}>{SLOTS[k]}</button>)}
-      </div>
-      <div className="target-line"><span>Objectif {SLOTS[slot].toLowerCase()}</span><b>{nf(target.kcal)}{'\u00a0'}kcal</b><span>P {nf(target.P)} · G {nf(target.C)} · L {nf(target.F)}{'\u00a0'}g</span></div>
-      <div className="calc-input">
-        <input value={text} onChange={(e) => changeText(e.target.value)} placeholder="Ex. riz poulet brocolis" />
-        {text && <button className="icon-btn" title="Garder dans mes repas" aria-label="Garder dans mes repas" onClick={fav}><Ico n="star" /></button>}
-      </div>
-      {favs.length > 0 && (
-        <div className="chip-row">
-          {favs.map((f) => <span key={f} className="chip fav"><button onClick={() => changeText(f)}>{f}</button><button className="x" onClick={() => delFav(f)} aria-label="Retirer"><Ico n="close" size={16} /></button></span>)}
-        </div>
-      )}
-      {parsed.unknown.length > 0 && <p className="muted small">Pas reconnu (ignoré) : {parsed.unknown.join(', ')}</p>}
-      {res && (
-        <>
-          <div className="slist">
-            {res.rows.map((r) => (
-              <div key={r.food.id} className="srow est-row">
-                <span className="srow-main"><b>{r.food.name}</b><span className="srow-meta">{nf(r.kcal)} kcal{rawHint(r) ? ` · ${rawHint(r)}` : ''}{r.fixed && r.food.cat !== 'x' ? ' · fixé' : ''}</span></span>
-                <span className="srow-val">{qtyLabel(r)}</span>
-              </div>
-            ))}
-          </div>
-          <div className="tiles four">
-            {[['kcal', res.tot.kcal, target.kcal, ''], ['Protéines', res.tot.P, target.P, '\u00a0g'], ['Glucides', res.tot.C, target.C, '\u00a0g'], ['Lipides', res.tot.F, target.F, '\u00a0g']].map(([l, v, t, u]) => {
-              const pc = pctOf(v, t)
-              return <Tile key={l} label={l} value={nf(v)} unit={u} sub={`${pc} % de l'objectif`} pct={pc} c={pc >= 85 && pc <= 115 ? 'var(--ok)' : 'var(--warn)'} />
-            })}
-          </div>
-          {advice.map((a, i) => <p key={i} className="tip">{a}</p>)}
-          <button className="btn ghost" style={{ width: '100%' }} disabled={logged} onClick={logIt}>{logged ? 'Ajouté au journal' : `J'ai mangé ça (${nf(res.tot.kcal)}\u00a0kcal)`}</button>
-        </>
-      )}
-      {!text && <p className="foot-note">Tu peux imposer une quantité (« 2 oeufs pain avocat », « 150 g poulet riz »). Féculents et viandes en poids cuit, avec l'équivalent cru.</p>}
-    </section>
-  )
-}
-
 export default function Nutrition({ stats, activities, excluded, onEditProfile }) {
   const [p, setP] = useState(getProfile)
   const [offset, setOffset] = useState(0)
@@ -241,7 +177,7 @@ export default function Nutrition({ stats, activities, excluded, onEditProfile }
         </details>
       </section>
 
-      <MealLog key={date} n={n} slots={Object.keys(shares)} entries={entries} recent={recentEntries(log)} onAdd={logMeal} onRemove={(id) => setLog(removeEntry(date, id))} />
+      <MealLog key={date} n={n} slots={Object.keys(shares)} targets={targets} entries={entries} recent={recentEntries(log)} onAdd={logMeal} onRemove={(id) => setLog(removeEntry(date, id))} />
 
       <section className="card">
         <div className="sec-head"><h2>Autour de la séance</h2></div>
@@ -259,8 +195,6 @@ export default function Nutrition({ stats, activities, excluded, onEditProfile }
           {n.bigTomorrow && <TipRow c="var(--run)" t="Ce soir">Dîner riche en glucides, demain c'est {n.tomorrow.title.toLowerCase()}.</TipRow>}
         </div>
       </section>
-
-      <MealCalc n={n} shares={shares} targets={targets} onLog={logMeal} />
 
       <details className="card fold">
         <summary><h2>Idées de repas</h2><span className="muted small">{Object.keys(shares).length} repas</span><span className="fold-chev"><Ico n="chevron" size={18} /></span></summary>

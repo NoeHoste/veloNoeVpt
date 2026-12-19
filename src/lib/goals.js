@@ -143,6 +143,8 @@ export const paceRange = (p) => (!p ? '' : p[0] === p[1] ? `${fmtPace(p[0])}\u00
 export const vo2 = (v) => -4.6 + 0.182258 * v + 0.000104 * v * v // v en m/min
 const pctMax = (t) => 0.8 + 0.1894393 * Math.exp(-0.012778 * t) + 0.2989558 * Math.exp(-0.1932605 * t) // t en min
 export const vdotOf = (km, sec) => { const t = sec / 60; return vo2((km * 1000) / t) / pctMax(t) }
+// niveau conseillé d'après la forme (VDOT) : < 35 débutant, < 45 intermédiaire, < 55 confirmé, sinon expert
+export const levelOfVdot = (vd) => (vd < 35 ? 1 : vd < 45 ? 2 : vd < 55 ? 3 : 4)
 const vAt = (vd, f) => { const a = 0.000104, b = 0.182258, c = -(4.6 + f * vd); return (-b + Math.sqrt(b * b - 4 * a * c)) / (2 * a) }
 const paceAt = (vd, f) => 60000 / vAt(vd, f) // s/km
 // Temps prévu (s) sur une distance pour un VDOT donné
@@ -179,8 +181,10 @@ export function currentVdot(lv = {}) {
   if (lv.pace) return { vd: vdotFromEasy(lv.pace), src: 'strava' }
   return { vd: vdotFromEasy(LEVEL_PACE[(lv.n || 2) - 1]), src: 'niveau' }
 }
-// Gain de VDOT réaliste par semaine d'entraînement selon le niveau
-const GAIN = [0.32, 0.24, 0.17, 0.11]
+// Gain de VDOT réaliste par semaine d'entraînement selon la FORME RÉELLE (VDOT), pas le niveau déclaré :
+// plus on part de bas, plus on progresse vite (VDOT 30 : 0,32/sem ; 40 : 0,24 ; 50 : 0,17 ; 60 et plus : 0,11).
+// Avant, le gain dépendait du niveau choisi : « Débutant » rendait un objectif plus atteignable qu'« Expert ».
+export const gainPerWeek = (vd) => (vd <= 30 ? 0.32 : vd >= 60 ? 0.11 : vd <= 40 ? 0.32 - (vd - 30) * 0.008 : vd <= 50 ? 0.24 - (vd - 40) * 0.007 : 0.17 - (vd - 50) * 0.006)
 
 // Contexte course à pied d'un plan : forme actuelle, objectif, VDOT de chaque semaine
 // weeks : nombre de semaines du plan (ou de la préparation)
@@ -203,7 +207,7 @@ export function runContext(setup, W) {
   const L = (lv.n || 2) - 1
   const g = goalOf(setup, 'run')
   const cur = currentVdot(lv)
-  const gain = GAIN[L] * Math.max(1, W - 1)
+  const gain = gainPerWeek(cur.vd) * Math.max(1, W - 1)
   const peakKm = g.type === 'race' && +g.km > 0 ? runPeakFor(lv, +g.km, L, cur.vd) : null
   const vf = peakKm ? runVolumeFactor(+g.km, peakKm) : 1
   const rt = (vd, km) => raceTime(vd, km) * (km === +g.km ? vf : 1)

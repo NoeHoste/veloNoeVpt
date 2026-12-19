@@ -147,6 +147,7 @@ export default function SessionSheet({ session: s, siblings = [], onSwitch, zone
       <div className="ss-kpis">
         <div><span>Durée</span><b>{fmtMin(s.min)}</b></div>
         {s.km ? <div><span>Distance</span><b>~{fmtKm(s.km, s.sport === 'run' ? 1 : 0)} km</b></div> : null}
+        {s.elev > 0 ? <div><span>Dénivelé</span><b>{s.elev.toLocaleString('fr-BE')}{'\u00a0'}m</b></div> : null}
         {s.m ? <div><span>Distance</span><b>{(s.m / 1000).toLocaleString('fr-BE')} km</b></div> : null}
         {s.pace && <div><span>Allure</span><b>{paceRange(s.pace).replace('\u00a0/km', '')}</b><small className="muted">min/km</small></div>}
         {isGym && s.rx && <div><span>Séries × reps</span><b>{s.rx.sets} × {s.rx.reps}</b></div>}

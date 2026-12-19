@@ -109,6 +109,14 @@ export default function App() {
   const toggleNutrition = (on) => { const s = { ...setup, nutrition: on }; saveSetup(s); setSetupState(s); if (on) editPlan('body') }
   const reset = () => { remove('setup'); remove('plan'); remove('onb.step'); window.location.hash = ''; window.location.reload() }
 
+  const [synced, setSynced] = useState(false)
+  // (hooks avant le return de l'onboarding : sinon « Modifier mon plan » plante)
+  useEffect(() => { if (lastSync && connected && activities.length) setSynced(true) }, [lastSync])
+  useEffect(() => {
+    if (!synced || !setup.done || editing || !plan.start) return
+    const p = adaptWeek(plan, stats, setup, activities.filter((a) => !excluded.includes(a.id)))
+    if (p) { storePlan(p); setPlanState(p) }
+  }, [synced, stats])
   if (!setup.done || editing) {
     return (
       <div className="app onb-app">
@@ -126,13 +134,6 @@ export default function App() {
   const sheetSession = sheet && stats.sessions.find((x) => x.id === sheet.id)
   // Séance modifiée, décalée ou supprimée depuis la fiche
   // Adaptation de la semaine (une fois par lundi), seulement après une synchro réussie dans cette session
-  const [synced, setSynced] = useState(false)
-  useEffect(() => { if (lastSync && connected && activities.length) setSynced(true) }, [lastSync])
-  useEffect(() => {
-    if (!synced || !setup.done || !plan.start) return
-    const p = adaptWeek(plan, stats, setup, activities.filter((a) => !excluded.includes(a.id)))
-    if (p) { storePlan(p); setPlanState(p) }
-  }, [synced, stats])
   const changePlan = (p, after) => {
     storePlan(p); setPlanState(p)
     if (after === 'close') setSheet(null)
@@ -146,7 +147,7 @@ export default function App() {
 
       <main>
         {cur === 'home' && <Today onUndoAdapt={(m) => changePlan(undoAdapt(plan, m))} stats={stats} plan={plan} setup={setup} activities={activities} excluded={excluded} onOpen={openSession} onCreate={(date) => setCustom({ date })} onOpenActivity={setOpen} goTo={goTo} />}
-        {cur === 'cal' && <CalendarView stats={stats} plan={plan} onOpen={openSession} onCreate={(date) => setCustom({ date })} />}
+        {cur === 'cal' && <CalendarView stats={stats} plan={plan} onOpen={openSession} onCreate={(date) => setCustom({ date })} onOpenActivity={setOpen} setup={setup} onSetup={(x) => { saveSetup(x); setSetupState(x) }} onPlan={changePlan} />}
         {cur === 'acts' && <Activities activities={activities} excluded={excluded} setExcluded={setExcluded} onOpen={setOpen} connected={connected && activities.length > 0} goTo={goTo}
           onSync={() => sync(false)} syncing={syncing} lastSync={lastSync} />}
         {cur === 'food' && <Nutrition stats={stats} activities={activities} excluded={excluded} onEditProfile={() => editPlan('body')} />}

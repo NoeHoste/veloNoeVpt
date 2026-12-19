@@ -6,6 +6,7 @@
 import { addDays, diffDays, nextMonday, todayISO } from './dates'
 import { ENDURANCE, GYM_SPLITS, GYM_DAYS, KIND, zoneIndex, zonesOf } from '../data/sports'
 import { goalOf, raceList, mainRace, planGoalType, taperWeeks, runContext, runPaces, runPeakKm, runLongKm, runMinPeakKm, bikeEventMin, swimMin, gymRx, goalTitle, paceRange, currentVdot, postRaceWeeks } from './goals'
+import { weekDays } from './setup'
 
 const r5 = (v) => Math.round(v / 5) * 5
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v))
@@ -807,27 +808,37 @@ export const customTarget = (hr, zones) => {
   return a === b ? `Z${a}` : `Z${a}–Z${b}`
 }
 // Durée estimée (min) pour une distance et une plage de FC
-export function customMinutes(sport, dist, hr, setup, zones) {
+// Avec un dénivelé (GPX) : course en km-effort (100 m de D+ ≈ 1 km de plat),
+// vélo + temps de montée (min par 1000 m de D+ selon le niveau)
+const CLIMB_MIN = [65, 55, 48, 42]
+export function customMinutes(sport, dist, hr, setup, zones, elev = 0) {
   if (!(dist > 0)) return 0
   const lv = setup.levels?.[sport] || {}
-  return minutesFor(sport, customType(sport, hr, 60, zones), dist, lv)
+  const type = customType(sport, hr, 60, zones)
+  if (sport === 'run' && elev > 0) return minutesFor(sport, type, dist + elev / 100, lv)
+  const base = minutesFor(sport, type, dist, lv)
+  return sport === 'bike' && elev > 0 ? r5(base + (elev / 1000) * CLIMB_MIN[(lv.n || 2) - 1]) : base
 }
 
 // { sport, title, dist (km, ou m en natation), min, hr: [bas, haut], date } → séance au format du plan
-export function buildCustom({ sport, title, dist, min, hr, date }, setup, plan, zones) {
+export function buildCustom({ sport, title, dist, min, hr, date, elev = 0, gpx = null }, setup, plan, zones) {
   const wk = plan.weeks.find((w) => date >= w.start && date <= w.end)
   const lvl = setup.levels?.[sport]?.n || 2
   const type = customType(sport, hr, min, zones)
   const target = customTarget(hr, zonesOf(zones, sport))
   const name = (title || '').trim() || `${KIND[type].label} perso`
   const swim = sport === 'swim'
+  // parcours vallonné (≥ 400 m de D+ par heure) : un peu plus de glucides (+10 g/h, 90 g/h au plus)
+  let carbs = carbsFor(sport, type, min, lvl, gfOf(setup))
+  const hilly = !swim && elev > 0 && elev / (min / 60) >= 400
+  if (hilly && carbs > 0) carbs = Math.round(Math.min(carbs + 10 * min / 60, 90 * min / 60) / 5) * 5
   return {
-    date, week: wk?.n || 0, phase: wk?.phase || '', sport, type, custom: true, hr,
+    date, week: wk?.n || 0, phase: wk?.phase || '', sport, type, custom: true, hr, elev: elev || 0, ...(gpx ? { gpx } : {}),
     title: name, min, km: swim ? null : dist, m: swim ? dist : null, target, pace: null,
-    steps: [{ label: name, min, zone: target, note: `Entre ${hr[0]} et ${hr[1]}\u00a0bpm` }],
-    why: 'Séance que tu as créée toi-même : ravito, hydratation et nutrition du jour sont calculés comme pour une séance du plan.',
+    steps: [{ label: name, min, zone: target, note: `Entre ${hr[0]} et ${hr[1]}\u00a0bpm${elev ? ` · ${elev}\u00a0m de D+` : ''}` }],
+    why: `Séance que tu as créée toi-même${gpx ? ` depuis un GPX (${dist}\u00a0km, ${elev}\u00a0m de D+)` : ''} : ravito, hydratation et nutrition du jour sont calculés comme pour une séance du plan${hilly ? ', avec un peu plus de glucides pour le dénivelé' : ''}.`,
     reps: null, keys: [], hard: !!KIND[type]?.hard, long: type === 'longue',
-    carbs: carbsFor(sport, type, min, lvl, gfOf(setup))
+    carbs
   }
 }
 
@@ -917,6 +928,7 @@ export function generatePlan(setup, today = todayISO()) {
 
   weeks.forEach((gw, wi) => {
     const placed = {} // jour (1–7) → [{sport, hard, long, legs}]
+    const wdays = weekDays(setup, gw.start) // jours de chaque sport cette semaine (dispos de la semaine si changées)
     const put = (d, x) => (placed[d] ||= []).push(x)
 
     sports.forEach((sport) => {
@@ -926,8 +938,9 @@ export function generatePlan(setup, today = todayISO()) {
       const wk = { ...gw, phase: ph.phase, load: ph.load, k: ph.k }
       const lv = setup.levels?.[sport] || {}
       const lvl = lv.n || 2, L = lvl - 1
-      const roles = rolesFor(setup.days[sport].length, wk.phase, lvl, ph.raceWeek)
-      const free = [...setup.days[sport]].sort((a, b) => a - b)
+      if (!(wdays[sport] || []).length) return
+      const roles = rolesFor(wdays[sport].length, wk.phase, lvl, ph.raceWeek)
+      const free = [...wdays[sport]].sort((a, b) => a - b)
       const own = {}
       const order = ['longue', 'q', 'q2', 'endu', 'souple', 'recup']
       const assigned = []
@@ -977,7 +990,7 @@ export function generatePlan(setup, today = todayISO()) {
     })
 
     // Muscu
-    if (gymOn) {
+    if (gymOn && (wdays.gym || []).length) {
       const split = GYM_SPLITS[setup.gym.split] || GYM_SPLITS.full
       const legsOpt = setup.gym.legs || 'yes'
       const gymGoal = goalOf(setup, 'gym').type
@@ -988,7 +1001,7 @@ export function generatePlan(setup, today = todayISO()) {
         return d
       }).filter(Boolean)
       if (!rot.length) rot = ['upper']
-      const days = [...setup.days.gym].sort((a, b) => a - b)
+      const days = [...wdays.gym].sort((a, b) => a - b)
       const list = days.map(() => rot[gymIdx++ % rot.length])
       // Meilleure permutation : jambes loin des séances clés du lendemain
       const cost = (perm) => perm.reduce((c, g, i) => {

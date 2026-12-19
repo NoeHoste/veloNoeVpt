@@ -31,7 +31,7 @@ Exemples : endurance vélo 1 h 30 → 40 × 1,5 = **60 g** ; sortie longue vélo
 ## 6.2 Eau pendant la séance
 
 - Débit de base : **7,5 ml/kg/h à vélo**, **6,5 ml/kg/h en course** (poids du profil nutrition, sinon 70 kg), ou **80 % du taux de sudation mesuré** s'il existe (`setup.fuel.sweat[sport]`, test de l'étape Ravito : `(poids avant − poids après) × 1000 + bu`, ramené à l'heure).
-- +10 % en séance dure, × la **météo prévue** de la séance (`HEAT`, choisie dans le bloc Ravito, gardée par date dans `heat`) : frais × 0,8 · doux × 1 · chaud × 1,25 · très chaud × 1,45 ; borné entre 300 et 1000 ml/h.
+- +10 % en séance dure, × la **météo prévue** de la séance (`HEAT`, choisie dans le bloc Ravito avec les plages de degrés : < 15, 15–24, 25–30, > 30 °C, gardée par date dans `heat` ; ou « Météo de chez moi » : température ressentie Open-Meteo à l'heure habituelle de la séance, `heat.temp`, 16 jours, le choix à la main passe devant) : frais × 0,8 · doux × 1 · chaud × 1,25 · très chaud × 1,45 ; borné entre 300 et 1000 ml/h.
 - But : perdre au plus ~2 % du poids, sans boire plus que ce qu'on perd (hyponatrémie).
 - La météo change aussi le **sodium** : 300 / 400 / 600 / 800 mg/h ; par temps chaud ou très chaud, sodium dès 1 h.
 - `fluid = débit × heures`, arrondi à 50 ml.

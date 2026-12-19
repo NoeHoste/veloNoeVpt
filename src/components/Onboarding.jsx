@@ -1,16 +1,16 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { SPORTS, SPORT_IDS, ENDURANCE, WEEKDAYS, WD_SHORT, LEVELS, GYM_SPLITS, GYM_DAYS, FUEL_PRESETS, fmtMin, tanaka } from '../data/sports'
-import { getSetup, saveSetup, bottleCfg } from '../lib/setup'
+import { getSetup, saveSetup, bottleCfg, availOf, freqOf, spreadDays, fuelProducts } from '../lib/setup'
 import { sweatRate } from '../lib/fueling'
 import { withMeasures } from '../lib/measures'
 import { generatePlan, planRange, weeklyTarget, volumePreview, goalVolume, cssOf } from '../lib/planGen'
-import { goalOf, goalTitle, raceList } from '../lib/goals'
+import { goalOf, goalTitle, raceList, vdotOf, levelOfVdot } from '../lib/goals'
 import { GoalBlock, goalMissing, RunPaces } from './GoalPicker'
 import { evaluateLevels, fmtPace } from '../lib/level'
 import { GOALS, JOBS, getProfile, setProfile } from '../lib/nutrition'
 import { getConfig, setConfig, startAuth, isConnected, redirectUri } from '../lib/strava'
 import { load, save } from '../lib/storage'
-import { getPlan } from '../lib/planStore'
+import { getPlan, mergeFuture } from '../lib/planStore'
 import { ddmm, nextMonday, mondayOf, todayISO, addDays } from '../lib/dates'
 import SportIcon, { SportLabel } from './SportIcon'
 import PowerSettings from './PowerSettings'
@@ -116,7 +116,7 @@ function VolumePicker({ setup, sport, onChange }) {
   )
 }
 
-function DayPicker({ value, onChange, color }) {
+export function DayPicker({ value, onChange, color }) {
   return (
     <div className="daypick" style={{ '--c': color }}>
       {WD_SHORT.map((l, i) => {
@@ -224,6 +224,9 @@ export default function Onboarding({ measures, activities, connected, syncing, o
   const upd = (patch) => setS((cur) => { const n = { ...cur, ...patch }; saveSetup(n); return n })
   const updP = (k, v) => setP((cur) => { const n = { ...cur, [k]: v }; setProfile(n); return n })
   useEffect(() => { save('onb.step', step) }, [step])
+  // « Modifier mon plan » : réglages d'origine, remis si on annule
+  const orig = useRef(editing ? { s: getSetup(), p: getProfile() } : null)
+  const cancelEdit = () => { if (orig.current) { saveSetup(orig.current.s); setProfile(orig.current.p) } onCancel?.() }
 
   const has = (x) => s.sports.includes(x)
   const endu = ENDURANCE.filter(has)
@@ -232,7 +235,9 @@ export default function Onboarding({ measures, activities, connected, syncing, o
     (has('bike') || has('run')) && 'fuel', 'nutri', s.nutrition && 'body', 'strava', 'levels', 'summary'
   ].filter(Boolean), [s.sports, s.nutrition, editing])
   const idx = Math.max(0, steps.indexOf(step))
-  const go = (d) => { const n = steps[idx + d]; if (n) { setStep(n); window.scrollTo(0, 0) } else if (d < 0 && onCancel) onCancel() }
+  const toStep = (n) => { setStep(n); window.scrollTo(0, 0) }
+  // en modification, chaque section revient à la vue d'ensemble
+  const go = (d) => { if (editing) return toStep('overview'); const n = steps[idx + d]; if (n) toStep(n) }
 
   // Évaluation Strava
   const evalRes = useMemo(() => (activities.length ? withMeasures(evaluateLevels(activities), activities, measures, settings) : null), [activities, measures])
@@ -256,10 +261,18 @@ export default function Onboarding({ measures, activities, connected, syncing, o
   }, [step, tan])
   // Après 50 ans : semaine de récup toutes les 3 semaines par défaut
   useEffect(() => { if (step === 'levels' && s.blocks == null && +p.age >= 50) upd({ blocks: 3 }) }, [step, p.age])
+  // jours dispo : un nombre de séances par défaut pour un sport qui vient d'être ajouté, et répartition à jour
+  useEffect(() => {
+    if (step !== 'days') return
+    const DEF = { bike: 2, run: 3, swim: 2, gym: 2 }, avail = availOf(s)
+    const fr = Object.fromEntries(s.sports.map((sp) => [sp, freqOf(s, sp) || DEF[sp]]))
+    const days = spreadDays(s.sports, avail, fr)
+    if (JSON.stringify(fr) !== JSON.stringify(s.freq) || s.sports.some((sp) => (s.days[sp] || []).length !== (days[sp] || []).length)) upd({ avail, freq: fr, days })
+  }, [step, s.sports.join()])
 
   const valid = {
     sports: s.sports.length > 0,
-    days: s.sports.every((sp) => (s.days[sp] || []).length > 0),
+    days: availOf(s).length > 0 && s.sports.every((sp) => (s.days[sp] || []).length > 0),
     body: p.weight && p.height && p.age,
     goal: s.sports.every((sp) => !goalMissing(s, sp))
   }
@@ -268,7 +281,9 @@ export default function Onboarding({ measures, activities, connected, syncing, o
   const finish = () => {
     const setup = { ...s, done: true, start: s.start || nextMonday(todayISO()) }
     saveSetup(setup)
-    const plan = generatePlan(setup)
+    // en modification : le passé, les séances modifiées à la main et les séances perso sont gardés
+    const old = editing ? getPlan() : null
+    const plan = old?.sessions?.length ? mergeFuture(old, generatePlan(setup), todayISO()) : generatePlan(setup)
     save('onb.step', 'welcome')
     onDone(setup, plan)
   }
@@ -277,6 +292,37 @@ export default function Onboarding({ measures, activities, connected, syncing, o
   const overlap = WEEKDAYS.map((_, i) => s.sports.filter((sp) => (s.days[sp] || []).includes(i + 1)))
 
   let body
+  if (step === 'overview') {
+    const fuelOn = fuelProducts(s).length
+    const rows = [
+      ['sports', 'heart', 'Sports', s.sports.map((sp) => SPORTS[sp].short || SPORTS[sp].label).join(', ')],
+      ['days', 'calendar', 'Disponibilités', `${availOf(s).map((d) => WEEKDAYS[d - 1].slice(0, 3).toLowerCase()).join(', ')} · ${s.sports.map((sp) => `${freqOf(s, sp)} ${(SPORTS[sp].short || SPORTS[sp].label).toLowerCase()}`).join(', ')}`],
+      has('gym') && ['gym', 'bolt', 'Muscu', `${GYM_SPLITS[s.gym.split]?.label || ''} · ${fmtMin(s.gym.min || 60)}`],
+      ['goal', 'star', 'Objectifs', s.sports.map((sp) => goalTitle(sp, goalOf(s, sp))).join(' · ')],
+      ['levels', 'bolt', 'Niveau, volume et FC', s.sports.map((sp) => `${SPORTS[sp].short || SPORTS[sp].label} ${LEVELS[(s.levels[sp]?.n || 2) - 1].label.toLowerCase()}`).join(' · ')],
+      (has('bike') || has('run')) && ['fuel', 'bottle', 'Ravito', fuelOn ? `${fuelOn} produit${fuelOn > 1 ? 's' : ''}` : 'aucun produit'],
+      ['nutri', 'bowl', 'Nutrition', s.nutrition ? 'activée' : 'désactivée'],
+      s.nutrition && ['body', 'scale', 'Profil nutrition', p.weight ? `${p.weight}\u00a0kg · ${GOALS[p.goal]?.label || ''}` : 'à compléter'],
+      ['strava', 'sync', 'Strava', connected ? 'connecté' : 'non connecté']
+    ].filter(Boolean)
+    const changed = JSON.stringify(orig.current?.s) !== JSON.stringify(s) || JSON.stringify(orig.current?.p) !== JSON.stringify(p)
+    body = (
+      <>
+        <h2>Modifier mon plan</h2>
+        <p className="muted">Touche ce que tu veux changer, puis valide : le plan est recalculé à partir d'aujourd'hui. Le passé, tes séances modifiées et tes séances perso sont gardés.</p>
+        <div className="slist menu-list">
+          {rows.map(([k, icon, title, sub]) => (
+            <button key={k} className="srow menu-row" onClick={() => toStep(k)}>
+              <span className="srow-icon"><Ico n={icon} size={19} /></span>
+              <span className="srow-main"><b>{title}</b><span className="srow-meta">{sub}</span></span>
+              <span className="srow-st"><Ico n="chevron" size={16} /></span>
+            </button>
+          ))}
+        </div>
+        {changed ? <p className="tip">Des réglages ont changé : valide pour mettre le plan à jour.</p> : <p className="foot-note">Rien n'a changé pour l'instant.</p>}
+      </>
+    )
+  }
   if (step === 'welcome') body = (
     <div className="onb-hero">
       <img className="onb-logo" src={import.meta.env.BASE_URL + 'icon.svg'} alt="" />
@@ -304,25 +350,38 @@ export default function Onboarding({ measures, activities, connected, syncing, o
     </>
   )
 
-  if (step === 'days') body = (
-    <>
-      <h2>Quels jours pour chaque sport ?</h2>
-      <p className="muted">Les jours où tu peux t'entraîner. Le plan place les séances dures et les sorties longues aux meilleurs endroits.</p>
-      <div className="stack">
-        {s.sports.map((sp) => (
-          <div key={sp} className="onb-block">
-            <div className="onb-block-head"><SportLabel sport={sp} label={SPORTS[sp].label} /><span className="muted small">{(s.days[sp] || []).length} j / sem.</span></div>
-            <DayPicker value={s.days[sp] || []} color={SPORTS[sp].color} onChange={(v) => upd({ days: { ...s.days, [sp]: v } })} />
-            {sp !== 'gym' && s.nutrition !== false && (
-              <div className="field-row" style={{ marginTop: 10 }}><span className="small">D'habitude</span><Seg value={s.time?.[sp] || ''} onChange={(v) => upd({ time: { ...(s.time || {}), [sp]: v } })} options={[['matin', 'Matin'], ['midi', 'Midi'], ['soir', 'Soir']]} /></div>
-            )}
+  if (step === 'days') {
+    const avail = availOf(s)
+    const setDays = (av, fr) => upd({ avail: av, freq: fr, days: spreadDays(s.sports, av, fr) })
+    // nombre voulu (gardé tel quel) et nombre possible avec les jours cochés
+    const fr = Object.fromEntries(s.sports.map((sp) => [sp, s.freq?.[sp] || freqOf(s, sp)]))
+    const nOf = (sp) => Math.min(fr[sp] || 0, avail.length || 7)
+    body = (
+      <>
+        <h2>Quand es-tu disponible ?</h2>
+        <p className="muted">Coche les jours où tu peux t'entraîner et choisis le nombre de séances par sport : le plan les répartit. Une semaine différente ? Change tes dispos dans le calendrier.</p>
+        <div className="stack">
+          <div className="onb-block">
+            <div className="onb-block-head"><span>Jours disponibles</span><span className="muted small">{avail.length} j / sem.</span></div>
+            <DayPicker value={avail} color="var(--accent)" onChange={(v) => setDays(v, fr)} />
           </div>
-        ))}
-        {overlap.some((l) => l.length >= 3) && <p className="tip">Certains jours cumulent 3 sports : c'est possible, mais garde au moins un jour de repos complet par semaine.</p>}
-        {overlap.every((l) => l.length > 0) && <p className="tip">Aucun jour de repos dans la semaine : le plan mettra des séances faciles, mais un jour off aide à progresser.</p>}
-      </div>
-    </>
-  )
+          {s.sports.map((sp) => (
+            <div key={sp} className="onb-block">
+              <div className="onb-block-head"><SportLabel sport={sp} label={SPORTS[sp].label} />
+                <span className="stepper"><button className="icon-btn" disabled={nOf(sp) <= 1} onClick={() => setDays(avail, { ...fr, [sp]: nOf(sp) - 1 })} aria-label="Une séance de moins">−</button><b>{nOf(sp)}</b><button className="icon-btn" disabled={nOf(sp) >= (avail.length || 7)} onClick={() => setDays(avail, { ...fr, [sp]: nOf(sp) + 1 })} aria-label="Une séance de plus">+</button></span>
+              </div>
+              <p className="foot-note">{nOf(sp)} séance{nOf(sp) > 1 ? 's' : ''} par semaine{(s.days[sp] || []).length ? ` · d'habitude ${s.days[sp].map((d) => WD_SHORT[d - 1]).join(', ')}` : ''}</p>
+              {sp !== 'gym' && s.nutrition !== false && (
+                <div className="field-row" style={{ marginTop: 10 }}><span className="small">D'habitude</span><Seg value={s.time?.[sp] || ''} onChange={(v) => upd({ time: { ...(s.time || {}), [sp]: v } })} options={[['matin', 'Matin'], ['midi', 'Midi'], ['soir', 'Soir']]} /></div>
+              )}
+            </div>
+          ))}
+          {overlap.some((l) => l.length >= 3) && <p className="tip">Certains jours cumulent 3 sports : ajoute un jour dispo ou enlève une séance si c'est trop.</p>}
+          {avail.length >= 7 && <p className="tip">Aucun jour de repos dans la semaine : le plan mettra des séances faciles, mais un jour off aide à progresser.</p>}
+        </div>
+      </>
+    )
+  }
 
   if (step === 'gym') {
     const sp = GYM_SPLITS[s.gym.split]
@@ -485,7 +544,12 @@ export default function Onboarding({ measures, activities, connected, syncing, o
               <div className="lv-pick">
                 {LEVELS.map((l) => <button key={l.n} className={lv.n === l.n ? 'on' : ''} onClick={() => upd({ levels: { ...s.levels, [sp]: { ...lv, n: l.n, manual: true } } })}><b>{l.label}</b><small>{l.desc}</small></button>)}
               </div>
-              {sp === 'run' && <RunPaces setup={s} onChange={(patch) => upd({ levels: { ...s.levels, run: { ...lv, ...patch } } })} />}
+              {sp === 'run' && <RunPaces setup={s} onChange={(patch) => {
+                // un chrono règle aussi le niveau (type de séances), sauf si tu l'as choisi toi-même après
+                const n = patch.raceTime && patch.raceKm ? levelOfVdot(vdotOf(patch.raceKm, patch.raceTime)) : null
+                upd({ levels: { ...s.levels, run: { ...lv, ...patch, ...(n ? { n, manual: false, fromChrono: true } : {}) } } })
+              }} />}
+              {sp === 'run' && lv.fromChrono && !lv.manual && <p className="foot-note">Niveau réglé sur « {LEVELS[lv.n - 1].label} » d'après ton chrono. Tu peux le changer au-dessus.</p>}
               {sp === 'swim' && <CssField lv={lv} onChange={(css) => upd({ levels: { ...s.levels, swim: { ...lv, css } } })} />}
               {sp !== 'gym' && <VolumePicker setup={s} sport={sp} onChange={(patch) => upd({ levels: { ...s.levels, [sp]: { ...lv, ...patch } } })} />}
             </div>
@@ -535,10 +599,11 @@ export default function Onboarding({ measures, activities, connected, syncing, o
             return (
               <div key={sp} className="sum-row">
                 <SportLabel sport={sp} label={SPORTS[sp].short || SPORTS[sp].label} />
-                <span className="goal-line"><b>{goalTitle(sp, g)}</b>{g.date && <small>le {ddmm(g.date)}</small>}</span>
+                <span className="goal-line"><b>{goalTitle(sp, g)}</b><small>{g.date ? `le ${ddmm(g.date)} · ` : ''}niveau {LEVELS[(s.levels[sp]?.n || 2) - 1].label.toLowerCase()}</small></span>
               </div>
             )
           })}
+          <button className="link small" onClick={() => { setStep('levels'); window.scrollTo(0, 0) }}>Changer un niveau</button>
         </div>
         {has('run') && goalOf(s, 'run').type === 'race' && <div className="onb-block" style={{ '--c': SPORTS.run.color }}><RunPaces setup={s} compact onChange={() => {}} /></div>}
         <div className="phase-strip">
@@ -564,18 +629,28 @@ export default function Onboarding({ measures, activities, connected, syncing, o
     <div className="onb">
       {(step !== 'welcome' || onCancel) && (
         <div className="onb-top">
-          {step !== 'welcome' && <div className="onb-progress"><i style={{ width: `${(idx / (steps.length - 1)) * 100}%` }} /></div>}
-          {onCancel && <button className="onb-quit" onClick={onCancel} aria-label="Quitter sans modifier le plan"><Ico n="close" size={16} />Quitter</button>}
+          {step !== 'welcome' && !editing && <div className="onb-progress"><i style={{ width: `${(idx / (steps.length - 1)) * 100}%` }} /></div>}
+          {editing && step !== 'overview' && <button className="link small" onClick={() => toStep('overview')}>‹ Vue d'ensemble</button>}
+          {onCancel && <button className="onb-quit" onClick={cancelEdit} aria-label="Quitter sans modifier le plan"><Ico n="close" size={16} />Quitter</button>}
         </div>
       )}
       <div className="onb-body">{body}</div>
+      {editing ? (
+        <div className="onb-foot">
+          {step === 'overview' ? <>
+            <button className="btn ghost" onClick={cancelEdit}>Annuler</button>
+            <button className="btn wide" disabled={!s.sports.length || !s.sports.every((sp) => !goalMissing(s, sp))} onClick={finish}>Valider</button>
+          </> : <button className="btn wide" disabled={!canNext} onClick={() => toStep('overview')}>OK</button>}
+        </div>
+      ) : (
       <div className="onb-foot">
-        {(idx > 0 || onCancel) && <button className="btn ghost" onClick={() => go(-1)}>Retour</button>}
+        {idx > 0 && <button className="btn ghost" onClick={() => toStep(steps[idx - 1])}>Retour</button>}
         {step === 'welcome' && <button className="btn wide" onClick={() => go(1)}>Commencer</button>}
         {step === 'strava' && !connected && <button className="btn ghost" onClick={() => go(1)}>Plus tard</button>}
         {step !== 'welcome' && !last && !(step === 'strava' && !connected) && <button className="btn wide" disabled={!canNext} onClick={() => go(1)}>Continuer</button>}
-        {last && <button className="btn wide" onClick={finish}>{editing ? 'Mettre à jour' : 'Créer mon plan'}</button>}
+        {last && <button className="btn wide" onClick={finish}>Créer mon plan</button>}
       </div>
+      )}
     </div>
   )
 }

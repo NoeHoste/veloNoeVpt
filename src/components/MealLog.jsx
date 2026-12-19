@@ -2,7 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import Ico from './Icons'
 import Tile from './Tile'
 import { SLOTS } from '../data/meals'
-import { parseMeal, estimateMeal, qtyLabel, sumRows } from '../lib/portion'
+import { parseMeal, estimateMeal, qtyLabel, sumRows, solvePortions, rawHint, portionAdvice } from '../lib/portion'
+import { load, save } from '../lib/storage'
 import { totals } from '../lib/journal'
 import { compressImage, savePhoto, getPhoto } from '../lib/photos'
 import { getAiKey } from '../lib/aiKey'
@@ -117,26 +118,76 @@ function Composer({ slot, onAdd }) {
   )
 }
 
+// « Je prépare » : quantités à mettre dans l'assiette pour atteindre la cible du créneau
+function Planner({ slot, target, onLog }) {
+  const [text, setText] = useState(() => load('nutri.calc', {})[slot] || '')
+  const [favs, setFavs] = useState(() => load('nutri.favs', []))
+  useEffect(() => { setText(load('nutri.calc', {})[slot] || '') }, [slot])
+  const parsed = useMemo(() => parseMeal(text), [text])
+  const res = useMemo(() => (parsed.items.length ? solvePortions(parsed.items, target) : null), [parsed, target])
+  const advice = res ? portionAdvice(parsed.items, res, target, slot) : []
+  const changeText = (v) => { setText(v); const all = load('nutri.calc', {}); all[slot] = v; save('nutri.calc', all) }
+  const fav = () => { const t = text.trim(); if (!t) return; const f = [t, ...favs.filter((x) => x !== t)].slice(0, 8); setFavs(f); save('nutri.favs', f) }
+  const delFav = (t) => { const f = favs.filter((x) => x !== t); setFavs(f); save('nutri.favs', f) }
+  const pct = (v, t) => (t ? Math.round((v / t) * 100) : 0)
+  const logIt = () => {
+    onLog({ slot, name: text.trim(), detail: res.rows.filter((r) => r.g > 0).map((r) => `${r.food.name.replace(/ \(.*\)/, '')} ${qtyLabel(r)}`).join(', '), ...res.tot })
+    changeText('')
+  }
+  return (
+    <div className="log-compose">
+      <div className="target-line"><span>Cible {SLOTS[slot].toLowerCase()}</span><b>{nf(target.kcal)}{'\u00a0'}kcal</b><span>P {nf(target.P)} · G {nf(target.C)} · L {nf(target.F)}{'\u00a0'}g</span></div>
+      <div className="calc-input">
+        <input value={text} onChange={(e) => changeText(e.target.value)} placeholder="Ex. riz poulet brocolis" />
+        {text && <button className="icon-btn" title="Garder dans mes repas" aria-label="Garder dans mes repas" onClick={fav}><Ico n="star" /></button>}
+      </div>
+      {favs.length > 0 && (
+        <div className="chip-row">
+          {favs.map((f) => <span key={f} className="chip fav"><button onClick={() => changeText(f)}>{f}</button><button className="x" onClick={() => delFav(f)} aria-label="Retirer"><Ico n="close" size={16} /></button></span>)}
+        </div>
+      )}
+      {parsed.unknown.length > 0 && <p className="muted small">Pas reconnu (ignoré) : {parsed.unknown.join(', ')}</p>}
+      {res && (
+        <>
+          <div className="slist">
+            {res.rows.map((r) => (
+              <div key={r.food.id} className="srow est-row">
+                <span className="srow-main"><b>{r.food.name}</b><span className="srow-meta">{nf(r.kcal)} kcal{rawHint(r) ? ` · ${rawHint(r)}` : ''}{r.fixed && r.food.cat !== 'x' ? ' · fixé' : ''}</span></span>
+                <span className="srow-val">{qtyLabel(r)}</span>
+              </div>
+            ))}
+          </div>
+          <div className="meal-mac">Total : {nf(res.tot.kcal)} kcal ({pct(res.tot.kcal, target.kcal)} %) · P {nf(res.tot.P)} · G {nf(res.tot.C)} · L {nf(res.tot.F)}{'\u00a0'}g</div>
+          {advice.slice(0, 2).map((a, i) => <p key={i} className="tip">{a}</p>)}
+          <button className="btn" style={{ width: '100%' }} onClick={logIt}>{`J'ai mangé ça (${nf(res.tot.kcal)}\u00a0kcal)`}</button>
+        </>
+      )}
+      {!text && <p className="foot-note">Écris ce que tu vas manger : l'app donne les quantités pour ta cible. Tu peux imposer une quantité (« 150 g poulet riz »).</p>}
+    </div>
+  )
+}
+
 // Couleur de chaque créneau (barre des lignes du journal et des idées de repas)
 export const SLOT_COLOR = { pdj: '#f2c14e', dej: '#3fcf8e', col: '#22c3d6', din: '#4f8cff', soir: '#b07cff' }
 export const MACROS = [['kcal', 'Calories', 'var(--accent)', ' kcal'], ['P', 'Protéines', '#5b8def', ' g'], ['C', 'Glucides', '#f08a24', ' g'], ['F', 'Lipides', '#e6c229', ' g']]
 
-export default function MealLog({ n, slots, entries, recent, onAdd, onRemove }) {
+export default function MealLog({ n, slots, targets = {}, entries, recent, onAdd, onRemove }) {
   const [slot, setSlot] = useState(() => guessSlot(slots))
   const [big, setBig] = useState(null)
+  const [mode, setMode] = useState('log') // log : j'ai mangé · plan : je prépare (portions)
   const eaten = totals(entries)
   const cur = slots.includes(slot) ? slot : slots[0]
   const ravitoDone = entries.some((e) => e.foodId === 'ravito')
 
   return (
     <section className="card">
-      <div className="sec-head"><h2>Ce que j'ai mangé</h2><span className="muted small">{nf(eaten.kcal)} / {nf(n.kcal)}{'\u00a0'}kcal</span></div>
-      <div className="tiles four">
-        {MACROS.map(([k, l, c, u]) => {
-          const v = eaten[k], t = n[k]
-          return <Tile key={k} label={l} value={nf(v)} unit={u} sub={`sur ${nf(t)}`} pct={t ? (v / t) * 100 : 0} c={v > t * 1.1 ? 'var(--bad)' : c} />
+      <div className="sec-head"><h2>Mes repas</h2><span className="muted small">{nf(eaten.kcal)} / {nf(n.kcal)}{'\u00a0'}kcal</span></div>
+      {entries.length > 0 && <div className="mini-bars">
+        {MACROS.map(([k, l, c]) => {
+          const v = eaten[k], t = n[k], pc = t ? Math.min(100, (v / t) * 100) : 0
+          return <div key={k} style={{ '--c': v > t * 1.1 ? 'var(--bad)' : c }}><span>{k === 'kcal' ? 'kcal' : l}</span><i><b style={{ width: pc + '%' }} /></i><small>{nf(v)}/{nf(t)}</small></div>
         })}
-      </div>
+      </div>}
 
       {entries.length > 0 ? slots.concat(Object.keys(SLOTS).filter((k) => !slots.includes(k))).map((k) => {
         const es = entries.filter((e) => (slots.includes(e.slot) ? e.slot : 'din') === k)
@@ -159,12 +210,15 @@ export default function MealLog({ n, slots, entries, recent, onAdd, onRemove }) 
       }) : <p className="empty-line">Rien d'enregistré pour ce jour.</p>}
 
       <div className="sub-block">
-        <div className="group-head"><span>Ajouter un repas</span></div>
+        <div className="seg-tabs">
+          <button className={mode === 'log' ? 'on' : ''} onClick={() => setMode('log')}>J'ai mangé</button>
+          <button className={mode === 'plan' ? 'on' : ''} onClick={() => setMode('plan')}>Je prépare</button>
+        </div>
         <div className="chip-row">
           {slots.map((k) => <button key={k} className={'chip ' + (cur === k ? 'on' : '')} onClick={() => setSlot(k)}>{SLOTS[k]}</button>)}
         </div>
-        <Composer slot={cur} onAdd={onAdd} />
-        {(recent.length > 0 || (n.bikeCarbs > 0 && !ravitoDone)) && (
+        {mode === 'plan' ? <Planner slot={cur} target={targets[cur] || { kcal: 0, P: 0, C: 0, F: 0 }} onLog={onAdd} /> : <Composer slot={cur} onAdd={onAdd} />}
+        {mode === 'log' && (recent.length > 0 || (n.bikeCarbs > 0 && !ravitoDone)) && (
           <div className="chip-row">
             {n.bikeCarbs > 0 && !ravitoDone && <button className="chip accent" onClick={() => onAdd({ slot: cur, name: 'Ravito de la sortie', foodId: 'ravito', detail: `${n.bikeCarbs} g de glucides`, kcal: n.bikeCarbs * 4, P: 0, C: n.bikeCarbs, F: 0 })}>+ Ravito ({n.bikeCarbs}{'\u00a0'}g)</button>}
             {recent.map((e) => <button key={e.id} className="chip" title={macroLine(e)} onClick={() => onAdd({ slot: cur, name: e.name, foodId: e.foodId, detail: e.detail, kcal: e.kcal, P: e.P, C: e.C, F: e.F })}>+ {e.name.length > 28 ? e.name.slice(0, 26) + '…' : e.name}</button>)}

@@ -53,6 +53,15 @@ export function restoreSession(plan, id) {
 
 // Plan régénéré (après un test, par ex.) : le passé, les séances modifiées et perso restent ;
 // le reste est remplacé à partir de `from`
+// Remplace seulement les séances d'une période [from, to] par celles d'un plan régénéré (dispos d'une semaine)
+export function mergeRange(old, fresh, from, to) {
+  const out = (s) => s.date < from || s.date > to
+  const keep = old.sessions.filter((s) => out(s) || s.edited || s.custom)
+  const ids = new Set(keep.map((s) => s.id))
+  keep.filter((s) => s.custom).forEach((s) => (s.replaced || []).forEach((r) => ids.add(r.id)))
+  return { ...old, sessions: [...keep, ...fresh.sessions.filter((s) => !out(s) && !ids.has(s.id))].sort(byDate) }
+}
+
 export function mergeFuture(old, fresh, from) {
   const keep = old.sessions.filter((s) => s.date < from || s.edited || s.custom)
   const ids = new Set(keep.map((s) => s.id))

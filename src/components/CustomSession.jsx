@@ -5,6 +5,7 @@ import { SPORTS, ENDURANCE, KIND, ZONE_COLORS, fmtMin, nb, zonesOf } from '../da
 import { ddmm, todayISO } from '../lib/stats'
 import { buildCustom, customMinutes } from '../lib/planGen'
 import { putCustom } from '../lib/planStore'
+import { parseGpx } from '../lib/gpx'
 import { SportLabel } from './SportIcon'
 import Sheet from './Sheet'
 
@@ -31,17 +32,31 @@ export function CustomForm({ initial, date: date0, plan, setup, zones: allZones,
   const [hi, setHi] = useState(String(initial?.hr?.[1] || z2[1]))
   // Durée : estimée tant que l'utilisateur ne la change pas
   const [manual, setManual] = useState(initial ? { h: String(Math.floor(initial.min / 60)), m: String(initial.min % 60) } : null)
+  const [gpx, setGpx] = useState(initial?.gpx || null) // { file, km, elev, down }
+  const [elev, setElev] = useState(String(initial?.elev || ''))
+  const [gpxErr, setGpxErr] = useState('')
+  const loadGpx = async (e) => {
+    const f = e.target.files?.[0]; e.target.value = ''
+    if (!f) return
+    try {
+      const g = parseGpx(await f.text())
+      setGpx({ file: f.name.slice(0, 60), km: g.km, elev: g.elev, down: g.down }); setGpxErr('')
+      setDist(String(g.km).replace('.', ',')); setElev(g.hasEle ? String(g.elev) : '')
+      if (!title && g.name) setTitle(g.name)
+    } catch (err) { setGpxErr(err.message) }
+  }
   const [answer, setAnswer] = useState(null) // replace | keep
   const [picked, setPicked] = useState(null)
 
   const d = num(dist)
   const hr = [+lo, +hi]
   const hrOk = hr[0] >= 60 && hr[1] <= 230 && hr[0] < hr[1]
-  const est = hrOk ? customMinutes(sport, d, hr, setup, zones) : 0
+  const up = swim ? 0 : +elev || 0
+  const est = hrOk ? customMinutes(sport, d, hr, setup, zones, up) : 0
   const min = manual ? (+manual.h || 0) * 60 + (+manual.m || 0) : est
   const ok = d > 0 && min > 0 && hrOk && !!date
 
-  const built = useMemo(() => (ok ? buildCustom({ sport, title, dist: d, min, hr, date }, setup, plan, zones) : null), [ok, sport, title, d, min, lo, hi, date])
+  const built = useMemo(() => (ok ? buildCustom({ sport, title, dist: d, min, hr, date, elev: up, gpx }, setup, plan, zones) : null), [ok, sport, title, d, min, lo, hi, date, up, gpx])
 
   // Séances déjà prévues ce jour-là
   const others = plan.sessions.filter((x) => x.date === date && x.id !== initial?.id)
@@ -52,7 +67,7 @@ export function CustomForm({ initial, date: date0, plan, setup, zones: allZones,
   const replaceIds = others.length && answer === 'replace' ? sel : []
 
   const changeDate = (v) => { if (!v) return; setDate(v); setAnswer(null); setPicked(null) }
-  const changeSport = (x) => { if (x === sport) return; setSport(x); setDist(''); setPicked(null) }
+  const changeSport = (x) => { if (x === sport) return; setSport(x); setDist(''); setElev(''); setGpx(null); setPicked(null) }
   const save = () => {
     const id = initial?.id || `cu-${Date.now().toString(36)}`
     onSave(putCustom(plan, { ...built, id }, replaceIds), id)
@@ -75,9 +90,23 @@ export function CustomForm({ initial, date: date0, plan, setup, zones: allZones,
         <input type="date" value={date} onChange={(e) => changeDate(e.target.value)} />
       </label>
 
+      {!swim && (
+        <div className="field-row"><span>Parcours GPX</span>
+          <label className="btn ghost small cu-gpx">{gpx ? 'Changer' : 'Importer un GPX'}<input type="file" accept=".gpx,application/gpx+xml,application/xml,text/xml" hidden onChange={loadGpx} /></label>
+        </div>
+      )}
+      {gpx && !swim && <p className="foot-note">{gpx.file} : {String(gpx.km).replace('.', ',')}{'\u00a0'}km · {gpx.elev}{'\u00a0'}m de D+ · {gpx.down}{'\u00a0'}m de D−. Durée, glucides et calories en tiennent compte. <button className="link small" onClick={() => { setGpx(null); setElev('') }}>Retirer</button></p>}
+      {gpxErr && <p className="alert warn">{gpxErr}</p>}
+
       <label className="field-row"><span>Distance</span>
         <span className="edit-dist"><input inputMode="decimal" value={dist} placeholder={swim ? '1500' : '40'} onChange={(e) => setDist(e.target.value.replace(/[^0-9.,]/g, ''))} /> {swim ? 'm' : 'km'}</span>
       </label>
+
+      {!swim && (
+        <label className="field-row"><span>Dénivelé +</span>
+          <span className="edit-dist"><input inputMode="numeric" value={elev} placeholder="0" onChange={(e) => setElev(digits(e.target.value))} /> m</span>
+        </label>
+      )}
 
       <div className="field-row"><span>Plage de FC</span>
         <span className="edit-dist cu-hr">
@@ -104,7 +133,7 @@ export function CustomForm({ initial, date: date0, plan, setup, zones: allZones,
       </div>
       <p className="foot-note">
         {manual ? <>Durée saisie à la main. {est > 0 && <button className="link small" onClick={() => setManual(null)}>Revenir à l'estimation ({fmtMin(est)})</button>}</>
-          : 'Estimée avec ta vitesse habituelle et ta plage de FC : change-la si tu sais combien de temps tu mettras.'}
+          : `Estimée avec ta vitesse habituelle et ta plage de FC${up ? ', dénivelé compris' : ''} : change-la si tu sais combien de temps tu mettras.`}
       </p>
 
       {built && (
@@ -154,7 +183,7 @@ export default function CustomSheet({ date, plan, setup, zones, onSave, onClose 
       <div className="ss-hero" style={{ '--c': 'var(--accent)' }}>
         <div className="ss-kicker">Séance perso</div>
         <h2>Créer une séance</h2>
-        <div className="ss-date">Distance, temps estimé et plage de FC : le reste est calculé pour toi.</div>
+        <div className="ss-date">Un GPX ou une distance, et ta plage de FC : le reste est calculé pour toi.</div>
       </div>
       <CustomForm date={date} plan={plan} setup={setup} zones={zones} onSave={onSave} onCancel={onClose} />
     </Sheet>
