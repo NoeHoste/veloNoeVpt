@@ -50,6 +50,17 @@ export default function Fuel({ session, setup, onEdit }) {
               ))}
             </ol>
           ) : <p className="muted small">L'iso suffit : pas besoin de manger pendant la séance.</p>}
+          {f.na && (
+            <div className="fuel-row">
+              <span className="fuel-label">Sodium</span>
+              <div className="small">
+                ~{f.na.target}{'\u00a0'}mg à prendre (400{'\u00a0'}mg/h){f.na.fromIso >= f.na.target ? <> : ton iso en apporte assez (~{f.na.fromIso}{'\u00a0'}mg).</> : f.na.fromIso > 0 ? <>, dont ~{f.na.fromIso}{'\u00a0'}mg dans l'iso.</> : '.'}
+                {f.na.tabs > 0 && <> {f.na.tabs} pastille{f.na.tabs > 1 ? 's' : ''} d'électrolytes dans {f.na.tabs > 1 ? 'les bidons' : 'un bidon'} d'eau.</>}
+                {f.na.caps > 0 && <> {f.na.caps} gélule{f.na.caps > 1 ? 's' : ''} de sel, une toutes les ~{f.na.capEvery}{'\u00a0'}min.</>}
+                {f.na.missing && <> <button className="link" onClick={onEdit}>Ajoute des pastilles ou des gélules de sel</button> : ton ravito n'en apporte pas assez.</>}
+              </div>
+            </div>
+          )}
           {f.short && <p className="muted small">Il manque ~{f.target - f.total} g par rapport à l'objectif ({f.target} g) : ajoute un produit ou un bidon d'iso.</p>}
         </>
       )}

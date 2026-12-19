@@ -10,7 +10,7 @@ Relecture complète de `docs/01` à `docs/09`, comparée à ce que disent aujour
 
 Chaque point a un identifiant (`A1`, `B3`…), une priorité et l'endroit à modifier.
 
-> **Fait le 19/12/2026 (étape 1)** : G1, E1, C3, F4, D4, D1, marqués **[fait]** ci-dessous. Les docs `03` à `07` décrivent le nouveau comportement.
+> **Fait le 19/12/2026** : étape 1 (G1, E1, C3, F4, D4, D1) et étape 2 (G2, F1, F5, F3, B3), marqués **[fait]** ci-dessous. Les docs `02` à `07` décrivent le nouveau comportement.
 
 - **P1** : impact fort sur la justesse ou la sécurité, à faire en premier ;
 - **P2** : amélioration nette pour une partie des utilisateurs ;
@@ -23,25 +23,25 @@ Chaque point a un identifiant (`A1`, `B3`…), une priorité et l'endroit à mod
 | ID | Prio | Sujet | Où |
 |---|---|---|---|
 | G1 | P1 | **[fait]** Dépense d'entraînement comptée deux fois (MET bruts + BMR × facteur) | `nutrition.js` |
-| G2 | P1 | Pas de charge en glucides avant une épreuve > 90 min | `nutrition.js` |
+| G2 | P1 | **[fait]** Pas de charge en glucides avant une épreuve > 90 min | `nutrition.js` |
 | A1 | P1 | Zones FC propres à chaque sport (course ≠ vélo), natation à l'allure | `sports.js`, `level.js`, `stats.js` |
 | A2 | P1 | Meilleure estimation de la FCS et de la FC max (âge, FC de repos, efforts réels) | `level.js` |
 | C1 | P1 | Sortie la plus longue ≤ 110 % de la plus longue des 30 derniers jours (course) | `planGen.js`, `level.js` |
 | C3 | P1 | **[fait]** Part de la sortie longue marathon trop grosse (jusqu'à 60 % de la semaine) | `planGen.js`, `goals.js` |
 | H1 | P1 | Plan adaptatif : séances manquées, charge réelle, fatigue | `planGen.js`, `planStore.js`, `stats.js` |
-| F1 | P1 | Sodium absent du ravito | `fueling.js`, `sports.js` |
+| F1 | P1 | **[fait]** Sodium absent du ravito | `fueling.js`, `sports.js` |
 | F2 | P2 | Eau à 550 / 450 ml/h fixe : à caler sur le poids, la chaleur et le taux de sudation | `fueling.js`, `nutrition.js` |
 | B1 | P2 | Allure Strava médiane → VDOT trop fragile (trail, côtes, fractionné) | `goals.js`, `level.js` |
 | B2 | P2 | Allures qui accélèrent chaque semaine sans preuve de progrès | `goals.js`, `planGen.js` |
-| B3 | P2 | Prédiction marathon de VDOT trop optimiste pour les petits volumes | `goals.js` |
+| B3 | P2 | **[fait]** Prédiction marathon de VDOT trop optimiste pour les petits volumes | `goals.js` |
 | A3 | P2 | FTP estimée depuis la NP × facteur de durée : mieux vaut la meilleure puissance sur 20 min | `level.js` |
 | A4 | P2 | Tests de terrain réguliers dans le plan (FTP, 5 km/VMA, CSS) | `planGen.js` |
 | E1 | P2 | **[fait]** Récup entre blocs au seuil en course trop longue (4 min) | `planGen.js` |
 | E2 | P2 | Séance 30/15 (Rønnestad) et sweet spot à vélo | `planGen.js`, `sports.js` |
 | E3 | P2 | Allures cibles en natation (CSS) | `planGen.js` |
-| F3 | P2 | Caféine en mg/kg et pas tard le soir | `fueling.js` |
+| F3 | P2 | **[fait]** Caféine en mg/kg et pas tard le soir | `fueling.js` |
 | F4 | P2 | **[fait]** Prises toutes les 40 min à vélo : trop espacées au-delà de 60 g/h | `fueling.js` |
-| F5 | P2 | Jusqu'à 90 g/h au-delà de 2 h 30 (glucose + fructose, intestin entraîné) | `planGen.js` (`carbsFor`) |
+| F5 | P2 | **[fait]** Jusqu'à 90 g/h au-delà de 2 h 30 (glucose + fructose, intestin entraîné) | `planGen.js` (`carbsFor`) |
 | G3 | P2 | Dépense des sorties : course au km, vélo à la FC (Keytel) ou à la FTP | `nutrition.js` |
 | G4 | P2 | Disponibilité énergétique (RED-S) en perte de poids | `nutrition.js` |
 | G5 | P2 | Protéines par repas (0,3–0,4 g/kg), collation du soir protéinée | `nutrition.js` |
@@ -144,7 +144,7 @@ La review de la séance `test` propose de mettre à jour les réglages, puis on 
 - Palier **validé par les données** quand c'est possible : test (A4), course, ou review des séances au seuil (FC moyenne des blocs à l'allure T sous la FCS course et RPE ≤ 7 → validé ; FC au-dessus ou blocs ratés → on garde le palier).
 - Garder la courbe actuelle comme valeur maximale.
 
-### B3 (P2) : prédictions semi et marathon
+### B3 (P2) : prédictions semi et marathon **[fait]** (`runVolumeFactor`, note sous la faisabilité dans `GoalPicker`)
 
 **Constat** : `raceTime` donne le temps marathon « équivalent » au VDOT.
 
@@ -300,7 +300,7 @@ Ajouter `pace` (s/100 m) sur les étapes, comme en course.
 
 ## F. Glucides, eau et ravito (`docs/06`)
 
-### F1 (P1) : sodium
+### F1 (P1) : sodium **[fait]** (cible 400 mg/h fixe : la chaleur viendra avec F2)
 
 **Constat** : aucun calcul de sodium.
 
@@ -322,7 +322,7 @@ Ajouter `pace` (s/100 m) sur les étapes, comme en course.
 - **Test de sudation** (nouveau réglage dans Ravito) : poids avant / après une sortie d'1 h, ce qu'on a bu → `sudation (L/h) = (poids avant − poids après + bu) / heures`. S'il existe, il remplace la formule (boire ~70–80 % de la sudation).
 - **Température** : option « Météo » (Open-Meteo : gratuit, sans clé, CORS ouvert) avec la position approximative de l'appareil, demandée une fois. +10 % par tranche de 5 °C au-dessus de 20 °C, et sodium relevé. Sans permission, chips manuelles « frais / doux / chaud ».
 
-### F3 (P2) : caféine
+### F3 (P2) : caféine **[fait]**, sauf la règle « pas le soir » (il faut l'heure de séance, G6) et la prise 45–60 min avant le départ
 
 **Constat** : au plus 2 gels caféinés par séance, dans les derniers 40 %.
 
@@ -342,7 +342,7 @@ Ajouter `pace` (s/100 m) sur les étapes, comme en course.
 
 **Fait** : une prise toutes les 25 min au-delà de 50 g/h, sinon 30 min (vélo et course) ; première prise à 20 min à vélo, 25 min en course ; pas de prise dans les 15 min après le gel d'avant-bloc. Règles solide au début / gel en fin inchangées.
 
-### F5 (P2) : débit de glucides
+### F5 (P2) : débit de glucides **[fait]** (sans la borne 8 % de concentration de l'iso)
 
 **Constat** : vélo au plus 70 g/h (80 pour les experts), course au plus 55 g/h.
 
@@ -376,7 +376,7 @@ Ajouter `pace` (s/100 m) sur les étapes, comme en course.
 
 **Fait** comme décrit ; au passage, les séances de course `allure`, `cotes` et Jour J ont leur propre MET (elles prenaient la valeur par défaut).
 
-### G2 (P1) : charge en glucides avant une épreuve
+### G2 (P1) : charge en glucides avant une épreuve **[fait]** (note du petit-déjeuner dans les conseils du jour, pas encore de carte dédiée dans Aujourd'hui)
 
 **Constat** (vu dans le code, `nutrition.js:121`) : la veille d'une séance clé, +1 g/kg seulement si la journée est légère. La veille d'un marathon (footing de 25 min), on arrive à ~5,5 g/kg.
 
@@ -501,7 +501,7 @@ Technique : une fonction pure `adaptWeek(plan, stats, setup, weekStart)` dans `p
 ## Ordre de travail conseillé
 
 1. **[fait le 19/12/2026]** **Corrections rapides et sûres** : G1 (MET nets), E1 (récup au seuil), C3 (plafond de la longue), F4 (fréquence des prises), D4 (activation la veille), D1 (récup post-épreuve).
-2. **Épreuve** : G2 (charge en glucides, petit-déjeuner du Jour J), F1 (sodium), F5 (débit et intestin), F3 (caféine), B3 (prédiction marathon).
+2. **[fait le 19/12/2026]** **Épreuve** : G2 (charge en glucides, petit-déjeuner du Jour J), F1 (sodium), F5 (débit et intestin), F3 (caféine), B3 (prédiction marathon).
 3. **Repères personnels** : D2 (âge, sexe), A2 (FC max, FCS), A1 (zones par sport), E3 (allures natation), F2 (eau).
 4. **Mesures** : A3 (FTP par la courbe de puissance), B1 (meilleurs efforts Strava), A4 (tests), C1 (sortie la plus longue sur 30 jours), G3, G4, G5, G6.
 5. **Adaptation** : H1 (charge, forme, règles), B2 (paliers validés), I1, I2.

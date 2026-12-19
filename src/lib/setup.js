@@ -45,5 +45,5 @@ export const bottlesLabel = (cfg) => bottleCfg(cfg).owned.map((o) => `${o.n} × 
 // Produits de ravito actifs : [{id, name, kind, g}]
 export function fuelProducts(setup) {
   const items = setup.fuel?.items || {}
-  return FUEL_PRESETS.filter((p) => items[p.id]?.on).map((p) => ({ ...p, g: +items[p.id].g || p.g }))
+  return FUEL_PRESETS.filter((p) => items[p.id]?.on).map((p) => ({ ...p, g: p.kind === 'salt' ? 0 : +items[p.id].g || p.g, ...(p.caf ? { mg: +items[p.id].mg || p.mg } : {}), ...(p.na ? { na: +items[p.id].na || p.na } : {}) }))
 }

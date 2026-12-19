@@ -173,6 +173,7 @@ textarea { resize: vertical; }
 .daypick button.on { background: var(--c); border-color: var(--c); color: #fff; }
 .fuel-list { display: flex; flex-direction: column; gap: 8px; }
 .fuel-item { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 10px; background: var(--card); border: 1.5px solid var(--line); border-radius: 14px; padding: 6px 8px 6px 4px; }
+.fuel-gf { margin-top: 10px; }
 .fuel-item.on { border-color: color-mix(in srgb, var(--accent) 60%, transparent); }
 .fuel-tog { flex: 1 1 150px; min-width: 0; background: none; border: 0; display: flex; align-items: center; gap: 10px; padding: 8px; text-align: left; font-weight: 600; }
 .fuel-tog .box { width: 22px; height: 22px; border-radius: 7px; border: 1.5px solid var(--line); display: grid; place-items: center; font-size: 12px; flex-shrink: 0; }

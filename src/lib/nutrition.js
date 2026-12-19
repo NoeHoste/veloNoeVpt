@@ -100,6 +100,13 @@ export function dayNeeds(date, profile, activities, excluded, zones, today) {
   const tomorrow = tKey || null
   const bigTomorrow = !!tKey
   const day = planned.length ? { title: planned.map((x) => x.title).join(' + '), min: planned.reduce((t, x) => t + x.min, 0), type: 'plan' } : null
+  const setup = getSetup()
+  // Charge en glucides avant une épreuve (ACSM/IOC 2016) : 10 g/kg à J−2 et J−1 si elle dure ≥ 90 min
+  // (8 g/kg pour un débutant), 7 g/kg la veille si elle dure 60 à 90 min
+  const raceOn = (d) => sessionsOn(d).find((x) => x.type === 'race')
+  const r1 = raceOn(addDays(date, 1)), r2 = raceOn(addDays(date, 2)), raceToday = raceOn(date) || null
+  const loadRace = r1 && r1.min >= 60 ? r1 : r2 && r2.min >= 90 ? r2 : null
+  const loadCpk = !loadRace ? 0 : loadRace.min >= 90 ? ((setup.levels?.[loadRace.sport]?.n || 2) <= 1 ? 8 : 10) : 7
 
   const maintenance = Math.round(base + train)
   const notes = []
@@ -109,9 +116,10 @@ export function dayNeeds(date, profile, activities, excluded, zones, today) {
     if (bmi >= 18.5) {
       const def = Math.min(550, (profile.pace * 7700) / 7)
       adj = -Math.round(hours === 0 ? Math.min(600, def * (gym ? 1 : 1.2)) : big || bigTomorrow ? def * 0.3 : hours <= 1.25 ? def : def * 0.7)
-      if (big || bigTomorrow) notes.push('Séance clé aujourd\'hui ou demain : déficit quasi nul pour garder les jambes.')
+      if ((big || bigTomorrow) && !loadRace && !raceToday) notes.push('Séance clé aujourd\'hui ou demain : déficit quasi nul pour garder les jambes.')
     }
   } else if (goal === 'muscle') adj = profile.pace >= 0.5 ? 400 : 250
+  if ((loadRace || raceToday) && adj < 0) adj = 0 // jamais de déficit pendant la charge ni le jour J
   let kcal = maintenance + adj
 
   // Macros
@@ -123,18 +131,25 @@ export function dayNeeds(date, profile, activities, excluded, zones, today) {
   if (gym) cpk += GYM_TYPES[gym.type].carbs
   if (bigTomorrow && hours <= 1.5) cpk += 1
   if (goal === 'perte' && !big && !bigTomorrow) cpk -= 0.5
+  if (loadCpk) cpk = Math.max(cpk, loadCpk)
   let C = cpk * w
   let F = (kcal - 4 * P - 4 * C) / 9
   const fMin = 0.8 * w, fMax = 1.4 * w
-  if (F < fMin) {
+  if (loadCpk) {
+    // charge : peu de graisses (0,7 g/kg) pour laisser la place aux glucides, au moins l'entretien en kcal
+    F = Math.max(0.7 * w, Math.min(fMax, (maintenance - 4 * P - 4 * C) / 9))
+    kcal = Math.round(4 * P + 4 * C + 9 * F)
+    notes.push(`Charge en glucides avant « ${loadRace.title} » : ~${Math.round(C / 10) * 10}\u00a0g aujourd'hui (${loadCpk}\u00a0g/kg). Féculents blancs (pâtes, riz, pain blanc), compote, jus de fruits ; peu de fibres et de graisses, rien de nouveau.`)
+  } else if (F < fMin) {
     F = fMin
     C = (kcal - 4 * P - 9 * F) / 4
     const cFloor = (hours > 0 || gym ? 3.5 : 2.5) * w
     if (C < cFloor) { C = cFloor; kcal = Math.round(4 * P + 4 * C + 9 * F); notes.push('Énergie remontée pour garder assez de glucides : sans carburant, on ne progresse pas.') }
   } else if (F > fMax) { C += ((F - fMax) * 9) / 4; F = fMax }
 
+  if (raceToday) notes.push(`Jour J : petit-déjeuner 3\u00a0h avant le départ avec ~${r5(2.5 * w)}\u00a0g de glucides (2 à 3\u00a0g/kg), pauvre en fibres et en graisses, que tu as déjà testé. Puis un gel ou une banane 15\u00a0min avant le départ.`)
+
   // Eau
-  const setup = getSetup()
   const fuels = [...pendingList, ...doneList].map((x) => fuelFor(x, setup)).filter(Boolean)
   const fuelTotal = fuels.reduce((t, f) => t + f.total, 0)
   const onBike = pending && fuels.length ? fuels.reduce((t, f) => t + f.fluid, 0) : Math.round(hours * 500 / 50) * 50
@@ -148,7 +163,7 @@ export function dayNeeds(date, profile, activities, excluded, zones, today) {
     P: Math.round(P), C: Math.round(C), F: Math.round(F),
     cpk: C / w, ppk: P / w, fpk: F / w,
     bikeCarbs: fuelTotal || null, planned,
-    water, notes, w
+    water, notes, w, load: loadRace ? { title: loadRace.title, cpk: loadCpk } : null, raceToday
   }
 }
 
@@ -172,7 +187,7 @@ export function slotPlan(n, profile) {
 
 // Choix d'un repas pour un créneau, mis à l'échelle de la cible kcal
 export function pickMeal(slot, n, targetKcal, offset = 0) {
-  const want = n.big || n.bigTomorrow || n.hours >= 1.5 ? 'hc' : 'lc'
+  const want = n.big || n.bigTomorrow || n.load || n.hours >= 1.5 ? 'hc' : 'lc'
   const pre = slot !== 'din' && n.pending && n.hours > 0 ? 'pre' : null
   const post = slot === 'col' && (n.gym || (n.hours > 0 && !n.pending)) ? 'post' : null
   const all = MEALS.filter((m) => m.slot === slot)

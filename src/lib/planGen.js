@@ -598,15 +598,37 @@ function swimSession({ type, min, L, wk, profile, want }) {
 }
 
 // Glucides visés pendant la séance (g)
-export function carbsFor(sport, type, min, lvl) {
+// Glucides visés pendant une séance. Au-delà de ~60 g/h, il faut un mélange glucose + fructose
+// (deux transporteurs intestinaux) : `gf` = les produits de l'utilisateur en contiennent.
+export function carbsFor(sport, type, min, lvl, gf = false) {
   if (sport === 'swim' || sport === 'gym') return 0
   const h = min / 60, hard = !!KIND[type]?.hard
   let gph
-  if (sport === 'bike') gph = min < 60 ? 0 : min <= 75 ? (hard ? 40 : 20) : min <= 105 ? 40 : min <= 150 ? 60 : 70
-  else gph = min < 60 ? 0 : min <= 80 ? (hard ? 30 : 20) : min <= 120 ? 40 : 55
+  if (sport === 'bike') gph = min < 60 ? 0 : min <= 75 ? (hard ? 40 : 20) : min <= 105 ? 40 : min <= 150 ? 60 : gf ? (lvl >= 3 ? 90 : 80) : 60
+  else gph = min < 60 ? 0 : min <= 80 ? (hard ? 30 : 20) : min <= 120 ? 40 : gf ? (lvl >= 3 ? 70 : 60) : 55
   if (lvl <= 1) gph = Math.min(gph, 60)
-  if (lvl >= 4 && min > 150) gph += 10
   return r5(gph * h)
+}
+const gfOf = (setup) => !!setup?.fuel?.gf
+// Recalcule les glucides d'une séance avec les produits de l'utilisateur
+const withCarbs = (s, setup) => (s.sport === 'swim' || s.sport === 'gym' ? s : { ...s, carbs: carbsFor(s.sport, s.type, s.min, setup.levels?.[s.sport]?.n || 2, gfOf(setup)) })
+// Entraîner l'intestin : sur les sorties longues des 8 semaines avant une épreuve, le débit de glucides
+// monte de 5 g/h par semaine vers celui du jour J
+function gutTraining(sessions, ctxs) {
+  Object.values(ctxs).forEach((ctx) => {
+    if (ctx.ri < 0) return
+    const race = sessions.find((x) => x.sport === ctx.sport && x.type === 'race')
+    const R = race && race.min ? (race.carbs / race.min) * 60 : 0
+    if (R <= 40) return
+    sessions.forEach((x, i) => {
+      const wi = x.week - 1, before = ctx.ri - wi
+      if (x.sport !== ctx.sport || !x.long || x.type === 'race' || x.min < 90 || before < 1 || before > 8) return
+      const rate = R - 5 * (before - 1), cur = (x.carbs / x.min) * 60
+      if (rate <= cur + 2) return
+      sessions[i] = { ...x, carbs: r5(rate * x.min / 60), gut: Math.round(rate), why: `${x.why} Entraîne ton ravito de course : vise ${Math.round(rate)}\u00a0g de glucides par heure (jour J : ${Math.round(R)}\u00a0g/h).` }
+    })
+  })
+  return sessions
 }
 
 // Distance prévue (km pour vélo/course, m pour natation)
@@ -718,9 +740,9 @@ export function rebuildSession(s, patch, setup, plan, date = s.date) {
   const lvl = lv.n || 2
   const type = patch.type || s.type
   const dist = +patch.dist || (s.sport === 'swim' ? s.m : s.km)
-  if (type === 'race') return { ...s, ...buildRace({ sport: s.sport, wk, date, lvl, lv, ctx }) }
+  if (type === 'race') return withCarbs({ ...s, ...buildRace({ sport: s.sport, wk, date, lvl, lv, ctx }) }, setup)
   const min = minutesFor(s.sport, type, dist, lv)
-  return { ...s, ...buildEndurance({ sport: s.sport, type, min, lvl, wk, lv, W: plan.weeks.length, date, dist, ctx, wi }) }
+  return withCarbs({ ...s, ...buildEndurance({ sport: s.sport, type, min, lvl, wk, lv, W: plan.weeks.length, date, dist, ctx, wi }) }, setup)
 }
 
 // ---------- Séance perso (créée par l'utilisateur) ----------
@@ -759,7 +781,7 @@ export function buildCustom({ sport, title, dist, min, hr, date }, setup, plan, 
     steps: [{ label: name, min, zone: target, note: `Entre ${hr[0]} et ${hr[1]}\u00a0bpm` }],
     why: 'Séance que tu as créée toi-même : ravito, hydratation et nutrition du jour sont calculés comme pour une séance du plan.',
     reps: null, keys: [], hard: !!KIND[type]?.hard, long: type === 'longue',
-    carbs: carbsFor(sport, type, min, lvl)
+    carbs: carbsFor(sport, type, min, lvl, gfOf(setup))
   }
 }
 
@@ -945,6 +967,7 @@ export function generatePlan(setup, today = todayISO()) {
     sessions.push({ id: `${date}-${sport}`, ...buildRace({ sport, wk, date, lvl, lv, ctx }) })
   })
 
+  sessions = gutTraining(sessions.map((x) => withCarbs(x, setup)), ctxs)
   sessions.sort((a, b) => a.date.localeCompare(b.date) || ['swim', 'run', 'bike', 'gym'].indexOf(a.sport) - ['swim', 'run', 'bike', 'gym'].indexOf(b.sport))
   return { v: 2, created: today, start, end, weeks, sessions }
 }

@@ -1,6 +1,11 @@
 // Ravito d'une séance calculé avec les produits de l'utilisateur :
 // bidons (iso dosé selon le besoin), gels, barres… une prise toutes les 25–30 min.
 import { fuelProducts, bottleCfg, ownedBottles } from './setup'
+import { load } from './storage'
+import { ISO_NA_PER_G } from '../data/sports'
+
+// Poids pour doser la caféine (profil nutrition s'il existe, sinon 70 kg)
+const bodyWeight = () => +load('nutri.profile', {})?.weight || 70
 
 export const fmtClock = (m) => `${Math.floor(m / 60)}:${String(Math.round(m % 60)).padStart(2, '0')}`
 const round5 = (v) => Math.round(v / 5) * 5
@@ -26,7 +31,11 @@ export function fuelFor(session, setup) {
   const carbs = session.carbs || 0
   const products = fuelProducts(setup)
   const iso = products.find((p) => p.kind === 'drink')
-  const solids = products.filter((p) => p.kind !== 'drink')
+  const solids = products.filter((p) => p.kind !== 'drink' && p.kind !== 'salt')
+  const salts = products.filter((p) => p.kind === 'salt')
+  // Caféine : 3 mg/kg par séance (6 mg/kg le jour J), 400 mg au plus (ISSN 2021)
+  const w = bodyWeight()
+  let cafMg = Math.min(400, (session.type === 'race' ? 6 : 3) * w)
   const gels = solids.filter((p) => p.kind === 'gel').sort((a, b) => a.g - b.g)
   const h = min / 60
   const rate = sport === 'bike' ? 550 : 450
@@ -61,7 +70,7 @@ export function fuelFor(session, setup) {
 
   // Gel imposé avant les intervalles
   // (un gel caféiné s'il y en a : la caféine aide sur les efforts intenses)
-  const preGel = gels.find((g) => g.caf) || gels[0]
+  const preGel = gels.find((g) => g.caf && g.mg <= cafMg) || gels.find((g) => !g.caf) || gels[0]
   const pre = session.hard && gels.length && carbs > 0 ? { t: sport === 'run' ? 0 : 15, note: preGel.caf ? 'avant le premier bloc (caféine : effet en ~30 min)' : 'avant le premier bloc', item: preGel } : null
   const preG = pre ? pre.item.g : 0
 
@@ -88,8 +97,8 @@ export function fuelFor(session, setup) {
   if (pre) intakes.push({ t: pre.t, items: [pre.item], note: pre.note })
   let remaining = carbs - isoCarbs - preG
   const opts = options(solids, sport)
-  // Caféine : au plus 2 gels caféinés par séance, seulement dans le dernier tiers (ou avant les blocs)
-  let cafLeft = 2 - (pre?.item.caf ? 1 : 0)
+  // Caféine : dans le budget en mg, seulement dans les derniers 40 % (ou avant les blocs)
+  if (pre?.item.caf) cafMg -= pre.item.mg || 75
   times.forEach((t, i) => {
     if (!opts.length || remaining < 10) return
     const left = times.length - i
@@ -104,14 +113,14 @@ export function fuelFor(session, setup) {
       if (firstHalf && !hasSolid && solids.some((x) => x.kind !== 'gel')) sc += 8 // solide en début de sortie
       if (!firstHalf && allSolid && gels.length) sc += 8 // gels en fin de sortie
       if (o.length === 2) sc += 3
-      const caf = o.filter((x) => x.caf).length
-      if (caf && (caf > cafLeft || t < min * 0.6 || min < 75)) continue
+      const caf = o.filter((x) => x.caf).length, mg = o.reduce((a, x) => a + (x.caf ? x.mg || 75 : 0), 0)
+      if (caf && (mg > cafMg || t < min * 0.6 || min < 75)) continue
       if (caf) sc -= 2 // fin de séance : la caféine relance
       if (sc < bs) { bs = sc; best = o }
     }
     if (!best) return
     const cafN = best.filter((x) => x.caf).length
-    cafLeft -= cafN
+    cafMg -= best.reduce((a, x) => a + (x.caf ? x.mg || 75 : 0), 0)
     remaining -= best.reduce((s, x) => s + x.g, 0)
     intakes.push({ t, items: best, note: cafN ? 'caféine pour finir' : '' })
   })
@@ -121,9 +130,25 @@ export function fuelFor(session, setup) {
   const total = isoCarbs + solid
   const pack = {}
   intakes.forEach((x) => x.items.forEach((it) => (pack[it.name] = (pack[it.name] || 0) + 1)))
+
+  // Sodium : ~400 mg/h à partir de 1 h 30 (on en perd 0,5 à 1,5 g par litre de sueur ;
+  // boire beaucoup d'eau sans sel sur une longue sortie expose à l'hyponatrémie)
+  let na = null
+  if (min >= 90) {
+    const target = Math.round(400 * h / 50) * 50
+    const fromIso = Math.round(dose * isoCount * ISO_NA_PER_G + (refill?.isoCount || 0) * dose * ISO_NA_PER_G)
+    let got = fromIso, tabs = 0, caps = 0
+    const tab = salts.find((x) => x.form === 'tab'), cap = salts.find((x) => x.form === 'cap')
+    const waterSlots = bottles.filter((b) => b.content === 'eau').length + (refill ? refill.count - refill.isoCount : 0)
+    if (tab && target - got > 150) { tabs = Math.min(waterSlots, Math.ceil((target - got) / tab.na)); got += tabs * tab.na }
+    if (cap && target - got > 100) { caps = Math.ceil((target - got) / cap.na); got += caps * cap.na }
+    if (tabs) pack[tab.name] = tabs
+    if (caps) pack[cap.name] = caps
+    na = { target, fromIso, got, tabs, caps, capEvery: caps ? Math.max(20, Math.round(min / (caps + 1) / 5) * 5) : 0, missing: target - got > 150 }
+  }
   return {
     sport, fluid, rate, bottles, refill, dose, isoCarbs, intakes, total, target: carbs,
     perHour: h ? Math.round(total / h) : 0, pack, sip: Math.round(((rate / 60) * 15) / 10) * 10,
-    noProducts: !products.length, short: carbs - total > 15
+    noProducts: !solids.length && !iso, short: carbs - total > 15, na, cafLeft: Math.round(cafMg)
   }
 }

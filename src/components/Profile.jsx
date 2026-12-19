@@ -120,9 +120,12 @@ export default function Profile({ setup, plan, week, connected, athlete, activit
         <div className="sec-head"><h2>Mon ravito</h2><button className="link small" onClick={() => onEditPlan('fuel')}>Modifier ›</button></div>
         {products.length ? (
           <div className="tiles two">
-            {products.map((p) => <Tile key={p.id} label={p.name} value={p.g} unit={'\u00a0g'} sub={p.id === 'iso' ? 'de glucides par bidon' : 'de glucides'} c="var(--accent)" />)}
+            {products.map((p) => p.kind === 'salt'
+              ? <Tile key={p.id} label={p.name} value={p.na} unit={'\u00a0mg'} sub="de sodium" c="var(--accent)" />
+              : <Tile key={p.id} label={p.name} value={p.g} unit={'\u00a0g'} sub={p.id === 'iso' ? 'de glucides par bidon' : p.caf ? `de glucides · ${p.mg}\u00a0mg de caféine` : 'de glucides'} c="var(--accent)" />)}
           </div>
         ) : <p className="empty-line">Aucun produit renseigné.</p>}
+        {setup.fuel.gf && <p className="foot-note">Glucose + fructose : jusqu'à 80–90{'\u00a0'}g/h sur les longues sorties.</p>}
         <div className="slist">
           {setup.sports.includes('bike') && <InfoRow icon="bottle" c="var(--bike)" title="Bidons" sub={`${bottlesLabel(setup.fuel.bottles) || 'aucun'}${bottleCfg(setup.fuel.bottles).max ? ` · ${bottleCfg(setup.fuel.bottles).max} max par sortie` : ''}`} />}
           {setup.sports.includes('run') && bottlesLabel(setup.fuel.flasks) && <InfoRow icon="bottle" c="var(--run)" title="Flasques" sub={`${bottlesLabel(setup.fuel.flasks)} · ${bottleCfg(setup.fuel.flasks).max} max par sortie`} />}

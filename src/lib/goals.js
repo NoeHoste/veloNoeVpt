@@ -181,15 +181,33 @@ const GAIN = [0.32, 0.24, 0.17, 0.11]
 
 // Contexte course à pied d'un plan : forme actuelle, objectif, VDOT de chaque semaine
 // weeks : nombre de semaines du plan (ou de la préparation)
+// Volume de pointe et prédiction : les tables VDOT supposent assez de kilomètres. Sous ~70 km/sem
+// au pic, le marathon réel est plus lent que l'« équivalent » d'un 10 km (Vickers & Vertosick 2016) ;
+// le semi un peu moins. Facteur appliqué aux temps prévus (pas aux allures d'entraînement).
+export function runVolumeFactor(km, peakKm) {
+  if (!(km >= 15) || !(peakKm > 0)) return 1
+  const f = peakKm < 40 ? 0.08 : peakKm < 55 ? 0.05 : peakKm < 70 ? 0.02 : 0
+  return 1 + (km >= 30 ? f : f / 2)
+}
+function runPeakFor(lv, km, L, vd) {
+  if (lv.volUnit === 'km' && +lv.volKm) return +lv.volKm
+  if (+lv.vol) { const E = runPaces(vd).E; return (+lv.vol / 60) * 3600 / ((E[0] + E[1]) / 2) }
+  return runPeakKm(km, L)
+}
+
 export function runContext(setup, W) {
   const lv = setup.levels?.run || {}
   const L = (lv.n || 2) - 1
   const g = goalOf(setup, 'run')
   const cur = currentVdot(lv)
   const gain = GAIN[L] * Math.max(1, W - 1)
+  const peakKm = g.type === 'race' && +g.km > 0 ? runPeakFor(lv, +g.km, L, cur.vd) : null
+  const vf = peakKm ? runVolumeFactor(+g.km, peakKm) : 1
+  const rt = (vd, km) => raceTime(vd, km) * (km === +g.km ? vf : 1)
   let target = null, planned = null, feas = null, raceVd = null
   if (g.type === 'race' && +g.km > 0) {
-    const want = +g.time > 0 ? vdotOf(+g.km, +g.time) : null
+    // forme nécessaire pour le temps visé, avec le volume prévu (un petit volume demande plus de forme)
+    const want = +g.time > 0 ? vdotOf(+g.km, +g.time / vf) : null
     const reach = cur.vd + gain
     // raceVd : forme visée le jour J (l'objectif, ou ce qui est atteignable) ; planned : forme
     // d'entraînement, jamais en dessous de la forme actuelle (un objectif « facile » ne ralentit pas les allures)
@@ -201,13 +219,13 @@ export function runContext(setup, W) {
   } else if (g.type !== 'health' && g.type !== 'start') planned = cur.vd + gain * 0.5
   else planned = cur.vd + gain * 0.2
   return {
-    goal: g, L, cur: cur.vd, src: cur.src, target, planned, raceVd, feas, gain,
-    curTime: g.km ? raceTime(cur.vd, +g.km) : null,
-    plannedTime: raceVd ? (feas === 'easy' || feas === 'ok' ? +g.time : raceTime(raceVd, +g.km)) : null,
-    reachTime: g.km ? raceTime(cur.vd + gain, +g.km) : null,
+    goal: g, L, cur: cur.vd, src: cur.src, target, planned, raceVd, feas, gain, peakKm, volFactor: vf,
+    curTime: g.km ? rt(cur.vd, +g.km) : null,
+    plannedTime: raceVd ? (feas === 'easy' || feas === 'ok' ? +g.time : rt(raceVd, +g.km)) : null,
+    reachTime: g.km ? rt(cur.vd + gain, +g.km) : null,
     // VDOT de la semaine i (0…W-1) : progresse de la forme actuelle vers la forme visée
     vdAt: (i) => cur.vd + (planned - cur.vd) * clamp(i / Math.max(1, W - 1), 0, 1),
-    racePace: raceVd ? Math.round((feas === 'easy' || feas === 'ok' ? +g.time : raceTime(raceVd, +g.km)) / +g.km) : null
+    racePace: raceVd ? Math.round((feas === 'easy' || feas === 'ok' ? +g.time : rt(raceVd, +g.km)) / +g.km) : null
   }
 }
 

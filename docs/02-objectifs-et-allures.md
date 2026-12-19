@@ -109,6 +109,19 @@ Avec `want` = VDOT du chrono visé et `need = want − forme actuelle` :
 - `plannedTime` : le temps visé si `easy`/`ok`, sinon le temps atteignable `raceTime(raceVd, km)`. `racePace = plannedTime ÷ km` sert pour les séances à allure et le Jour J.
 - `curTime` (temps possible aujourd'hui) et `reachTime` (temps atteignable au mieux) sont affichés à l'onboarding.
 
+### Correction selon le volume (semi et marathon, `runVolumeFactor`)
+
+Les tables VDOT supposent assez de kilomètres : chez les coureurs à petit volume, le marathon réel est plus lent que l'« équivalent » d'un 10 km (Vickers & Vertosick 2016). Selon le volume de pointe prévu (`peakKm` : saisi en km, converti depuis les heures, sinon `runPeakKm`), les temps prévus (`curTime`, `plannedTime`, `reachTime`, `racePace`) sont multipliés par :
+
+| Pic (km/sem) | Marathon | Semi |
+|---|---|---|
+| < 40 | × 1,08 | × 1,04 |
+| < 55 | × 1,05 | × 1,025 |
+| < 70 | × 1,02 | × 1,01 |
+| ≥ 70 | × 1 | × 1 |
+
+Le temps visé est jugé avec la même correction (`want = vdotOf(km, temps ÷ facteur)`). Les allures d'entraînement ne changent pas.
+
 ---
 
 ## 2.4 Volumes de pointe en course (prépa d'une épreuve)

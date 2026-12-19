@@ -316,12 +316,20 @@ export default function Onboarding({ activities, connected, syncing, onSync, set
           {FUEL_PRESETS.map((f) => (
             <div key={f.id} className={'fuel-item ' + (items[f.id]?.on ? 'on' : '')}>
               <button className="fuel-tog" onClick={() => setItem(f.id, { on: !items[f.id]?.on })}><span className="box">{items[f.id]?.on ? '✓' : ''}</span>{f.name}</button>
-              {items[f.id]?.on && (
+              {items[f.id]?.on && f.kind !== 'salt' && (
                 <label className="fuel-g"><input inputMode="numeric" value={items[f.id].g} onChange={(e) => setItem(f.id, { g: num(e.target.value) })} /><span>{f.kind === 'drink' ? 'g max / bidon' : 'g'}</span></label>
+              )}
+              {items[f.id]?.on && f.caf && (
+                <label className="fuel-g"><input inputMode="numeric" value={items[f.id].mg ?? f.mg} onChange={(e) => setItem(f.id, { mg: num(e.target.value) })} /><span>mg caféine</span></label>
+              )}
+              {items[f.id]?.on && f.kind === 'salt' && (
+                <label className="fuel-g"><input inputMode="numeric" value={items[f.id].na ?? f.na} onChange={(e) => setItem(f.id, { na: num(e.target.value) })} /><span>mg sodium</span></label>
               )}
             </div>
           ))}
         </div>
+        <div className={'fuel-item fuel-gf ' + (s.fuel.gf ? 'on' : '')}><button className="fuel-tog" onClick={() => upd({ fuel: { ...s.fuel, gf: !s.fuel.gf } })}><span className="box">{s.fuel.gf ? '✓' : ''}</span>Mes produits mélangent glucose et fructose</button></div>
+        <p className="foot-note">Écrit sur l'emballage (« 2:1 », « 1:0,8 », « glucose + fructose »). Ça permet de viser jusqu'à 80–90{'\u00a0'}g/h sur les longues sorties, au lieu de 60.</p>
         {has('bike') && <BottleEditor title={<SportLabel sport="bike" label="Tes bidons" />} hint="Tous les bidons que tu as chez toi : nombre × contenance (ex. 1 × 500 ml et 3 × 750 ml)." cfg={s.fuel.bottles} maxChoices={4} onChange={(v) => upd({ fuel: { ...s.fuel, bottles: v } })} />}
         {has('run') && <BottleEditor title={<SportLabel sport="run" label="Flasques pour la course" />} hint="Tes flasques ou gourdes de course (laisse vide si tu n'en as pas)." cfg={s.fuel.flasks} maxChoices={3} unit="flasque" onChange={(v) => upd({ fuel: { ...s.fuel, flasks: v } })} />}
       </>

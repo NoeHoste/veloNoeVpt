@@ -151,6 +151,9 @@ export function RunPaces({ setup, onChange, compact }) {
 }
 
 function Feasibility({ rc, g, W }) {
+  return <>{feasText({ rc, g, W })}{rc.volFactor > 1 && <p className="foot-note">Temps calculés pour ~{Math.round(rc.peakKm)}{'\u00a0'}km par semaine au pic : avec plus de volume, tu irais plus vite sur {+g.km >= 30 ? 'marathon' : 'semi'}.</p>}</>
+}
+function feasText({ rc, g, W }) {
   const now = fmtTime(rc.curTime)
   if (rc.feas === 'none') return <p className="tip">Avec ta forme actuelle, tu ferais ~<b>{now}</b>. Le plan vise <b>{fmtTime(rc.plannedTime)}</b> en {W}{'\u00a0'}semaines.</p>
   if (rc.feas === 'easy') return <p className="tip">Ton objectif ({fmtTime(g.time)}) est déjà à ta portée : avec ta forme actuelle, tu ferais ~<b>{now}</b>. Tu peux viser plus vite, ou garder de la marge.</p>

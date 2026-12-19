@@ -16,13 +16,15 @@ Rien en natation et en muscu. Pour le vélo et la course, un débit en g/h selon
 | 60–75 min (vélo) / 60–80 min (course) | 20, ou **40** si séance dure | 20, ou **30** si séance dure |
 | ≤ 1 h 45 (vélo) / ≤ 2 h (course) | 40 | 40 |
 | ≤ 2 h 30 (vélo) | 60 | 55 |
-| au-delà | 70 | 55 |
+| au-delà | 60, ou **80** avec glucose + fructose (**90** niv. ≥ 3) | 55, ou **60** avec glucose + fructose (**70** niv. ≥ 3) |
 
-Ajustements selon le niveau : débutant plafonné à 60 g/h ; expert +10 g/h au-delà de 2 h 30.
+Au-delà de ~60 g/h, l'intestin n'absorbe plus le glucose seul : il faut un mélange glucose + fructose (deux transporteurs). L'utilisateur coche « Mes produits mélangent glucose et fructose » (`setup.fuel.gf`). Débutant plafonné à 60 g/h (intestin pas entraîné).
 
-`glucides = débit × heures`, arrondi à 5 g. Stocké dans `session.carbs`.
+`glucides = débit × heures`, arrondi à 5 g. Stocké dans `session.carbs`, recalculé avec `gf` à la fin de `generatePlan` et après une modification (`withCarbs`).
 
-Exemples : endurance vélo 1 h 30 → 40 × 1,5 = **60 g** ; sortie longue vélo 3 h → 70 × 3 = **210 g** ; seuil course 1 h 10 → 30 × 1,17 = **35 g**.
+**Entraîner l'intestin** (`gutTraining`) : avant une épreuve datée dont le débit dépasse 40 g/h, les sorties longues (≥ 1 h 30) des 8 dernières semaines visent `débit du jour J − 5 g/h × (semaines avant − 1)` s'il est plus haut que leur débit normal (`session.gut`, avec une phrase dans `why`).
+
+Exemples : endurance vélo 1 h 30 → 40 × 1,5 = **60 g** ; sortie longue vélo 3 h → 60 × 3 = **180 g** (240 g avec glucose + fructose) ; seuil course 1 h 10 → 30 × 1,17 = **35 g**.
 
 ---
 
@@ -38,7 +40,7 @@ Ce besoin entre aussi dans l'eau du jour (voir `07-nutrition-du-jour.md`).
 
 ## 6.3 Produits de l'utilisateur
 
-`FUEL_PRESETS` : boisson iso en poudre (g = glucides **max par bidon**), gels 20–25 / 30 / 45 g, gels caféinés 30 / 45 g, barres 20 / 40 g. L'utilisateur active ceux qu'il a et ajuste leur dose (`setup.fuel.items`). Par défaut : iso, gel 30 g, barre 20 g.
+`FUEL_PRESETS` : boisson iso en poudre (g = glucides **max par bidon**, sodium ≈ 7 mg par g, `ISO_NA_PER_G`), gels 20–25 / 30 / 45 g, gels caféinés 30 / 45 g (75 / 100 mg de caféine, réglable : `mg`), barres 20 / 40 g, **pastille d'électrolytes** (500 mg de sodium) et **gélule de sel** (200 mg), réglables (`na`). L'utilisateur active ceux qu'il a et ajuste leur dose (`setup.fuel.items`). Par défaut : iso, gel 30 g, barre 20 g.
 
 Bidons (`setup.fuel.bottles`) et flasques pour la course (`setup.fuel.flasks`) : **inventaire libre** (`owned: [{ml, n}]`, ex. 1 × 500 + 3 × 750) + nombre max emporté (`max`).
 
@@ -57,7 +59,7 @@ Seulement vélo et course. Étapes :
 
 ### b) Gel avant les blocs
 
-Séance dure avec des glucides prévus et au moins un gel : un gel **avant le premier bloc** (à 15 min à vélo, au départ en course), **caféiné de préférence** (effet en ~30 min).
+Séance dure avec des glucides prévus et au moins un gel : un gel **avant le premier bloc** (à 15 min à vélo, au départ en course), **caféiné de préférence** s'il tient dans le budget de caféine (effet en ~30 min).
 
 ### c) Part de la boisson iso
 
@@ -73,11 +75,19 @@ Séance dure avec des glucides prévus et au moins un gel : un gel **avant le pr
 - On choisit 1 ou 2 produits (en course : gels seulement, s'il y en a) dont la somme est la plus proche de la cible, avec des pénalités :
   - **solide plutôt qu'un gel dans la 1re moitié**, **gel plutôt que solide en fin** (+8 sinon) ;
   - 2 produits d'un coup : +3 ;
-  - **caféine** : au plus 2 gels caféinés par séance, seulement après 60 % de la séance et si elle dure au moins 1 h 15 ; bonus −2 en fin de séance.
+  - **caféine** : budget de **3 mg/kg** par séance (**6 mg/kg** le jour J), 400 mg au plus (ISSN 2021), poids du profil nutrition sinon 70 kg ; gels caféinés seulement après 60 % de la séance et si elle dure au moins 1 h 15 ; bonus −2 en fin de séance.
 
-### e) Résultat
+### e) Sodium
 
-`{ bottles[{ml, content: iso|eau, g}], refill, intakes[{t, items, note}], total, target, perHour, pack, short, noProducts }`
+Séances de 1 h 30 et plus : cible **400 mg/h** (on perd 0,5 à 1,5 g de sodium par litre de sueur ; boire beaucoup d'eau sans sel expose à l'hyponatrémie).
+
+- Sodium de l'iso : `dose × 7 mg` par bidon d'iso (emportés + remplis en route).
+- S'il manque plus de 150 mg : pastilles d'électrolytes dans les bidons d'eau (au plus un par bidon d'eau) ; puis s'il manque plus de 100 mg, gélules de sel, réparties sur la séance.
+- `na = { target, fromIso, got, tabs, caps, capEvery, missing }` ; `missing` (encore > 150 mg) propose d'ajouter des produits.
+
+### f) Résultat
+
+`{ bottles[{ml, content: iso|eau, g}], refill, intakes[{t, items, note}], total, target, perHour, pack, short, noProducts, na, cafLeft }`
 
 - `pack` = liste de ce qu'il faut emporter (« 2 × Gel 30 g + 1 × Barre 20 g ») ;
 - `short` = il manque plus de 15 g par rapport à la cible (pas assez de produits) ;

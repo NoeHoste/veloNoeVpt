@@ -139,9 +139,14 @@ export const FUEL_PRESETS = [
   { id: 'iso', name: 'Boisson iso (poudre)', kind: 'drink', g: 60, hint: 'g de glucides max par bidon' },
   { id: 'gel30', name: 'Gel 30 g', kind: 'gel', g: 30 },
   { id: 'gel45', name: 'Gel 45 g', kind: 'gel', g: 45 },
-  { id: 'gelCaf30', name: 'Gel caféiné 30 g', kind: 'gel', g: 30, caf: true },
-  { id: 'gelCaf45', name: 'Gel caféiné 45 g', kind: 'gel', g: 45, caf: true },
+  { id: 'gelCaf30', name: 'Gel caféiné 30 g', kind: 'gel', g: 30, caf: true, mg: 75 },
+  { id: 'gelCaf45', name: 'Gel caféiné 45 g', kind: 'gel', g: 45, caf: true, mg: 100 },
   { id: 'gel20', name: 'Gel 20–25 g', kind: 'gel', g: 22 },
   { id: 'bar20', name: 'Barre 20 g', kind: 'bar', g: 20 },
-  { id: 'bar40', name: 'Barre 40 g', kind: 'bar', g: 40 }
+  { id: 'bar40', name: 'Barre 40 g', kind: 'bar', g: 40 },
+  // Sodium (mg par pastille ou par gélule) : pour les séances de plus de 1 h 30 ou par temps chaud
+  { id: 'elec', name: "Pastille d'électrolytes", kind: 'salt', g: 0, na: 500, form: 'tab' },
+  { id: 'saltCap', name: 'Gélule de sel', kind: 'salt', g: 0, na: 200, form: 'cap' }
 ]
+// Sodium de la boisson iso : ~7 mg par g de glucides (60 g de poudre ≈ 400 mg)
+export const ISO_NA_PER_G = 7

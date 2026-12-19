@@ -90,7 +90,7 @@ Séance retenue par priorité : **activité Strava** du jour → **choix fait po
   | Séance ≤ 1 h 15 | `def` |
   | Séance plus longue | `def × 0,7` |
 
-- Garde-fous : **aucun déficit si IMC < 18,5**, avertissement si IMC < 20.
+- Garde-fous : **aucun déficit si IMC < 18,5**, avertissement si IMC < 20. **Aucun déficit pendant la charge en glucides ni le jour J.**
 
 ### Prise de muscle
 
@@ -121,6 +121,8 @@ Pas d'ajustement.
 
 Puis : +0,5 si séance dure · + glucides de la muscu (tableau 7.3) · **+1 si une séance clé arrive demain** et que la journée est légère (≤ 1 h 30) · −0,5 en perte un jour facile (sans séance clé aujourd'hui ni demain).
 
+**Charge en glucides avant une épreuve** (ACSM/IOC 2016) : épreuve (séance `race`) de 90 min ou plus dans 1 ou 2 jours → au moins **10 g/kg** à J−2 et J−1 (**8 g/kg** pour un débutant) ; épreuve de 60 à 90 min demain → 7 g/kg. Ces jours-là, lipides à 0,7 g/kg (au moins l'entretien en kcal) et idées de repas riches en glucides (`load`). Le jour J : conseil de petit-déjeuner 3 h avant, ~2,5 g/kg de glucides (`raceToday`).
+
 ### Lipides (le reste)
 
 `F = (kcal − 4P − 4C) ÷ 9`, borné entre **0,8 et 1,4 g/kg** :
@@ -149,6 +151,8 @@ après   = 300 ml par heure d'entraînement
 - Muscu jambes la veille d'une séance clé : faire plutôt le haut du corps.
 - Muscu jambes le même jour qu'une séance dure : cardio d'abord, muscu 6 h après.
 - Énergie remontée pour garder assez de glucides.
+- Charge en glucides (J−2, J−1) : quantité du jour et aliments à privilégier (féculents blancs, peu de fibres et de graisses).
+- Jour J : petit-déjeuner 3 h avant le départ, puis un gel ou une banane 15 min avant.
 
 ---
 
