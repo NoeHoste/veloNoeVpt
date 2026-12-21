@@ -1,41 +1,39 @@
-// Icônes de sport dessinées au trait (lisibles à petite taille, couleur héritée du texte)
+import { Svg } from './Icons.jsx'
+
+// Icônes de sport : même famille que les icônes d'interface (Icons.jsx) : trait 2 arrondi,
+// objets simples (vélo, chaussure, nageur, haltère) et forme principale remplie en léger (« d »)
 const PATHS = {
   bike: (
     <>
-      <circle cx="5.5" cy="16.5" r="3.5" />
-      <circle cx="18.5" cy="16.5" r="3.5" />
-      <path d="M5.5 16.5 9 9.5h6.5l3 7M9 9.5l3 7 3.5-7M7.5 7h3M15.5 9.5 14.5 6h2.5" />
+      <circle className="d" cx="5.8" cy="15.8" r="3.7" />
+      <circle className="d" cx="18.2" cy="15.8" r="3.7" />
+      <path d="M5.8 15.8h5.8L9 8.8zM9 8.8h6.6l2.6 7M11.6 15.8l4-7M7.4 6.3h3.2M15.6 8.8 14.9 6h2.3" />
     </>
   ),
   run: (
     <>
-      <circle cx="14.5" cy="4.5" r="2" />
-      <path d="M13 8.5 10.5 14l3.5 3-1.5 4.5M10.5 14 8 17.5H4.5M7.5 10.5l3-2h3l2.5 3H19" />
+      <path className="d" d="M3 18.5h16.6a1.6 1.6 0 0 0 1.6-1.6c0-1.4-1-2.6-2.4-2.9l-4.6-1-2.8-5H9.2c-.5 1-1.6 1.7-2.9 1.7S3.9 7.9 3.6 7H3z" />
+      <path d="M3 15.5h18M10.4 10.6l1.7-.9M12 13l1.7-.9" />
     </>
   ),
   swim: (
     <>
-      <circle cx="17" cy="7" r="2" />
-      <path d="M4 12.5 9.5 8l3.5 3 2-1.5M2 17c2.5-2 4.5-2 6.5 0s4.5 2 7 0 4.5-2 6.5 0M2 21c2.5-2 4.5-2 6.5 0s4.5 2 7 0 4.5-2 6.5 0" />
+      <circle className="d" cx="17" cy="6.8" r="2.3" />
+      <path d="M4.5 12.3 9.5 8l4 3.4 1.8-1.3M2.5 16.5c1.6 1.3 3.2 1.3 4.8 0s3.2-1.3 4.8 0 3.2 1.3 4.8 0 3.2-1.3 4.6 0M2.5 20.5c1.6 1.3 3.2 1.3 4.8 0s3.2-1.3 4.8 0 3.2 1.3 4.8 0 3.2-1.3 4.6 0" />
     </>
   ),
   gym: (
     <>
-      <rect x="4.5" y="6.5" width="3" height="11" rx="1" />
-      <rect x="16.5" y="6.5" width="3" height="11" rx="1" />
-      <path d="M7.5 12h9M2.5 9.5v5M21.5 9.5v5" />
+      <rect className="d" x="4" y="6" width="4" height="12" rx="1.6" />
+      <rect className="d" x="16" y="6" width="4" height="12" rx="1.6" />
+      <path d="M8 12h8M2 9.5v5M22 9.5v5" />
     </>
   ),
-  other: <circle cx="12" cy="12" r="4" />
+  other: <circle className="d" cx="12" cy="12" r="5" />
 }
 
 export default function SportIcon({ sport, size = 18, className = '', color }) {
-  return (
-    <svg className={'sp-ic ' + className} style={color ? { color } : null} width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor"
-      strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      {PATHS[sport] || PATHS.other}
-    </svg>
-  )
+  return <Svg size={size} className={'sp-ic ' + className} style={color ? { color } : null}>{PATHS[sport] || PATHS.other}</Svg>
 }
 
 // Libellé avec icône, ex. <SportLabel sport="bike" /> → [vélo] Vélo

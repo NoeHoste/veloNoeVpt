@@ -67,10 +67,14 @@ main { padding: 18px 16px 28px; }
 .pill.spin { opacity: .7; }
 
 .tabs { position: fixed; bottom: 0; left: 0; right: 0; z-index: 10; transition: transform .2s ease; display: flex; justify-content: center; background: color-mix(in srgb, var(--card) 92%, transparent); backdrop-filter: blur(16px); border-top: 1px solid var(--line); padding: 6px 6px calc(6px + env(safe-area-inset-bottom)); }
-.tabs button { flex: 1; max-width: 140px; min-width: 0; background: none; border: 0; padding: 6px 0; display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 11px; font-weight: 600; color: var(--muted); border-radius: 12px; }
+.tabs button { flex: 1; max-width: 140px; min-width: 0; background: none; border: 0; padding: 2px 0 4px; display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 11px; font-weight: 600; color: var(--muted); border-radius: 12px; }
+/* Onglet : icône dans une pilule (même forme que les boutons) ; inactif au trait seul, actif rempli */
+.tabs button svg { box-sizing: content-box; padding: 4px 18px; border-radius: 999px; transition: background .2s ease, color .2s ease; }
+.tabs button:not(.on) svg .d { fill-opacity: 0; }
 .tabs button span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tabs button.on { color: var(--text); }
-.tabs button.on svg { color: var(--accent); }
+.tabs button.on svg { color: var(--accent); background: var(--sel); }
+.tabs button.on svg .d { fill-opacity: .28; }
 /* Téléphone : pendant la saisie, la barre d'onglets se cache (sinon elle remonte avec le clavier et masque le champ) */
 @media (pointer: coarse) { .app:has(:is(input:not([type=checkbox]):not([type=range]), textarea):focus) .tabs { transform: translateY(110%); } }
 
@@ -527,6 +531,7 @@ textarea { resize: vertical; }
   .hero-s-title { font-size: 20px; }
     .tabs { padding-inline: 2px; }
   .tabs button { font-size: 10.5px; }
+  .tabs button svg { padding-inline: 12px; }
   .ss-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 340px) {
@@ -581,6 +586,8 @@ textarea { resize: vertical; }
 .spinning .ico { animation: rot 1s linear infinite; }
 @keyframes rot { to { transform: rotate(360deg); } }
 .ico { flex-shrink: 0; }
+/* Style duotone commun (Icons.jsx, SportIcon.jsx) : forme principale remplie en léger */
+.ico .d, .sp-ic .d { fill: currentColor; fill-opacity: .2; }
 
 /* ---------- Bloc repliable ---------- */
 .fold > summary { list-style: none; display: flex; align-items: center; gap: 10px; cursor: pointer; }

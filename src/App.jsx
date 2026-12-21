@@ -17,14 +17,14 @@ import { getPlan, setPlan as storePlan } from './lib/planStore'
 import { generatePlan } from './lib/planGen'
 import { getWellness, getIcuKey, syncWellness, wellnessAt } from './lib/intervals'
 import { DEFAULT_FCS, DEFAULT_FCMAX, fcsRunOf } from './data/sports'
+import Ico from './components/Icons.jsx'
 
-const Icon = ({ d }) => <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">{d}</svg>
 const ICONS = {
-  home: <Icon d={<><path d="M3 11.5 12 4l9 7.5" /><path d="M5.5 10v9.5h13V10" /></>} />,
-  cal: <Icon d={<><rect x="3.5" y="5" width="17" height="15" rx="3" /><path d="M3.5 10h17M8 3v4M16 3v4" /></>} />,
-  food: <Icon d={<><path d="M7 3v8M4.5 3v5a2.5 2.5 0 0 0 5 0V3M7 11v10" /><path d="M17 21V3c-2.2 1.2-3.5 3.6-3.5 7v3H17" /></>} />,
-  acts: <Icon d={<path d="M3 12h4l3-7 4 14 3-7h4" />} />,
-  profile: <Icon d={<><rect x="3.5" y="3.5" width="7" height="9" rx="2" /><rect x="13.5" y="3.5" width="7" height="5" rx="2" /><rect x="13.5" y="11.5" width="7" height="9" rx="2" /><rect x="3.5" y="15.5" width="7" height="5" rx="2" /></>} />
+  home: <Ico n="home" size={22} />,
+  cal: <Ico n="calendar" size={22} />,
+  food: <Ico n="food" size={22} />,
+  acts: <Ico n="stopwatch" size={22} />,
+  profile: <Ico n="dash" size={22} />
 }
 
 export default function App() {
