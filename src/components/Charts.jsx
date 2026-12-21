@@ -3,7 +3,7 @@ const PHASE_COLORS = Object.fromEntries(Object.entries(PHASES).map(([k, v]) => [
 import { fmtH, ddmm } from '../lib/stats'
 
 // Anneau de progression générique
-export function Ring({ value, max, big, small, size = 170, color = 'var(--accent)' }) {
+export function Ring({ value, max, big, small, size = 170, color = 'var(--text)' }) {
   const r = size / 2 - 13
   const c = 2 * Math.PI * r
   const p = Math.max(0, Math.min(1, max ? value / max : 0))
@@ -48,7 +48,7 @@ export function PlanWeeksChart({ weeks, onSelect }) {
           <g key={w.n} onClick={() => onSelect && onSelect(w.n)} style={{ cursor: onSelect ? 'pointer' : 'default' }}>
             <rect x={x + bw * 0.14} y={y(w.plannedMin / 60)} width={bw * 0.72} height={H - B - y(w.plannedMin / 60)} rx="4" fill={PHASE_COLORS[w.phase]} opacity="0.22" />
             {w.hoursDone > 0 && <rect x={x + bw * 0.28} y={y(w.hoursDone)} width={bw * 0.44} height={H - B - y(w.hoursDone)} rx="3" fill={PHASE_COLORS[w.phase]} />}
-            {w.current && <rect x={x + 2} y={T - 6} width={bw - 4} height={H - B - T + 10} rx="6" fill="none" stroke="var(--accent)" strokeWidth="1.5" />}
+            {w.current && <rect x={x + 2} y={T - 6} width={bw - 4} height={H - B - T + 10} rx="6" fill="none" stroke="var(--muted)" strokeWidth="1.5" />}
             <text x={x + bw / 2} y={H - 18} textAnchor="middle" className="axis" fontWeight={w.current ? 700 : 400}>S{w.n}</text>
             <text x={x + bw / 2} y={H - 5} textAnchor="middle" className="axis">{ddmm(w.start)}</text>
             <title>{`S${w.n} ${w.phase} : ${fmtH(w.hoursDone)} / ${fmtH(w.plannedMin / 60)}`}</title>
@@ -125,7 +125,7 @@ export function RouteMap({ coords, height = 220 }) {
   const [sl, sg] = coords[0], [el, eg] = coords[coords.length - 1]
   return (
     <svg viewBox={`0 0 ${W} ${H}`} className="chart map">
-      <path d={d} fill="none" stroke="var(--accent)" strokeWidth="3" strokeLinejoin="round" strokeLinecap="round" />
+      <path d={d} fill="none" stroke="var(--text)" strokeWidth="3" strokeLinejoin="round" strokeLinecap="round" />
       <circle cx={ox + (sg - minLng) * k * s} cy={oy + (maxLat - sl) * s} r="6" fill="#3fbf7f" />
       <circle cx={ox + (eg - minLng) * k * s} cy={oy + (maxLat - el) * s} r="6" fill="#e5484d" />
     </svg>

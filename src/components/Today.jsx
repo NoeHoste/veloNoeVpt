@@ -12,6 +12,33 @@ import { nextRace, paceRange } from '../lib/goals'
 import { adaptNote } from '../lib/adapt'
 import { FORM_STATE } from '../lib/load'
 import Tile from './Tile'
+import { recovery, recoveryAdvice, RECOVERY_STATE } from '../lib/intervals'
+
+// Récupération de la nuit (Intervals.icu) : seulement si l'utilisateur l'a connecté
+export function RecoveryCard({ wellness, date, sessions, goTo }) {
+  const r = recovery(wellness, date)
+  if (r.none) return (
+    <section className="card">
+      <div className="sec-head"><h2>Récupération</h2><span className="status muted">Pas de données</span></div>
+      <p className="foot-note">Rien reçu pour cette nuit{r.last ? ` (dernières données le ${ddmm(r.last)})` : ''}. Synchronise ta montre avec son app, puis Intervals.icu fait le reste.</p>
+    </section>
+  )
+  const st = RECOVERY_STATE[r.state]
+  const diff = (v, b, u) => (v && b ? `${v - b > 0 ? '+' : ''}${v - b}\u00a0${u} vs moy. 7\u00a0j` : null)
+  return (
+    <section className="card">
+      <div className="sec-head"><h2>Récupération</h2>{st && <span className="status" style={{ color: st[1] }}>{st[0]}</span>}</div>
+      <div className="tiles four">
+        <Tile label="Sommeil" value={r.sleep ? fmtMin(r.sleep) : '—'} sub={r.sleepScore ? `score ${Math.round(r.sleepScore)}` : r.sleepBase ? `moy. ${fmtMin(r.sleepBase)}` : 'non mesuré'} />
+        <Tile label="VFC" value={r.hrv ? Math.round(r.hrv) : '—'} unit={r.hrv ? '\u00a0ms' : ''} sub={diff(r.hrv && Math.round(r.hrv), r.hrvBase, 'ms') || 'non mesurée'} />
+        <Tile label="FC au repos" value={r.rhr || '—'} unit={r.rhr ? '\u00a0bpm' : ''} sub={diff(r.rhr, r.rhrBase, 'bpm') || 'non mesurée'} />
+        {r.vo2max ? <Tile label="VO2max" value={Math.round(r.vo2max)} sub="condition physique" /> : <Tile label="Disponibilité" value={r.readiness ? Math.round(r.readiness) : '—'} sub={r.readiness ? 'sur 100' : 'non mesurée'} />}
+      </div>
+      {st && <p className="foot-note">{recoveryAdvice(r, sessions)}</p>}
+      {goTo && <button className="link small" onClick={() => goTo('profile')}>Voir l'évolution ›</button>}
+    </section>
+  )
+}
 
 const nf = (v) => Math.round(v).toLocaleString('fr-BE')
 
@@ -41,7 +68,7 @@ function HeroSession({ s, onOpen, group, zones, pzones, all }) {
   )
 }
 
-export default function Today({ stats, plan, setup, activities, excluded, onOpen, onOpenActivity, goTo, onCreate, onUndoAdapt }) {
+export default function Today({ wellness, stats, plan, setup, activities, excluded, onOpen, onOpenActivity, goTo, onCreate, onUndoAdapt }) {
   const t = stats.today
   const todays = stats.sessions.filter((s) => s.date === t)
   const next = stats.sessions.find((s) => s.date > t)
@@ -95,7 +122,7 @@ export default function Today({ stats, plan, setup, activities, excluded, onOpen
       })()}
 
       {!stats.started && plan.start && (
-        <section className="card accent-card">
+        <section className="card">
           <div className="eyebrow">Ton plan commence</div>
           <div className="big-num">{dayLong(plan.start)}</div>
           <p className="muted small">Dans {diffDays(t, plan.start)} jour{diffDays(t, plan.start) > 1 ? 's' : ''}. En attendant, regarde ta première semaine dans le calendrier.</p>
@@ -103,12 +130,14 @@ export default function Today({ stats, plan, setup, activities, excluded, onOpen
         </section>
       )}
       {stats.finished && (
-        <section className="card accent-card">
+        <section className="card">
           <div className="eyebrow">Plan terminé</div>
-          <p>{stats.sessionsDone} séances faites sur {stats.sessions.length}. Tu peux créer un nouveau plan depuis ton profil.</p>
+          <p>{stats.sessionsDone} séances faites sur {stats.sessions.length}. Tu peux créer un nouveau plan depuis ton tableau de bord.</p>
           <button className="btn small" onClick={() => goTo('profile')}>Nouveau plan</button>
         </section>
       )}
+
+      {wellness && <RecoveryCard wellness={wellness} date={t} sessions={todays} goTo={goTo} />}
 
       {stats.started && !stats.finished && (
         todays.length ? (
@@ -131,7 +160,7 @@ export default function Today({ stats, plan, setup, activities, excluded, onOpen
           <section className="card">
             <div className="sec-head"><h2>Forme et fatigue</h2><span className="status" style={{ color: st[1] }}>{st[0]}</span></div>
             <div className="tiles three">
-              <Tile label="Forme" value={f.ctl} sub="charge sur 6 sem." c="var(--accent)" />
+              <Tile label="Forme" value={f.ctl} sub="charge sur 6 sem." c="var(--text)" />
               <Tile label="Fatigue" value={f.atl} sub="charge sur 7 j" c="var(--warn)" />
               <Tile label="Fraîcheur" value={(f.tsb > 0 ? '+' : '') + f.tsb} sub="forme − fatigue" c={st[1]} />
             </div>

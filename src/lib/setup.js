@@ -23,7 +23,9 @@ export const DEFAULT_SETUP = {
 export const getSetup = () => {
   const s = load('setup', null)
   if (!s) return { ...DEFAULT_SETUP }
-  return { ...DEFAULT_SETUP, ...s, goals: migrateGoals(s), days: { ...DEFAULT_SETUP.days, ...s.days }, gym: { ...DEFAULT_SETUP.gym, ...s.gym }, goal: { ...DEFAULT_SETUP.goal, ...s.goal }, fuel: { ...DEFAULT_SETUP.fuel, ...s.fuel, items: { ...DEFAULT_SETUP.fuel.items, ...s.fuel?.items } } }
+  // jours par sport toujours recalculés depuis les dispos (la répartition peut avoir changé depuis l'enregistrement)
+  const days = s.avail?.length && s.freq ? spreadDays(s.sports || [], s.avail, s.freq, s.pref) : { ...DEFAULT_SETUP.days, ...s.days }
+  return { ...DEFAULT_SETUP, ...s, goals: migrateGoals(s), days, gym: { ...DEFAULT_SETUP.gym, ...s.gym }, goal: { ...DEFAULT_SETUP.goal, ...s.goal }, fuel: { ...DEFAULT_SETUP.fuel, ...s.fuel, items: { ...DEFAULT_SETUP.fuel.items, ...s.fuel?.items } } }
 }
 export const saveSetup = (s) => save('setup', s)
 
@@ -51,34 +53,50 @@ export function fuelProducts(setup) {
 // ---------- Jours disponibles ----------
 // setup.avail : jours où l'on PEUT s'entraîner (1 = lundi … 7 = dimanche) ; setup.freq : séances par semaine par sport.
 // setup.availWeeks[lundi] : jours dispo d'une semaine précise (« Mes dispos cette semaine »).
+// setup.pref[sport] : jours préférés (facultatif) pour un sport, posés en premier s'ils sont dispo.
 // setup.days (jours par sport) reste la sortie utilisée par le générateur : elle est recalculée par spreadDays.
 export const availOf = (s) => (s.avail?.length ? s.avail : [...new Set(Object.values(s.days || {}).flat())].sort())
 export const freqOf = (s, sp) => s.freq?.[sp] ?? (s.days?.[sp] || []).length
 
-// Répartit les séances de chaque sport dans les jours dispo : sports d'endurance d'abord (le plus de séances
-// en premier), une 1re séance le week-end si possible (sortie longue), puis les jours les moins chargés,
-// en évitant deux jours de suite du même sport ; au plus 2 sports par jour (3 si vraiment nécessaire).
-export function spreadDays(sports, avail, freq) {
+// Répartit les séances de chaque sport dans les jours dispo, en deux passes :
+// 1) les jours préférés de chaque sport (pref[sport], seulement parmi les dispo) sont posés d'abord ;
+// 2) les autres séances vont en priorité sur les jours encore vides, puis les moins chargés, en étalant
+//    chaque sport dans la semaine (éviter deux jours de suite) ; une 1re séance d'endurance le week-end
+//    si possible (sortie longue) ; au plus 2 sports par jour (3 si vraiment nécessaire).
+export const prefOf = (s, sp, avail = availOf(s)) => (s.pref?.[sp] || []).filter((d) => avail.includes(d))
+export function spreadDays(sports, avail, freq, pref = {}) {
   const days = { bike: [], run: [], swim: [], gym: [] }
   if (!avail.length) return days
-  const load = {}, order = [...sports].sort((a, b) => (a === 'gym') - (b === 'gym') || (freq[b] || 0) - (freq[a] || 0))
+  const load = {}
+  const order = [...sports].sort((a, b) => (a === 'gym') - (b === 'gym') || (freq[b] || 0) - (freq[a] || 0))
   const total = sports.reduce((t, sp) => t + Math.min(freq[sp] || 0, avail.length), 0)
   const perDay = Math.max(2, Math.ceil(total / avail.length))
+  const nOf = (sp) => Math.min(freq[sp] || 0, avail.length)
+  const pick = (sp, cands) => {
+    let best = null, bp = Infinity
+    cands.forEach((d) => {
+      if (days[sp].includes(d)) return
+      const near = days[sp].filter((x) => Math.abs(x - d) === 1 || Math.abs(x - d) === 6).length
+      // écart avec les jours déjà pris par ce sport : on étale dans la semaine
+      const gap = days[sp].length ? Math.min(...days[sp].map((x) => Math.min(Math.abs(x - d), 7 - Math.abs(x - d)))) : 3
+      // un jour vide passe avant tout le reste
+      let p = (load[d] || 0) * 6 + near * 2 - gap
+      if (!days[sp].length && sp !== 'gym' && d >= 6) p -= 3
+      if (p < bp) { bp = p; best = d }
+    })
+    if (best != null) { days[sp].push(best); load[best] = (load[best] || 0) + 1 }
+    return best
+  }
+  // 1) jours préférés (s'il y en a plus que de séances, on en garde des bien répartis)
   order.forEach((sp) => {
-    const n = Math.min(freq[sp] || 0, avail.length)
-    for (let k = 0; k < n; k++) {
-      let best = null, bp = Infinity
-      avail.forEach((d) => {
-        if (days[sp].includes(d) || (load[d] || 0) >= perDay) return
-        const near = days[sp].filter((x) => Math.abs(x - d) === 1 || Math.abs(x - d) === 6).length
-        // écart avec les jours déjà pris par ce sport : on étale dans la semaine
-        const gap = days[sp].length ? Math.min(...days[sp].map((x) => Math.min(Math.abs(x - d), 7 - Math.abs(x - d)))) : 3
-        let p = (load[d] || 0) * 4 + near * 3 - gap
-        if (k === 0 && sp !== 'gym' && d >= 6) p -= 3
-        if (p < bp) { bp = p; best = d }
-      })
-      if (best == null) break
-      days[sp].push(best); load[best] = (load[best] || 0) + 1
+    const want = (pref[sp] || []).filter((d) => avail.includes(d))
+    for (let k = 0; k < Math.min(nOf(sp), want.length); k++) pick(sp, want)
+  })
+  // 2) le reste
+  order.forEach((sp) => {
+    while (days[sp].length < nOf(sp)) {
+      const free = avail.filter((d) => (load[d] || 0) < perDay)
+      if (pick(sp, free.length ? free : avail) == null) break
     }
     days[sp].sort()
   })
@@ -90,5 +108,5 @@ export function weekDays(s, monday) {
   const w = monday && s.availWeeks?.[monday]
   if (!w) return s.days
   const freq = Object.fromEntries(s.sports.map((sp) => [sp, freqOf(s, sp)]))
-  return spreadDays(s.sports, w, freq)
+  return spreadDays(s.sports, w, freq, s.pref)
 }

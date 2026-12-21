@@ -149,3 +149,18 @@ Bornée entre 2 et 9,5.
 - **Ressenti** : RPE ≥ 6 sur une séance facile → signe de fatigue ; RPE ≤ 5 sur une séance dure → de la marge.
 - **Progrès** : efficacité aérobie (`efFor` : watts ou vitesse par battement) comparée à la médiane des sorties vélo comparables des 90 derniers jours (même FC ± 8 bpm, même type intérieur/extérieur, au moins 3) ; puissance ou FC des blocs vs la dernière séance du même type.
 - **Prochaine fois** : la séance de demain (repas riche en glucides et coucher tôt si elle est dure) et la récup (25–30 g de protéines + glucides après ≥ 1 h 30 ou une séance dure).
+
+## Récupération (Intervals.icu)
+
+Source : Intervals.icu, qui reçoit les données de la montre (COROS, Garmin, Polar…). L'utilisateur colle sa clé API dans le tableau de bord (`intervals.key`, uniquement dans le `localStorage`). L'app appelle `GET https://intervals.icu/api/v1/athlete/0/wellness?oldest=…&newest=…` (Basic auth `API_KEY` + clé, athlète `0` = celui de la clé) au plus une fois toutes les 30 min, sur les 60 derniers jours (`lib/intervals.js`, `syncWellness`). L'API accepte les appels depuis le navigateur (CORS), il n'y a pas besoin de serveur.
+
+Champs gardés par jour (`wellness`) : `sleep` (min, depuis `sleepSecs`), `sleepScore`, `sleepQuality`, `hrv` (ms), `rhr` (`restingHR`), `sleepHr`, `readiness`, `vo2max`, `weight`, `steps`.
+
+Verdict du jour (`recovery`) :
+- VFC basse : sous la moyenne des 7 jours d'avant de plus de max(0,75 × écart-type sur 30 jours, 7 %) ;
+- FC au repos haute : au moins +5 bpm sur la moyenne des 7 jours d'avant ;
+- nuit courte : moins de 6 h, ou score de sommeil sous 60.
+
+0 signal → « Bien récupéré », 1 → « Récup moyenne », 2 ou plus → « Fatigue ». Le conseil (`recoveryAdvice`) dépend aussi de la séance du jour : si elle est dure ou longue, on propose de l'alléger ou de la passer en endurance quand la fatigue est là. Les moyennes demandent au moins 3 jours de données.
+
+Sans clé : rien dans Aujourd'hui ; le tableau de bord affiche « données non disponibles » avec un lien pour connecter. Avec une clé mais rien pour la nuit : « Pas de données » et la date des dernières.

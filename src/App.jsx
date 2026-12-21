@@ -15,6 +15,7 @@ import { load, save, remove } from './lib/storage'
 import { getSetup, saveSetup } from './lib/setup'
 import { getPlan, setPlan as storePlan } from './lib/planStore'
 import { generatePlan } from './lib/planGen'
+import { getWellness, getIcuKey, syncWellness, wellnessAt } from './lib/intervals'
 import { DEFAULT_FCS, DEFAULT_FCMAX, fcsRunOf } from './data/sports'
 
 const Icon = ({ d }) => <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">{d}</svg>
@@ -23,7 +24,7 @@ const ICONS = {
   cal: <Icon d={<><rect x="3.5" y="5" width="17" height="15" rx="3" /><path d="M3.5 10h17M8 3v4M16 3v4" /></>} />,
   food: <Icon d={<><path d="M7 3v8M4.5 3v5a2.5 2.5 0 0 0 5 0V3M7 11v10" /><path d="M17 21V3c-2.2 1.2-3.5 3.6-3.5 7v3H17" /></>} />,
   acts: <Icon d={<path d="M3 12h4l3-7 4 14 3-7h4" />} />,
-  profile: <Icon d={<><circle cx="12" cy="8" r="4" /><path d="M4 21c1.2-4 4.4-6 8-6s6.8 2 8 6" /></>} />
+  profile: <Icon d={<><rect x="3.5" y="3.5" width="7" height="9" rx="2" /><rect x="13.5" y="3.5" width="7" height="5" rx="2" /><rect x="13.5" y="11.5" width="7" height="9" rx="2" /><rect x="3.5" y="15.5" width="7" height="5" rx="2" /></>} />
 }
 
 export default function App() {
@@ -48,6 +49,8 @@ export default function App() {
   const histBusy = useRef(false)
   const [measures, setMeasures] = useState(getMeasures)
   const measBusy = useRef(false)
+  const [wellness, setWellness] = useState(getWellness) // sommeil, VFC, FC repos par date (Intervals.icu)
+  const [icu, setIcu] = useState(() => ({ on: !!getIcuKey(), at: wellnessAt(), busy: false, error: '' }))
 
   const goTo = (t) => { setTab(t); history.replaceState(null, '', '#' + t); window.scrollTo(0, 0) }
   const setExcluded = (x) => { setExcludedState(x); save('excluded', x) }
@@ -82,6 +85,15 @@ export default function App() {
     } finally { setSyncing(false) }
   }, [fillHists])
 
+  // Intervals.icu : au plus un appel toutes les 30 min (force : bouton Synchroniser ou nouvelle clé)
+  const syncIcu = useCallback(async (force = false) => {
+    if (!getIcuKey()) { setIcu({ on: false, at: null, busy: false, error: '' }); setWellness({}); return }
+    setIcu((x) => ({ ...x, on: true, busy: true, error: '' }))
+    try { const w = await syncWellness(force); if (w) setWellness(w); setIcu({ on: true, at: wellnessAt(), busy: false, error: '' }) }
+    catch (e) { setIcu((x) => ({ ...x, busy: false, error: e.message })) }
+  }, [])
+  useEffect(() => { syncIcu(false) }, [syncIcu])
+
   useEffect(() => {
     handleRedirect()
       .then((ath) => { if (ath) { setAthlete(ath); setConnected(true); return sync(true) } return sync(false) })
@@ -89,8 +101,8 @@ export default function App() {
   }, [sync])
 
   useEffect(() => {
-    const onVis = () => { if (document.visibilityState === 'visible' && Date.now() - load('strava.lastSync', 0) > 60_000) sync(false) }
-    const id = setInterval(() => document.visibilityState === 'visible' && sync(false), 5 * 60_000)
+    const onVis = () => { if (document.visibilityState !== 'visible') return; if (Date.now() - load('strava.lastSync', 0) > 60_000) sync(false); syncIcu(false) }
+    const id = setInterval(() => { if (document.visibilityState === 'visible') { sync(false); syncIcu(false) } }, 5 * 60_000)
     document.addEventListener('visibilitychange', onVis)
     const on = () => { setOnline(true); sync(false) }, off = () => setOnline(false)
     window.addEventListener('online', on); window.addEventListener('offline', off)
@@ -99,7 +111,7 @@ export default function App() {
     const bip = (e) => { e.preventDefault(); setInstallPrompt(e) }
     window.addEventListener('beforeinstallprompt', bip)
     return () => { clearInterval(id); window.removeEventListener('hashchange', onHash); document.removeEventListener('visibilitychange', onVis); window.removeEventListener('online', on); window.removeEventListener('offline', off); window.removeEventListener('beforeinstallprompt', bip) }
-  }, [sync])
+  }, [sync, syncIcu])
 
   const stats = useMemo(() => computeStats({ activities, excluded, hists, fcs: settings.fcs || DEFAULT_FCS, fcsRun: fcsRunOf(settings), ftp: settings.ftp, power: settings.basis === 'power', plan, fcmax: settings.fcmax, restHr: settings.restHr, sex: load('nutri.profile', {})?.sex }), [activities, excluded, hists, settings.fcs, settings.fcsRun, settings.ftp, settings.basis, settings.fcmax, settings.restHr, plan])
   const install = async () => { if (!installPrompt) return; installPrompt.prompt(); await installPrompt.userChoice; setInstallPrompt(null) }
@@ -128,7 +140,7 @@ export default function App() {
     )
   }
 
-  const tabs = [['home', 'Aujourd\'hui'], ['cal', 'Calendrier'], setup.nutrition && ['food', 'Nutrition'], ['acts', 'Activités'], ['profile', 'Profil']].filter(Boolean)
+  const tabs = [['home', 'Aujourd\'hui'], ['cal', 'Calendrier'], setup.nutrition && ['food', 'Nutrition'], ['acts', 'Activités'], ['profile', 'Dashboard']].filter(Boolean)
   const cur = tabs.some(([k]) => k === tab) ? tab : 'home'
   const openSession = (s, list) => setSheet({ id: s.id, ids: (list || [s]).map((x) => x.id) })
   const sheetSession = sheet && stats.sessions.find((x) => x.id === sheet.id)
@@ -146,13 +158,13 @@ export default function App() {
       {error && <div className="alert danger banner" onClick={() => setError('')}>{error}</div>}
 
       <main>
-        {cur === 'home' && <Today onUndoAdapt={(m) => changePlan(undoAdapt(plan, m))} stats={stats} plan={plan} setup={setup} activities={activities} excluded={excluded} onOpen={openSession} onCreate={(date) => setCustom({ date })} onOpenActivity={setOpen} goTo={goTo} />}
+        {cur === 'home' && <Today wellness={icu.on ? wellness : null} onUndoAdapt={(m) => changePlan(undoAdapt(plan, m))} stats={stats} plan={plan} setup={setup} activities={activities} excluded={excluded} onOpen={openSession} onCreate={(date) => setCustom({ date })} onOpenActivity={setOpen} goTo={goTo} />}
         {cur === 'cal' && <CalendarView stats={stats} plan={plan} onOpen={openSession} onCreate={(date) => setCustom({ date })} onOpenActivity={setOpen} setup={setup} onSetup={(x) => { saveSetup(x); setSetupState(x) }} onPlan={changePlan} />}
         {cur === 'acts' && <Activities activities={activities} excluded={excluded} setExcluded={setExcluded} onOpen={setOpen} connected={connected && activities.length > 0} goTo={goTo}
           onSync={() => sync(false)} syncing={syncing} lastSync={lastSync} />}
         {cur === 'food' && <Nutrition stats={stats} activities={activities} excluded={excluded} onEditProfile={() => editPlan('body')} />}
         {cur === 'profile' && <Profile measures={measures} setup={setup} plan={plan} week={stats.curWeek} connected={connected} athlete={athlete} activities={activities} onSync={sync} syncing={syncing} lastSync={lastSync} installPrompt={installPrompt} onInstall={install} settings={settings} setSettings={setSettings} zones={stats.zones}
-          onEditPlan={editPlan} onToggleNutrition={toggleNutrition} onReset={reset} />}
+          onEditPlan={editPlan} onToggleNutrition={toggleNutrition} onReset={reset} stats={stats} wellness={wellness} icu={icu} onIcuSync={syncIcu} />}
       </main>
 
       {sheetSession && (

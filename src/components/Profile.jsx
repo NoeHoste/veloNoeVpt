@@ -14,6 +14,93 @@ import { estimateFtp } from '../lib/level'
 import { ftpFromCurve } from '../lib/measures'
 import { addDays, todayISO } from '../lib/dates'
 import { goalOf, goalTitle, mainRace } from '../lib/goals'
+import { getIcuKey, setIcuKey, series } from '../lib/intervals'
+import { FORM_STATE } from '../lib/load'
+
+// Mini-graphique en barres des 14 derniers jours (le dernier jour plus marqué)
+function Spark({ values, label, fmt }) {
+  const v = values.filter((x) => x != null)
+  if (v.length < 2) return null
+  const max = Math.max(...v), min = Math.min(...v), lo = Math.max(0, max > min ? min - (max - min) * 0.6 : min * 0.8)
+  const avg = v.reduce((s, x) => s + x, 0) / v.length
+  return (
+    <div className="spark">
+      <div className="spark-head"><span>{label}</span><b>{fmt(avg)}<small> moy. 14 j</small></b></div>
+      <div className="spark-bars">
+        {values.map((x, i) => <i key={i} className={i === values.length - 1 ? 'last' : ''} style={{ height: x == null ? 0 : `${Math.max(8, ((x - lo) / (max - lo || 1)) * 100)}%` }} />)}
+      </div>
+    </div>
+  )
+}
+
+// Intervals.icu : clé API pour le sommeil, la VFC et la FC au repos de la montre
+function IcuSettings({ icu, onSync }) {
+  const [k, setK] = useState(getIcuKey())
+  const [show, setShow] = useState(false)
+  const connect = () => { setIcuKey(k); onSync(true) }
+  return (
+    <section className="card">
+      <div className="sec-head"><h2>Intervals.icu</h2>{icu.on ? <span className={'status ' + (icu.error ? 'bad' : 'ok')}>{icu.error ? 'Erreur' : 'Connecté'}</span> : <span className="status muted">Optionnel</span>}</div>
+      {icu.on ? (
+        <>
+          <div className="srow info-row">
+            <span className="srow-icon"><Ico n="heart" size={19} /></span>
+            <span className="srow-main"><b>Sommeil, VFC, FC au repos</b><span className="srow-meta">{icu.at ? `Synchro ${new Date(icu.at).toLocaleTimeString('fr-BE', { hour: '2-digit', minute: '2-digit' })}` : 'Pas encore synchronisé'}</span></span>
+          </div>
+          {icu.error && <p className="alert danger">{icu.error}</p>}
+          <div className="btn-row"><button className="btn ghost small wide" onClick={() => onSync(true)} disabled={icu.busy}><Ico n="sync" size={16} />{icu.busy ? 'Synchro…' : 'Synchroniser'}</button></div>
+          <div className="slist">
+            <MenuRow icon="close" title="Déconnecter Intervals.icu" sub="Les données de récupération sont effacées de cet appareil" danger onClick={() => { setIcuKey(''); setK(''); onSync() }} />
+          </div>
+        </>
+      ) : (
+        <>
+          <div className="slist steps-list">
+            <InfoRow n="1" title="Crée un compte gratuit" sub={<>Sur <a href="https://intervals.icu" target="_blank" rel="noreferrer">intervals.icu</a>, puis connecte ta montre (COROS, Garmin, Polar…)</>} />
+            <InfoRow n="2" title="Copie ta clé API" sub="Settings → Developer Settings → API Key" />
+            <InfoRow n="3" title="Colle-la ici" sub="Elle reste uniquement sur cet appareil" />
+          </div>
+          <div className="calc-input">
+            <input type={show ? 'text' : 'password'} value={k} onChange={(e) => setK(e.target.value)} placeholder="Clé API" autoComplete="off" />
+            <button className="icon-btn" onClick={() => setShow(!show)} aria-label={show ? 'Masquer la clé' : 'Afficher la clé'}><Ico n={show ? 'eyeOff' : 'eye'} /></button>
+          </div>
+          <button className="btn ghost" style={{ width: '100%' }} disabled={!k.trim()} onClick={connect}>Connecter</button>
+          <p className="foot-note">Tu verras ta récupération de la nuit dans Aujourd'hui. Sans connexion, rien ne s'affiche.</p>
+        </>
+      )}
+    </section>
+  )
+}
+
+// Ma forme : récupération (Intervals.icu) et forme / fatigue (Strava), sur 14 jours
+function HealthSection({ wellness, icu, form, goConnect }) {
+  const has = icu.on && Object.keys(wellness).length > 0
+  const s = (k) => series(wellness, k)
+  const last = (k) => { const v = s(k).filter((x) => x != null); return v[v.length - 1] }
+  const st = form?.has && FORM_STATE[form.state]
+  return (
+    <section className="card" id="dash-health">
+      <div className="sec-head"><h2>Ma forme</h2>{has && <span className="muted small">14 derniers jours</span>}</div>
+      {st && form.ctl >= 5 && (
+        <div className="tiles three">
+          <Tile label="Forme" value={form.ctl} sub="charge 6 sem." />
+          <Tile label="Fatigue" value={form.atl} sub="charge 7 j" />
+          <Tile label="Fraîcheur" value={(form.tsb > 0 ? '+' : '') + form.tsb} sub={st[0]} />
+        </div>
+      )}
+      {has ? (
+        <div className="spark-grid">
+          <Spark label="Sommeil" values={s('sleep')} fmt={(v) => fmtMin(Math.round(v))} />
+          <Spark label="VFC" values={s('hrv')} fmt={(v) => `${Math.round(v)}\u00a0ms`} />
+          <Spark label="FC au repos" values={s('rhr')} fmt={(v) => `${Math.round(v)}\u00a0bpm`} />
+          {last('vo2max') ? <Spark label="VO2max" values={s('vo2max')} fmt={(v) => Math.round(v)} /> : <Spark label="Pas" values={s('steps')} fmt={(v) => Math.round(v).toLocaleString('fr-BE')} />}
+        </div>
+      ) : (
+        <p className="empty-line">{icu.on ? 'Pas encore de données de récupération.' : <>Sommeil, VFC et FC au repos : données non disponibles. <button className="link small" onClick={goConnect}>Connecter Intervals.icu</button></>}</p>
+      )}
+    </section>
+  )
+}
 
 function AiSettings() {
   const [k, setK] = useState(getAiKey())
@@ -79,7 +166,7 @@ function exportICS(plan, setup) {
   downloadFile('mon-plan.ics', ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//PlanSport//FR', 'CALSCALE:GREGORIAN', ...ev, 'END:VCALENDAR'].join('\r\n'), 'text/calendar')
 }
 
-export default function Profile({ measures, setup, plan, week, connected, athlete, activities, onSync, syncing, lastSync, installPrompt, onInstall, settings, setSettings, zones, onEditPlan, onToggleNutrition, onReset }) {
+export default function Profile({ stats, wellness = {}, icu = {}, onIcuSync, measures, setup, plan, week, connected, athlete, activities, onSync, syncing, lastSync, installPrompt, onInstall, settings, setSettings, zones, onEditPlan, onToggleNutrition, onReset }) {
   const [cfg, setCfg] = useState(getConfig())
   const [manual, setManual] = useState('')
   const ready = cfg.clientId && cfg.clientSecret
@@ -90,16 +177,27 @@ export default function Profile({ measures, setup, plan, week, connected, athlet
   }, [activities, measures])
   const race = mainRace(setup, addDays(plan.start, -1))
   const perWeek = setup.sports.reduce((n, sp) => n + freqOf(setup, sp), 0)
+  const go = (id) => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
 
   return (
     <div className="stack">
       <div className="page-head">
         <div>
-          <div className="muted small">{connected && athlete ? `${athlete.firstname || ''} ${athlete.lastname || ''}`.trim() : 'Réglages'}</div>
-          <h1>Profil</h1>
+          <div className="muted small">{connected && athlete ? `${athlete.firstname || ''} ${athlete.lastname || ''}`.trim() : 'Mon espace'}</div>
+          <h1>Tableau de bord</h1>
         </div>
         {week && <span className="phase-tag" style={{ '--c': PHASES[week.phase]?.color }}>S{week.n} · {week.phase}</span>}
       </div>
+
+      <nav className="chip-row dash-nav">
+        {[['dash-health', 'Ma forme'], ['dash-plan', 'Mon plan'], ['dash-hr', 'Cardio'], ['dash-food', 'Nutrition'], ['dash-links', 'Connexions'], ['dash-app', "L'app"]].map(([id, l]) => (
+          <button key={id} className="chip" onClick={() => go(id)}>{l}</button>
+        ))}
+      </nav>
+
+      <HealthSection wellness={wellness} icu={icu} form={stats?.form} goConnect={() => go('dash-icu')} />
+
+      <h2 className="dash-title" id="dash-plan">Mon plan</h2>
 
       <section className="hero-s" style={{ '--c': PHASES[week?.phase]?.color || SPORTS[setup.sports[0]]?.color }}>
         <button className="hero-s-main" onClick={() => onEditPlan('overview')}>
@@ -120,6 +218,7 @@ export default function Profile({ measures, setup, plan, week, connected, athlet
       </section>
 
 
+      <h2 className="dash-title" id="dash-hr">Cardio et zones</h2>
       <section className="card">
         <div className="sec-head"><h2>Mes repères</h2></div>
         <div className="tiles two">
@@ -147,15 +246,18 @@ export default function Profile({ measures, setup, plan, week, connected, athlet
         )}
       </section>
 
+      <h2 className="dash-title" id="dash-food">Nutrition</h2>
       <section className="card">
-        <div className="sec-head"><h2>Nutrition</h2></div>
+        <div className="sec-head"><h2>Suivi nutrition</h2></div>
         <label className="srow info-row toggle-row" style={{ '--c': 'var(--ok)' }}>
           <span className="srow-icon"><Ico n="bowl" size={19} /></span>
           <span className="srow-main"><b>Onglet Nutrition</b><span className="srow-meta">{setup.nutrition ? 'Calories et macros calées sur tes séances, journal et portions' : 'Active-le pour tes objectifs caloriques jour par jour'}</span></span>
           <span className="switch"><input type="checkbox" checked={!!setup.nutrition} onChange={(e) => onToggleNutrition(e.target.checked)} /><i /></span>
         </label>
       </section>
+      {setup.nutrition && <AiSettings />}
 
+      <h2 className="dash-title" id="dash-links">Connexions</h2>
       <section className="card">
         <div className="sec-head"><h2>Strava</h2>{connected ? <span className="status ok">Connecté</span> : <span className="status muted">Non connecté</span>}</div>
         {connected ? (
@@ -165,7 +267,7 @@ export default function Profile({ measures, setup, plan, week, connected, athlet
               <span className="srow-main"><b>{athlete ? `${athlete.firstname} ${athlete.lastname}` : 'Compte connecté'}</b><span className="srow-meta">{activities.length} activités · synchro {lastSync ? new Date(lastSync).toLocaleTimeString('fr-BE', { hour: '2-digit', minute: '2-digit' }) : '—'}</span></span>
             </div>
             <div className="btn-row">
-              <button className="btn small wide" onClick={() => onSync(false)} disabled={syncing}><Ico n="sync" size={16} />{syncing ? 'Synchro…' : 'Synchroniser'}</button>
+              <button className="btn ghost small wide" onClick={() => onSync(false)} disabled={syncing}><Ico n="sync" size={16} />{syncing ? 'Synchro…' : 'Synchroniser'}</button>
               <button className="btn ghost small wide" onClick={() => onSync(true)} disabled={syncing}>Tout resynchroniser</button>
             </div>
             <div className="slist">
@@ -194,8 +296,10 @@ export default function Profile({ measures, setup, plan, week, connected, athlet
         )}
       </section>
 
-      {setup.nutrition && <AiSettings />}
 
+      <div id="dash-icu"><IcuSettings icu={icu} onSync={onIcuSync} /></div>
+
+      <h2 className="dash-title" id="dash-app">L'app</h2>
       <section className="card">
         <div className="sec-head"><h2>L'app et mes données</h2></div>
         {installPrompt && <button className="btn" style={{ width: '100%' }} onClick={onInstall}>Installer l'app</button>}

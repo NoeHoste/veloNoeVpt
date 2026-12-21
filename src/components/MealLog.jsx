@@ -169,7 +169,7 @@ function Planner({ slot, target, onLog }) {
 
 // Couleur de chaque créneau (barre des lignes du journal et des idées de repas)
 export const SLOT_COLOR = { pdj: '#f2c14e', dej: '#3fcf8e', col: '#22c3d6', din: '#4f8cff', soir: '#b07cff' }
-export const MACROS = [['kcal', 'Calories', 'var(--accent)', ' kcal'], ['P', 'Protéines', '#5b8def', ' g'], ['C', 'Glucides', '#f08a24', ' g'], ['F', 'Lipides', '#e6c229', ' g']]
+export const MACROS = [['kcal', 'Calories', 'var(--text)', ' kcal'], ['P', 'Protéines', '#5b8def', ' g'], ['C', 'Glucides', '#f08a24', ' g'], ['F', 'Lipides', '#e6c229', ' g']]
 
 export default function MealLog({ n, slots, targets = {}, entries, recent, onAdd, onRemove }) {
   const [slot, setSlot] = useState(() => guessSlot(slots))

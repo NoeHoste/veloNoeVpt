@@ -186,7 +186,7 @@ export default function Nutrition({ stats, activities, excluded, onEditProfile }
             <>
               {n.pending && n.when === 'matin' && <TipRow c="var(--warn)" t="Séance le matin">{n.hard ? `Séance dure : une banane ou une tartine de confiture (~${nf(0.5 * n.w)} g de glucides) 30 à 60 min avant, puis le petit-déjeuner en récup.` : 'Endurance facile de moins de 1 h 15 : tu peux la faire à jeun de temps en temps ; sinon une banane avant. Le petit-déjeuner sert de récup.'}</TipRow>}
               {n.pending && n.when !== 'matin' && <TipRow c="var(--warn)" t="2–3 h avant">Repas riche en glucides (~{nf(1.5 * n.w)} g), peu de fibres et de gras.</TipRow>}
-              {n.bikeCarbs > 0 && <TipRow c="var(--accent)" t="Pendant">Suis le ravito de la séance ({n.bikeCarbs} g). Ne coupe jamais les glucides à l'effort, même en sèche.</TipRow>}
+              {n.bikeCarbs > 0 && <TipRow c="var(--text)" t="Pendant">Suis le ravito de la séance ({n.bikeCarbs} g). Ne coupe jamais les glucides à l'effort, même en sèche.</TipRow>}
               <TipRow c="var(--ok)" t="Dans l'heure après">{Math.round(0.3 * n.w)} g de protéines + {nf(1 * n.w)} g de glucides.</TipRow>
             </>
           ) : <TipRow c="var(--muted)" t="Jour sans endurance">Moins de glucides, protéines et légumes à chaque repas pour récupérer.</TipRow>}

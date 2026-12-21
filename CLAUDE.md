@@ -5,12 +5,12 @@ Ce fichier suffit pour comprendre le projet sans tout relire. Lis ensuite seulem
 ## En bref
 
 - **Quoi** : une PWA installable (React 18 + Vite 5 + vite-plugin-pwa) qui **génère un plan d'entraînement sur mesure** pour n'importe quel utilisateur : vélo, course à pied, natation et musculation, synchronisé avec **Strava**. On y trouve :
-  - un **onboarding** au premier lancement : sports → jours disponibles et séances par sport → split de muscu et séance jambes → **objectif par sport** et durée → glucides dispo et bidons → nutrition oui/non (+ profil) → Strava → niveau (+ chrono récent et allures en course) → résumé ;
+  - un **onboarding** au premier lancement : sports → jours disponibles et séances par sport (+ jours préférés facultatifs par sport) → split de muscu et séance jambes → **objectif par sport** et durée → glucides dispo et bidons → nutrition oui/non (+ profil) → Strava → niveau (+ chrono récent et allures en course) → résumé ;
   - un plan généré semaine par semaine (périodisation en blocs), visible dans un **calendrier** ; un clic sur un jour ou une séance ouvre la **fiche séance** (déroulé, zones, ravito calculé avec les produits de l'utilisateur), où l'on peut **modifier** (type + distance, le reste est recalculé), **décaler** ou **supprimer** la séance ;
   - une review notée /10 des séances vélo et course ;
   - un onglet Nutrition optionnel : calories et macros calées sur les séances du jour, eau, **journal des repas** (texte, photo, IA optionnelle), calculateur de portions, idées de repas, poids.
 - **En ligne** : https://noehoste.github.io/veloNoeVpt/. Le repo GitHub `NoeHoste/veloNoeVpt` est **public**.
-- **Pas de backend.** Tout tourne dans le navigateur. Toutes les données sont dans le `localStorage` (photos dans IndexedDB). Seule exception : l'analyse IA optionnelle appelle l'API Anthropic avec la clé de l'utilisateur.
+- **Pas de backend.** Tout tourne dans le navigateur. Toutes les données sont dans le `localStorage` (photos dans IndexedDB). Appels directs depuis le navigateur : Strava, l'API Anthropic (analyse IA optionnelle) et Intervals.icu (récupération optionnelle), chacun avec la clé de l'utilisateur.
 - **Limite connue** : sans backend, chaque utilisateur doit créer sa propre application API Strava (Client ID / Secret) pour se connecter.
 - **Langue** : interface, commentaires et commits en **français**, avec tutoiement. Nombres en `fr-BE`, dates en `JJ/MM`.
 - **Projet frère** : `planV-lo` (dossier voisin `../planVelo`). Seul `main.jsx` reste identique ; `reviewCore.js` et `Review.jsx` ont divergé (voir « Code partagé »).
@@ -55,6 +55,7 @@ npm run preview   # sert dist/
 ## Règles impératives (sécurité et vie privée)
 
 - Le **Client ID**, le **Client Secret** et les **jetons Strava** restent **uniquement dans le `localStorage`** de l'appareil. Ne les mets jamais dans le code, un `.env` commité ou un log.
+- Même règle pour la **clé Intervals.icu** (`intervals.key`).
 - Même règle pour la **clé API Anthropic** (`ai.key`) : saisie dans Réglages, gardée uniquement dans le `localStorage`, jamais dans le code ni dans un `.env`.
 - Le repo est public : **aucune donnée personnelle en dur** (poids, taille, âge, FC réelles, e-mail…). Le profil nutrition et les mesures vivent dans `localStorage`. Les seules valeurs par défaut sont `DEFAULT_FCS = 172` et `DEFAULT_FCMAX = 190` dans `data/sports.js`, remplacées par l'estimation Strava ou la saisie de l'utilisateur.
 - Commits : utilise l'adresse noreply GitHub déjà présente dans l'historique, jamais l'e-mail personnel :
@@ -82,7 +83,7 @@ src/data/
 src/lib/
   dates.js            helpers de dates (todayISO, addDays, mondayOf, nextMonday, weekday, formats)
   storage.js          load/save/remove (préfixe « velonoevpt. »), downloadFile
-  setup.js            réglages de l'onboarding (getSetup/saveSetup), fuelProducts, bottleCfg / ownedBottles / bottlesLabel, jours dispo (availOf, freqOf, spreadDays, weekDays)
+  setup.js            réglages de l'onboarding (getSetup/saveSetup), fuelProducts, bottleCfg / ownedBottles / bottlesLabel, jours dispo (availOf, freqOf, prefOf, spreadDays, weekDays)
   gpx.js              lecture d'un GPX (distance, D+ lissé à 3 m, nom) pour la séance perso
   planGen.js          LE générateur de plan (generatePlan, planRange, carbsFor, goalVolume)
   goals.js            objectifs par sport (GOAL_TYPES, goalOf, migrateGoals, raceList), allures VDOT (runContext, runPaces, raceTime), volumes de pointe, consignes muscu (gymRx)
@@ -98,6 +99,7 @@ src/lib/
   reviewSpec.js       ce que chaque séance attend (spec) + regroupement des activités du jour
   nutrition.js        besoins du jour (kcal, macros, eau), muscu, repas, poids
   portion.js, journal.js, photos.js, ai.js, aiKey.js   calculateur, journal, photos, IA
+  intervals.js        Intervals.icu : clé, synchro des données de récupération (`syncWellness`, 60 j, 30 min mini entre deux appels), verdict du jour (`recovery`, `recoveryAdvice`), séries 14 j (`series`)
 src/components/
   Onboarding.jsx      questionnaire (aussi utilisé pour « Modifier mon plan », à partir d'une étape)
   GoalPicker.jsx      bloc objectif d'un sport (GoalBlock, goalMissing) et allures de course + réalisme (RunPaces)
@@ -109,7 +111,7 @@ src/components/
   Fuel.jsx            bloc « 🍌 Ravito » d'une séance
   Activities.jsx      liste Strava (filtre par sport) + ActivityDetail
   Nutrition.jsx       onglet Nutrition (dont MealCalc), MealLog.jsx (journal)
-  Profile.jsx         plan, ravito, FC, nutrition on/off, Strava, clé IA, installation, exports, reset
+  Profile.jsx         onglet « Dashboard » (hash `profile`) : raccourcis vers les sections, Ma forme (forme / fatigue + sommeil, VFC, FC repos, VO2max sur 14 j), Mon plan, Cardio et zones, Nutrition (on/off, clé IA), Connexions (Strava, Intervals.icu), L'app (installation, exports, reset)
   Review.jsx          useReview, ReviewBody, ReviewCard, ReviewButton (bouton note → fiche plein écran), DayReviews
   Icons.jsx           icônes d'interface au trait (Ico) : pas d'emoji dans l'interface
   Tile.jsx            tuile chiffre + barre de progression (Nutrition, Profil)
@@ -127,6 +129,7 @@ Dépendances : React et `@anthropic-ai/sdk` (chargé seulement au moment d'une a
 
 ## Générateur de plan (`lib/planGen.js`)
 
+- **Jours** : `setup.avail` (jours dispo), `setup.freq[sport]` (séances / semaine) et, facultatif, `setup.pref[sport]` (jours préférés, seulement parmi les dispo ; sinon « le plan choisit »). `spreadDays(sports, avail, freq, pref)` en déduit `setup.days` en deux passes : 1) les jours préférés de tous les sports ; 2) les autres séances, d'abord sur les jours encore vides (charge ×6), puis en étalant chaque sport (éviter deux jours de suite) ; 1re séance d'endurance le week-end. `getSetup` recalcule toujours `days` depuis `avail` / `freq` / `pref`. Le générateur place ensuite les rôles (longue, qualité…) dans ces jours.
 - **Entrée** : le `setup` de l'onboarding : `{done, sports, days{bike,run,swim,gym: [1–7]}, gym{split, legs: yes|light|no, min}, goal{weeks}, goals{run, bike, swim, gym}, start, levels{sport: {n 1–4, source, weeklyMin, speed, pace, swimPace, longest, raceKm, raceTime…}}, fuel{items{id:{on,g}}, bottles{max, owned[{ml, n}]}, flasks{max, owned[{ml, n}]}}, nutrition}`.
 - **Objectifs par sport** (`lib/goals.js`, `setup.goals`, valeurs par défaut `DEFAULT_GOALS`) :
   - course : `race {km, time (s, facultatif), date, name}` · `start` (débuter : course/marche jusqu'à 30 min d'affilée) · `progress` · `health` ;
@@ -181,6 +184,8 @@ Dépendances : React et `@anthropic-ai/sdk` (chargé seulement au moment d'une a
 | `nutri.profile` | profil nutrition (poids, taille, âge, sexe, métier, objectif, rythme, collation) |
 | `nutri.weights`, `nutri.gym`, `nutri.calc`, `nutri.favs`, `nutri.log` | poids, muscu forcée par jour, calculateur, favoris, journal (180 j) |
 | `ai.key` | clé API Anthropic (secret : jamais ailleurs) |
+| `intervals.key` | clé API Intervals.icu (secret : jamais ailleurs) |
+| `wellness`, `wellness.at` | récupération par date `{sleep (min), sleepScore, sleepQuality, hrv, rhr, sleepHr, readiness, vo2max, weight, steps}` (60 j) et heure de la dernière synchro |
 | `measures` | `{runs: {id: {date, race, efforts[{m, s}]}}, rides: {id: {date, p5, p8, p20}}}` : meilleurs efforts et courbe de puissance (`lib/measures.js`, 9 appels Strava max, une fois par activité) |
 | `heat` | météo choisie à la main par date (`cool`, `mild`, `hot`, `vhot`) pour l'eau et le sodium du ravito ; passe devant la prévision |
 | `heat.temp` | prévision locale par date `{t (°C ressentis à l'heure habituelle de la séance), at}` (Open-Meteo, position demandée au clic, arrondie à ~1 km) |
@@ -275,11 +280,12 @@ Photos des repas : IndexedDB `velonoevpt-photos`. Les anciennes clés du plan 12
 - **Pas d'en-tête** : l'app n'a plus de barre du haut. La synchro Strava (bouton + heure de la dernière mise à jour) n'est que dans **Activités** (bouton « Synchroniser » dans l'en-tête de page) et dans Profil ; « Hors ligne » s'affiche en bandeau.
 - **Style commun des onglets** (calqué sur Aujourd'hui et Calendrier, 19/12/2026) : chaque onglet commence par un en-tête `page-head` (petite ligne grise, `h1`, pastille `phase-tag` ou bouton à droite), puis une grande carte en dégradé `hero-s` (`--c` = couleur), puis des `card` avec `sec-head` (titre + lien ou statut à droite). Les listes utilisent les lignes `srow` (barre de couleur, icône dans une pastille, chevron ou valeur `srow-val`) : séances, activités (groupées par semaine), conseils nutrition (`TipRow`), menu de Profil (`MenuRow`). La fiche activité reprend `ss-hero` / `ss-kpis` de la fiche séance.
   - **Dans les cartes**, mêmes briques partout : chiffres en tuiles `Tile` (`components/Tile.jsx` : libellé, valeur, barre de progression colorée ; grilles `tiles two|three|four`), listes en `srow` (repas du journal par créneau, portions du calculateur, réglages `InfoRow`/`MenuRow` du Profil, bascule Nutrition), sous-titres de groupe `group-head`, chips sur une seule ligne qui défile (`chip-row`), petits textes d'aide en `foot-note` (courts), vide en `empty-line`. Pas de tableau ni de longs paragraphes gris dans les onglets.
+- **Couleurs : règle 60-30-10** (21/12/2026). 60 % = le fond `--bg` ; 30 % = ses nuances (`--card`, `--card2`, `--sel` pour un élément sélectionné) ; 10 % = `--accent`, réservé au bouton principal (`.btn`, `.hero-s-cta`), à l'onglet actif et au jour J du calendrier. Test : en plissant les yeux, **une seule** chose doit ressortir par écran. Les sélections (jours, choix, chips, onglets de fiche) sont neutres (`--sel` ou inversées texte/fond), jamais en couleur de marque ni de sport. Les cartes du haut (`hero-s`, `ss-hero`) sont neutres ; la couleur du sport ne reste que sur les petites icônes (`.sp-ic`), les barres fines et les données (zones, graphiques, notes). **Pas de bordure ni de barre latérale colorée** (plus de `srow::before`, de `border-left` de zone, de contour coloré à la sélection) : on distingue par le fond.
 - **Pas d'emoji** dans l'interface : icônes de sport (`SportIcon`) et d'interface (`Ico`, `Icons.jsx`) dessinées au trait, sinon du texte.
-- **Aujourd'hui** (`Today.jsx`) : salutation et phase, compte à rebours si le plan n'a pas commencé, grande carte par séance du jour (bouton « Voir le détail » + bouton de review avec la note), ou « Jour de repos », autres activités du jour, nutrition, prochaine séance, récap de la semaine.
-- **Calendrier** (`CalendarView.jsx`) : mois avec une petite icône du sport par séance (pleine = fait, contour = à venir, pâle = manqué), jour sélectionné et semaine surlignés ; en dessous, la semaine (volume, distance, séances faites, barre par sport) et la liste des séances. Un clic ouvre `SessionSheet`.
+- **Aujourd'hui** (`Today.jsx`) : salutation et phase, carte « Récupération » (`RecoveryCard`, seulement si Intervals.icu est connecté : sommeil, VFC, FC au repos, VO2max, verdict et conseil, voir `docs/09`), compte à rebours si le plan n'a pas commencé, grande carte par séance du jour (bouton « Voir le détail » + bouton de review avec la note), ou « Jour de repos », autres activités du jour, nutrition, prochaine séance, récap de la semaine.
+- **Calendrier** (`CalendarView.jsx`) : mois avec l'icône du sport par séance, dans la couleur du sport (fond teinté = fait, sans fond = à venir, pâle = manqué) et une légende sous le mois ; jour sélectionné (fond `--sel`) et semaine surlignés ; en dessous, la semaine (volume, distance, séances faites, barre par sport) et la liste des séances. Un clic ouvre `SessionSheet`.
 - **Activités** : carte « 7 derniers jours », historique filtrable par sport et groupé par semaine, fiche détaillée avec review (toutes les données repliées).
-- **Profil** : modifier le plan (rouvre l'onboarding à une étape), ravito, FC et zones, nutrition on/off, Strava, clé IA, installation, exports `.ics` / `.csv` / `.json`, « Recommencer de zéro ».
+- **Dashboard** (ex-Profil, `Profile.jsx`) : sections Ma forme, Mon plan (rouvre l'onboarding), Cardio et zones, Nutrition (on/off, clé IA), Connexions (Strava, Intervals.icu), L'app (installation, exports `.ics` / `.csv` / `.json`, « Recommencer de zéro ») ; une rangée de chips en haut fait défiler jusqu'à chaque section.
 
 ## Conventions de code
 
@@ -323,5 +329,8 @@ Photos des repas : IndexedDB `velonoevpt-photos`. Les anciennes clés du plan 12
 - **Vérifié** (étape 5, 19/12/2026) : build ; en script : paliers d'allure, séance faite le lendemain, forme, adaptation (semaine faite à 24 %, 10 jours sans activité, annulation, pas de 2e passage), blocs de course jugés à l'allure sur des données simulées ; dans l'aperçu à 320 px : cartes « Semaine adaptée » et « Forme et fatigue », « Déplacer la séance au JJ/MM », sans erreur console.
 - **Vérifié** (séance perso par type, 19/12/2026) : build ; `buildCustomTyped` en script pour tous les types des 3 sports ; dans l'aperçu à 320 px : seuil vélo et sprints course avec déroulé affiché, ajout, « Modifier ou décaler » qui retrouve type et durée puis passage en tempo, mode Libre inchangé, sans erreur console ni débordement.
 - **Vérifié** (retours du meeting, 19/12/2026) : build ; dans l'aperçu à 320 px : jours disponibles + séances par sport à l'onboarding, « Mes dispos cette semaine », vue d'ensemble « Modifier mon plan » avec Valider (passé gardé), Profil refait, activités hors plan dans le calendrier, carte « Mes repas » (J'ai mangé / Je prépare), import GPX ; niveau course indépendant du gain (script). Correctif : hooks d'App placés après le return de l'onboarding (« Modifier mon plan » plantait depuis l'étape 5).
-- **Non vérifié** : la prévision Open-Meteo réelle (géolocalisation), l'adaptation déclenchée par une vraie synchro Strava, la review à l'allure sur une vraie activité, les mesures Strava réelles (meilleurs efforts, courbe de puissance), les conseils de charge en glucides dans l'onglet Nutrition, la review d'une séance perso sur une vraie activité, le parcours « Modifier ou décaler » d'une séance perso, la review des séances `allure` / `cotes` sur de vraies activités, le thème clair des nouveaux blocs, la connexion Strava réelle et l'évaluation du niveau sur de vraies données, la review avec les nouvelles séances, le parcours « Modifier mon plan », l'analyse IA avec une vraie clé, le hors-ligne, l'affichage réel sur iPhone installé (correctif de la barre d'onglets).
+- **Vérifié** (jours préférés + 60-30-10, 21/12/2026) : build ; `spreadDays` en script (sans préférence, course mar/jeu, muscu lun/mer + vélo sam, préférence hors dispo ignorée) ; dans l'aperçu : choix des jours préférés (jours non dispo grisés), plan généré qui les respecte, Aujourd'hui, Calendrier, fiche séance (zones, ravito), Profil, thème clair, pas de débordement à 320 px, sans erreur console.
+- **Vérifié** (répartition en deux passes + calendrier, 21/12/2026) : build ; `spreadDays` en script (vélo 4 avec sam/dim, course mer, muscu mer/jeu → mar, ven, sam, dim ; cas sans préférence et 4 sports) ; plan généré dans l'aperçu conforme ; calendrier et légende à 320 px sans erreur.
+- **Vérifié** (Intervals.icu + Dashboard, 21/12/2026) : build ; dans l'aperçu : sans connexion rien dans Aujourd'hui et « données non disponibles » au Dashboard ; avec 21 jours simulés, carte Récupération (verdict Fatigue sur 3 signaux, conseil) et mini-graphiques ; vrai appel à Intervals.icu avec une fausse clé → message « clé refusée », données gardées ; Déconnecter efface clé et données ; 320 px et thème clair sans débordement.
+- **Non vérifié** : la prévision Open-Meteo réelle (géolocalisation), l'adaptation déclenchée par une vraie synchro Strava, la review à l'allure sur une vraie activité, les mesures Strava réelles (meilleurs efforts, courbe de puissance), les conseils de charge en glucides dans l'onglet Nutrition, la review d'une séance perso sur une vraie activité, le parcours « Modifier ou décaler » d'une séance perso, la review des séances `allure` / `cotes` sur de vraies activités, le thème clair des nouveaux blocs, la synchro Intervals.icu avec une vraie clé (COROS et Garmin), la connexion Strava réelle et l'évaluation du niveau sur de vraies données, la review avec les nouvelles séances, le parcours « Modifier mon plan », l'analyse IA avec une vraie clé, le hors-ligne, l'affichage réel sur iPhone installé (correctif de la barre d'onglets).
 

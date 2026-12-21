@@ -29,7 +29,7 @@ function WeekAvail({ week, setup, plan, onSetup, onPlan }) {
   return (
     <div className="week-avail-box">
       <b className="small">Jours où tu peux t'entraîner cette semaine</b>
-      <DayPicker value={days} color="var(--accent)" onChange={setDays} />
+      <DayPicker value={days} onChange={setDays} />
       <p className="foot-note">Les séances restantes de la semaine sont réparties sur ces jours. Le volume reste le même ; les séances que tu as modifiées ou créées ne bougent pas.</p>
       <div className="btn-row">
         <button className="btn small" disabled={!days.length} onClick={() => apply(days)}>Appliquer</button>
@@ -158,12 +158,18 @@ export default function CalendarView({ stats, plan, onOpen, onCreate, onOpenActi
               <button key={d} className={cls} onClick={() => tap(d)}>
                 <span className="cal-n">{+d.slice(8)}</span>
                 <span className="cal-ics">
-                  {list.map((s) => <i key={s.id} className={'ci st-' + s.status} style={{ '--c': SPORTS[s.sport].color }} title={`${SPORTS[s.sport].label} · ${s.title}`}><SportIcon sport={s.sport} size={list.length > 2 ? 11 : 13} /></i>)}
-                  {(extraBy[d] || []).slice(0, Math.max(0, 3 - list.length)).map((a) => { const sp = sportOf(a); return <i key={a.id} className="ci st-extra" style={{ '--c': SPORTS[sp]?.color || 'var(--muted)' }} title={`Hors plan · ${a.name}`}><SportIcon sport={sp} size={list.length + (extraBy[d] || []).length > 2 ? 11 : 13} /></i> })}
+                  {list.map((s) => <i key={s.id} className={'ci st-' + s.status} style={{ '--c': SPORTS[s.sport].color }} title={`${SPORTS[s.sport].label} · ${s.title}`}><SportIcon sport={s.sport} size={list.length > 2 ? 12 : 15} /></i>)}
+                  {(extraBy[d] || []).slice(0, Math.max(0, 3 - list.length)).map((a) => { const sp = sportOf(a); return <i key={a.id} className="ci st-extra" style={{ '--c': SPORTS[sp]?.color || 'var(--muted)' }} title={`Hors plan · ${a.name}`}><SportIcon sport={sp} size={list.length + (extraBy[d] || []).length > 2 ? 12 : 15} /></i> })}
                 </span>
               </button>
             )
           })}
+        </div>
+        <div className="cal-legend">
+          <span><i className="ci st-done" style={{ '--c': 'var(--text)' }} />Fait</span>
+          <span><i className="ci st-upcoming" style={{ '--c': 'var(--text)' }} />À venir</span>
+          <span><i className="ci st-missed" style={{ '--c': 'var(--text)' }} />Manqué</span>
+          <span>{SPORT_IDS.filter((sp) => setup?.sports?.includes(sp)).map((sp) => <SportIcon key={sp} sport={sp} size={14} color={SPORTS[sp].color} />)}</span>
         </div>
         {onCreate && <button className="btn ghost cal-add" onClick={() => onCreate(sel)}><Ico n="plus" size={16} />Créer une séance</button>}
       </section>

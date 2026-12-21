@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { SPORTS, SPORT_IDS, ENDURANCE, WEEKDAYS, WD_SHORT, LEVELS, GYM_SPLITS, GYM_DAYS, FUEL_PRESETS, fmtMin, tanaka } from '../data/sports'
-import { getSetup, saveSetup, bottleCfg, availOf, freqOf, spreadDays, fuelProducts } from '../lib/setup'
+import { getSetup, saveSetup, bottleCfg, availOf, freqOf, spreadDays, prefOf, fuelProducts } from '../lib/setup'
 import { sweatRate } from '../lib/fueling'
 import { withMeasures } from '../lib/measures'
 import { generatePlan, planRange, weeklyTarget, volumePreview, goalVolume, cssOf } from '../lib/planGen'
@@ -116,12 +116,12 @@ function VolumePicker({ setup, sport, onChange }) {
   )
 }
 
-export function DayPicker({ value, onChange, color }) {
+export function DayPicker({ value, onChange, color, only }) {
   return (
     <div className="daypick" style={{ '--c': color }}>
       {WD_SHORT.map((l, i) => {
         const d = i + 1, on = value.includes(d)
-        return <button key={d} title={WEEKDAYS[i]} className={on ? 'on' : ''} onClick={() => onChange(on ? value.filter((x) => x !== d) : [...value, d].sort())}>{l}</button>
+        return <button key={d} title={WEEKDAYS[i]} className={on ? 'on' : ''} disabled={only && !only.includes(d)} onClick={() => onChange(on ? value.filter((x) => x !== d) : [...value, d].sort())}>{l}</button>
       })}
     </div>
   )
@@ -221,6 +221,7 @@ export default function Onboarding({ measures, activities, connected, syncing, o
   const [p, setP] = useState(getProfile)
   const [step, setStep] = useState(() => load('onb.step', 'welcome'))
   const [cfg, setCfg] = useState(getConfig())
+  const [prefOpen, setPrefOpen] = useState({}) // jours préférés dépliés par sport (étape days)
   const upd = (patch) => setS((cur) => { const n = { ...cur, ...patch }; saveSetup(n); return n })
   const updP = (k, v) => setP((cur) => { const n = { ...cur, [k]: v }; setProfile(n); return n })
   useEffect(() => { save('onb.step', step) }, [step])
@@ -266,7 +267,7 @@ export default function Onboarding({ measures, activities, connected, syncing, o
     if (step !== 'days') return
     const DEF = { bike: 2, run: 3, swim: 2, gym: 2 }, avail = availOf(s)
     const fr = Object.fromEntries(s.sports.map((sp) => [sp, freqOf(s, sp) || DEF[sp]]))
-    const days = spreadDays(s.sports, avail, fr)
+    const days = spreadDays(s.sports, avail, fr, s.pref)
     if (JSON.stringify(fr) !== JSON.stringify(s.freq) || s.sports.some((sp) => (s.days[sp] || []).length !== (days[sp] || []).length)) upd({ avail, freq: fr, days })
   }, [step, s.sports.join()])
 
@@ -352,25 +353,38 @@ export default function Onboarding({ measures, activities, connected, syncing, o
 
   if (step === 'days') {
     const avail = availOf(s)
-    const setDays = (av, fr) => upd({ avail: av, freq: fr, days: spreadDays(s.sports, av, fr) })
+    const setDays = (av, fr, pf = s.pref || {}) => {
+      // jours préférés : seulement parmi les jours dispo, et pas plus que le nombre de séances
+      const pref = Object.fromEntries(Object.entries(pf).map(([sp, l]) => [sp, l.filter((d) => av.includes(d))]).filter(([, l]) => l.length))
+      upd({ avail: av, freq: fr, pref, days: spreadDays(s.sports, av, fr, pref) })
+    }
+
     // nombre voulu (gardé tel quel) et nombre possible avec les jours cochés
     const fr = Object.fromEntries(s.sports.map((sp) => [sp, s.freq?.[sp] || freqOf(s, sp)]))
     const nOf = (sp) => Math.min(fr[sp] || 0, avail.length || 7)
     body = (
       <>
         <h2>Quand es-tu disponible ?</h2>
-        <p className="muted">Coche les jours où tu peux t'entraîner et choisis le nombre de séances par sport : le plan les répartit. Une semaine différente ? Change tes dispos dans le calendrier.</p>
+        <p className="muted">Coche les jours où tu peux t'entraîner et choisis le nombre de séances par sport : le plan les répartit, sauf si tu préfères certains jours pour un sport. Une semaine différente ? Change tes dispos dans le calendrier.</p>
         <div className="stack">
           <div className="onb-block">
             <div className="onb-block-head"><span>Jours disponibles</span><span className="muted small">{avail.length} j / sem.</span></div>
-            <DayPicker value={avail} color="var(--accent)" onChange={(v) => setDays(v, fr)} />
+            <DayPicker value={avail} onChange={(v) => setDays(v, fr)} />
           </div>
           {s.sports.map((sp) => (
             <div key={sp} className="onb-block">
               <div className="onb-block-head"><SportLabel sport={sp} label={SPORTS[sp].label} />
                 <span className="stepper"><button className="icon-btn" disabled={nOf(sp) <= 1} onClick={() => setDays(avail, { ...fr, [sp]: nOf(sp) - 1 })} aria-label="Une séance de moins">−</button><b>{nOf(sp)}</b><button className="icon-btn" disabled={nOf(sp) >= (avail.length || 7)} onClick={() => setDays(avail, { ...fr, [sp]: nOf(sp) + 1 })} aria-label="Une séance de plus">+</button></span>
               </div>
-              <p className="foot-note">{nOf(sp)} séance{nOf(sp) > 1 ? 's' : ''} par semaine{(s.days[sp] || []).length ? ` · d'habitude ${s.days[sp].map((d) => WD_SHORT[d - 1]).join(', ')}` : ''}</p>
+              <p className="foot-note">{nOf(sp)} séance{nOf(sp) > 1 ? 's' : ''} par semaine{(s.days[sp] || []).length ? ` · ${prefOf(s, sp, avail).length ? 'le' : 'le plan propose le'} ${s.days[sp].map((d) => WD_SHORT[d - 1]).join(', ')}` : ''}</p>
+              {prefOpen[sp] || prefOf(s, sp, avail).length ? (
+                <div className="pref-days">
+                  <div className="field-row"><span className="small">Jours préférés</span>{prefOf(s, sp, avail).length > 0 && <button className="link small" onClick={() => { setDays(avail, fr, { ...s.pref, [sp]: [] }); setPrefOpen({ ...prefOpen, [sp]: false }) }}>Laisser le plan choisir</button>}</div>
+                  <DayPicker value={prefOf(s, sp, avail)} only={avail} onChange={(v) => setDays(avail, { ...fr, [sp]: Math.max(nOf(sp), v.length) }, { ...s.pref, [sp]: v })} />
+                </div>
+              ) : (
+                <button className="link small pref-add" onClick={() => setPrefOpen({ ...prefOpen, [sp]: true })}>Choisir mes jours (facultatif)</button>
+              )}
               {sp !== 'gym' && s.nutrition !== false && (
                 <div className="field-row" style={{ marginTop: 10 }}><span className="small">D'habitude</span><Seg value={s.time?.[sp] || ''} onChange={(v) => upd({ time: { ...(s.time || {}), [sp]: v } })} options={[['matin', 'Matin'], ['midi', 'Midi'], ['soir', 'Soir']]} /></div>
               )}

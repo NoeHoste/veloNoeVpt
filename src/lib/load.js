@@ -53,5 +53,5 @@ export const FORM_STATE = {
   tired: ['Fatigue élevée', 'var(--bad)', 'Tu accumules plus que tu n\'absorbes : la prochaine séance dure passera en endurance.'],
   loaded: ['En charge', 'var(--warn)', 'Fatigue normale d\'un bloc de travail.'],
   ok: ['Équilibré', 'var(--ok)', 'Charge et récupération en équilibre.'],
-  fresh: ['Frais', 'var(--accent)', 'Bien reposé : idéal avant une épreuve ou un test.']
+  fresh: ['Frais', 'var(--ok)', 'Bien reposé : idéal avant une épreuve ou un test.']
 }
