@@ -48,7 +48,7 @@ function HeroSession({ s, onOpen, group, zones, pzones, all }) {
   return (
     <div className={'hero-s ' + (done ? 'done' : '')} style={{ '--c': sp.color }}>
       <button className="hero-s-main" onClick={() => onOpen(s)}>
-        <div className="hero-s-top"><SportLabel sport={s.sport} label={sp.label} />{done ? <span className="status ok">✓ Fait</span> : <span className="hero-kind">{s.sport === 'gym' ? 'Muscu' : KIND[s.type]?.label}</span>}</div>
+        <div className="hero-s-top"><SportLabel sport={s.sport} label={sp.label} />{done ? <span className="status ok">✓ Fait</span> : s.sport !== 'gym' && <span className="hero-kind">{KIND[s.type]?.label}</span>}</div>
         <div className="hero-s-title">{nb(s.title)}</div>
         <div className="hero-s-kpis">
           <div><b>{fmtMin(s.min)}</b><small>durée</small></div>
@@ -158,9 +158,9 @@ export default function Today({ wellness, stats, plan, setup, activities, exclud
           <section className="card">
             <div className="sec-head"><h2>Forme et fatigue</h2><span className="status" style={{ color: st[1] }}>{st[0]}</span></div>
             <div className="tiles three">
-              <Tile label="Forme" value={f.ctl} sub="charge sur 6 sem." c="var(--text)" />
-              <Tile label="Fatigue" value={f.atl} sub="charge sur 7 j" c="var(--warn)" />
-              <Tile label="Fraîcheur" value={(f.tsb > 0 ? '+' : '') + f.tsb} sub="forme − fatigue" c={st[1]} />
+              <Tile label="Forme" value={f.ctl} sub={'6\u00a0semaines'} />
+              <Tile label="Fatigue" value={f.atl} sub={'7\u00a0jours'} />
+              <Tile label="Fraîcheur" value={(f.tsb > 0 ? '+' : f.tsb < 0 ? '−' : '') + Math.abs(f.tsb)} sub="forme − fatigue" />
             </div>
             <p className="foot-note">{st[2]}</p>
           </section>
@@ -181,12 +181,11 @@ export default function Today({ wellness, stats, plan, setup, activities, exclud
       {nutri && (
         <button className="card nutri-mini" onClick={() => goTo('food')}>
           <div>
-            <div className="eyebrow">Nutrition du jour</div>
-            <b>{nf(nutri.n.kcal)} kcal</b>
-            <span className="muted small">{` · P ${nutri.n.P}\u00a0g · G ${nutri.n.C}\u00a0g · L ${nutri.n.F}\u00a0g`}</span>
+            <h2>Nutrition du jour</h2>
+            <span className="muted small">{nutri.eaten > 0 ? `${nf(nutri.eaten)} sur ${nf(nutri.n.kcal)}\u00a0kcal` : `Objectif ${nf(nutri.n.kcal)}\u00a0kcal`}{` · P\u00a0${nutri.n.P} · G\u00a0${nutri.n.C} · L\u00a0${nutri.n.F}\u00a0g`}</span>
           </div>
           <div className="nutri-left">
-            <b>{nf(Math.max(0, nutri.n.kcal - nutri.eaten))}</b><small>reste</small>
+            <b>{nf(Math.abs(nutri.n.kcal - nutri.eaten))}</b><small>{nutri.n.kcal >= nutri.eaten ? 'kcal restantes' : 'kcal en trop'}</small>
           </div>
           <div className="nutri-bar"><i style={{ width: `${Math.min(100, (nutri.eaten / nutri.n.kcal) * 100)}%` }} /></div>
         </button>

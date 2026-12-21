@@ -83,7 +83,7 @@ function Composer({ slot, onAdd }) {
 
   return (
     <div className="log-compose">
-      <textarea rows={3} value={text} onChange={(e) => changeText(e.target.value)} placeholder="Ex. « 2 steaks de 120 g, quelques pommes de terre et de la salade ». Sans quantité, l'app compte une portion normale." />
+      <textarea rows={3} value={text} onChange={(e) => changeText(e.target.value)} placeholder="Ex. 2 steaks de 120 g, pommes de terre et salade (sans quantité : une portion normale)" />
       <div className="btn-row">
         <input ref={fileRef} type="file" accept="image/*" capture="environment" hidden onChange={pickPhoto} />
         <button className="btn ghost small" onClick={() => fileRef.current?.click()}><Ico n="camera" size={16} />{photo ? 'Changer la photo' : 'Photo du plat'}</button>

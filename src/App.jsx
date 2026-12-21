@@ -160,7 +160,7 @@ export default function App() {
       <main>
         {cur === 'home' && <Today wellness={icu.on ? wellness : null} onUndoAdapt={(m) => changePlan(undoAdapt(plan, m))} stats={stats} plan={plan} setup={setup} activities={activities} excluded={excluded} onOpen={openSession} onCreate={(date) => setCustom({ date })} onOpenActivity={setOpen} goTo={goTo} />}
         {cur === 'cal' && <CalendarView stats={stats} plan={plan} onOpen={openSession} onCreate={(date) => setCustom({ date })} onOpenActivity={setOpen} setup={setup} onSetup={(x) => { saveSetup(x); setSetupState(x) }} onPlan={changePlan} />}
-        {cur === 'acts' && <Activities activities={activities} excluded={excluded} setExcluded={setExcluded} onOpen={setOpen} connected={connected && activities.length > 0} goTo={goTo}
+        {cur === 'acts' && <Activities activities={activities} excluded={excluded} setExcluded={setExcluded} onOpen={setOpen} connected={connected} goTo={goTo}
           onSync={() => sync(false)} syncing={syncing} lastSync={lastSync} />}
         {cur === 'food' && <Nutrition stats={stats} activities={activities} excluded={excluded} onEditProfile={() => editPlan('body')} />}
         {cur === 'profile' && <Profile measures={measures} setup={setup} plan={plan} week={stats.curWeek} connected={connected} athlete={athlete} activities={activities} onSync={sync} syncing={syncing} lastSync={lastSync} installPrompt={installPrompt} onInstall={install} settings={settings} setSettings={setSettings} zones={stats.zones}

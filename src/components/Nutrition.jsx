@@ -25,15 +25,14 @@ const TipRow = ({ c, t, children }) => (
   </div>
 )
 
-function MacroBar({ n }) {
-  const k = [['Protéines', n.P, 4, '#5b8def', n.ppk], ['Glucides', n.C, 4, '#f08a24', n.cpk], ['Lipides', n.F, 9, '#e6c229', n.fpk]]
-  const tot = k.reduce((s, [, g, f]) => s + g * f, 0)
+// Cible de chaque macro et ce qui a déjà été mangé (barre = progression du jour)
+function MacroBar({ n, eaten }) {
+  const k = [['Protéines', n.P, eaten.P, '#5b8def', n.ppk], ['Glucides', n.C, eaten.C, '#f08a24', n.cpk], ['Lipides', n.F, eaten.F, '#e6c229', n.fpk]]
   return (
     <div className="tiles three">
-      {k.map(([l, g, f, c, pk]) => {
-        const pc = Math.round(g * f / tot * 100)
-        return <Tile key={l} label={l} value={g} unit={'\u00a0g'} sub={`${nf(pk, 1)} g/kg · ${pc} %`} pct={pc} c={c} />
-      })}
+      {k.map(([l, g, e, c, pk]) => (
+        <Tile key={l} label={l} value={g} unit={'\u00a0g'} sub={e > 0 ? `${nf(e)}\u00a0g mangés` : `${nf(pk, 1)}\u00a0g/kg`} pct={g ? (e / g) * 100 : 0} c={c} />
+      ))}
     </div>
   )
 }
@@ -132,17 +131,11 @@ export default function Nutrition({ stats, activities, excluded, onEditProfile }
         <div className="kcal-hero">
           <div>
             <div className="kcal-big"><b>{nf(n.kcal)}</b> kcal</div>
-            <small className="kcal-sub">objectif du jour</small>
+            <small className="kcal-sub">objectif du jour{eaten > 0 ? ` · ${nf(eaten)} mangées` : ''}</small>
           </div>
           <div className={'kcal-ring ' + (left >= 0 ? '' : 'over')} style={{ '--p': Math.min(100, (eaten / n.kcal) * 100) }}>
-            <b>{nf(Math.abs(left))}</b><small>{left >= 0 ? 'reste' : 'en trop'}</small>
+            <b>{nf(Math.abs(left))}</b><small>{left >= 0 ? 'restantes' : 'en trop'}</small>
           </div>
-        </div>
-        <div className="hero-s-kpis">
-          <div><b>{n.P}{'\u00a0'}g</b><small>protéines</small></div>
-          <div><b>{n.C}{'\u00a0'}g</b><small>glucides</small></div>
-          <div><b>{n.F}{'\u00a0'}g</b><small>lipides</small></div>
-          <div><b>{L(n.water.total)}</b><small>eau</small></div>
         </div>
       </section>
 
@@ -155,14 +148,14 @@ export default function Nutrition({ stats, activities, excluded, onEditProfile }
 
       <section className="card">
         <div className="sec-head"><h2>Macros et eau</h2></div>
-        <MacroBar n={n} />
+        <MacroBar n={n} eaten={totals(entries)} />
         <div className="water">
           <div className="water-icon"><Ico n="drop" size={20} /></div>
           <div>
             <span className="muted small">Eau</span>
             <b>{L(n.water.total)}</b>
           </div>
-          <div className="muted small water-detail">{L(n.water.base)} de base{n.water.onBike > 0 ? ` + ${L(n.water.onBike)} pendant l'effort` : ''}{n.water.after > 0 ? ` + ${L(n.water.after)} après` : ''}</div>
+          {(n.water.onBike > 0 || n.water.after > 0) && <div className="muted small water-detail">{L(n.water.base)} de base{n.water.onBike > 0 ? ` + ${L(n.water.onBike)} pendant l'effort` : ''}{n.water.after > 0 ? ` + ${L(n.water.after)} après` : ''}</div>}
         </div>
         <details className="adv">
           <summary>Comment c'est calculé</summary>

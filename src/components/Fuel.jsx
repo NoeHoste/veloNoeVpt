@@ -81,7 +81,7 @@ export default function Fuel({ session, setup, onEdit }) {
                 ~{f.na.target}{'\u00a0'}mg à prendre ({f.naRate}{'\u00a0'}mg/h){f.na.fromIso >= f.na.target ? <> : ton iso en apporte assez (~{f.na.fromIso}{'\u00a0'}mg).</> : f.na.fromIso > 0 ? <>, dont ~{f.na.fromIso}{'\u00a0'}mg dans l'iso.</> : '.'}
                 {f.na.tabs > 0 && <> {f.na.tabs} pastille{f.na.tabs > 1 ? 's' : ''} d'électrolytes dans {f.na.tabs > 1 ? 'les bidons' : 'un bidon'} d'eau.</>}
                 {f.na.caps > 0 && <> {f.na.caps} gélule{f.na.caps > 1 ? 's' : ''} de sel, une toutes les ~{f.na.capEvery}{'\u00a0'}min.</>}
-                {f.na.missing && <> <button className="link" onClick={onEdit}>Ajoute des pastilles ou des gélules de sel</button> : ton ravito n'en apporte pas assez.</>}
+                {f.na.missing && <> Ton ravito n'en apporte pas assez : <button className="link" onClick={onEdit}>ajoute des pastilles ou des gélules de sel</button>.</>}
               </div>
             </div>
           )}

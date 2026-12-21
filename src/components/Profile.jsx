@@ -85,9 +85,9 @@ function HealthSection({ wellness, icu, form, goConnect }) {
       <div className="sec-head"><h2>Ma forme</h2>{has && <span className="muted small">14 derniers jours</span>}</div>
       {st && form.ctl >= 5 && (
         <div className="tiles three">
-          <Tile label="Forme" value={form.ctl} sub="charge 6 sem." />
-          <Tile label="Fatigue" value={form.atl} sub="charge 7 j" />
-          <Tile label="Fraîcheur" value={(form.tsb > 0 ? '+' : '') + form.tsb} sub={st[0]} />
+          <Tile label="Forme" value={form.ctl} sub={'6\u00a0semaines'} />
+          <Tile label="Fatigue" value={form.atl} sub={'7\u00a0jours'} />
+          <Tile label="Fraîcheur" value={(form.tsb > 0 ? '+' : form.tsb < 0 ? '−' : '') + Math.abs(form.tsb)} sub={st[0]} />
         </div>
       )}
       {has ? (
@@ -200,9 +200,7 @@ export default function Profile({ stats, wellness = {}, icu = {}, onIcuSync, mea
 
       <HealthSection wellness={wellness} icu={icu} form={stats?.form} goConnect={() => go('dash-icu')} />
 
-      <h2 className="dash-title" id="dash-plan">Mon plan</h2>
-
-      <section className="hero-s" style={{ '--c': PHASES[week?.phase]?.color || SPORTS[setup.sports[0]]?.color }}>
+      <section id="dash-plan" className="hero-s" style={{ '--c': PHASES[week?.phase]?.color || SPORTS[setup.sports[0]]?.color }}>
         <button className="hero-s-main" onClick={() => onEditPlan('overview')}>
           <div className="hero-s-top"><span>Mon plan</span><span className="hero-kind">{race ? 'Objectif course' : 'Objectifs'}</span></div>
           <div className="hero-s-title">{race ? goalTitle(race.sport, race.goal) : `${plan.weeks.length}\u00a0semaines d'entraînement`}</div>
@@ -221,14 +219,13 @@ export default function Profile({ stats, wellness = {}, icu = {}, onIcuSync, mea
       </section>
 
 
-      <h2 className="dash-title" id="dash-hr">Cardio et zones</h2>
-      <section className="card">
-        <div className="sec-head"><h2>Mes repères</h2></div>
+      <section className="card" id="dash-hr">
+        <div className="sec-head"><h2>Cardio et zones</h2></div>
         <div className="tiles two">
           <label className="tile input-tile" style={{ '--c': 'var(--bad)' }}><span>FC max</span><input inputMode="numeric" value={settings.fcmax || ''} onChange={(e) => setSettings({ ...settings, fcmax: +e.target.value || '', manual: true })} /><small>bpm</small></label>
-          <label className="tile input-tile" style={{ '--c': 'var(--bad)' }}><span>Au repos</span><input inputMode="numeric" value={settings.restHr ?? ''} placeholder="52" onChange={(e) => setSettings({ ...settings, restHr: e.target.value ? +e.target.value : undefined })} /><small>bpm</small></label>
+          <label className="tile input-tile" style={{ '--c': 'var(--bad)' }}><span>Au repos</span><input inputMode="numeric" value={settings.restHr ?? ''} placeholder="—" onChange={(e) => setSettings({ ...settings, restHr: e.target.value ? +e.target.value : undefined })} /><small>{settings.restHr ? 'bpm' : 'facultatif, au réveil'}</small></label>
           {(setup.sports.includes('bike') || !setup.sports.includes('run')) && <label className="tile input-tile" style={{ '--c': 'var(--bike)' }}><span>Seuil vélo</span><input inputMode="numeric" value={settings.fcs || ''} onChange={(e) => setSettings({ ...settings, fcs: +e.target.value || '', manual: true })} /><small>bpm</small></label>}
-          {setup.sports.includes('run') && <label className="tile input-tile" style={{ '--c': 'var(--run)' }}><span>Seuil course</span><input inputMode="numeric" value={settings.fcsRun || ''} placeholder={String(zones.run?.[4]?.bpmLo || '')} onChange={(e) => setSettings({ ...settings, fcsRun: +e.target.value || '', manual: true })} /><small>bpm</small></label>}
+          {setup.sports.includes('run') && <label className="tile input-tile" style={{ '--c': 'var(--run)' }}><span>Seuil course</span><input inputMode="numeric" value={settings.fcsRun || ''} placeholder={String(zones.run?.[4]?.bpmLo || '')} onChange={(e) => setSettings({ ...settings, fcsRun: +e.target.value || '', manual: true })} /><small>{settings.fcsRun ? 'bpm' : 'bpm · estimé'}</small></label>}
         </div>
         <details className="adv">
         <summary>Voir mes zones</summary>
@@ -249,9 +246,8 @@ export default function Profile({ stats, wellness = {}, icu = {}, onIcuSync, mea
         )}
       </section>
 
-      <h2 className="dash-title" id="dash-food">Nutrition</h2>
-      <section className="card">
-        <div className="sec-head"><h2>Suivi nutrition</h2></div>
+      <section className="card" id="dash-food">
+        <div className="sec-head"><h2>Nutrition</h2></div>
         <label className="srow info-row toggle-row" style={{ '--c': 'var(--ok)' }}>
           <span className="srow-icon"><Ico n="bowl" size={19} /></span>
           <span className="srow-main"><b>Onglet Nutrition</b><span className="srow-meta">{setup.nutrition ? 'Calories et macros calées sur tes séances, journal et portions' : 'Active-le pour tes objectifs caloriques jour par jour'}</span></span>
@@ -261,7 +257,7 @@ export default function Profile({ stats, wellness = {}, icu = {}, onIcuSync, mea
       {setup.nutrition && <AiSettings />}
 
       <h2 className="dash-title" id="dash-links">Connexions</h2>
-      <section className="card">
+      <section className="card" id="dash-strava">
         <div className="sec-head"><h2>Strava</h2>{connected ? <span className="status ok">Connecté</span> : <span className="status muted">Non connecté</span>}</div>
         {connected ? (
           <>
@@ -302,8 +298,7 @@ export default function Profile({ stats, wellness = {}, icu = {}, onIcuSync, mea
 
       <div id="dash-icu"><IcuSettings icu={icu} onSync={onIcuSync} /></div>
 
-      <h2 className="dash-title" id="dash-app">L'app</h2>
-      <section className="card">
+      <section className="card" id="dash-app">
         <div className="sec-head"><h2>L'app et mes données</h2></div>
         {installPrompt && <button className="btn" style={{ width: '100%' }} onClick={onInstall}>Installer l'app</button>}
         <div className="slist menu-list">

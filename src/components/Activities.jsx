@@ -77,7 +77,7 @@ export default function Activities({ activities, excluded, setExcluded, onOpen, 
     </div>
   )
 
-  if (!connected) {
+  if (!activities.length) {
     return (
       <div className="stack">
         {head}
@@ -85,8 +85,9 @@ export default function Activities({ activities, excluded, setExcluded, onOpen, 
           <div className="rest-icon"><Ico n="sync" size={26} /></div>
           <div>
             <b>Aucune activité</b>
-            <p className="muted small">Connecte ton compte Strava pour voir tes séances avec leurs données (FC, puissance, allure, tracé…) et leur review.</p>
-            <button className="btn small" onClick={() => goTo('profile')}>Connecter Strava</button>
+            {connected ? <p className="muted small">Rien sur Strava pour l'instant. Tes prochaines sorties apparaîtront ici après la synchro.</p> : <>
+              <p className="muted small">Connecte ton compte Strava pour voir tes séances avec leurs données (FC, puissance, allure, tracé…) et leur review.</p>
+              <button className="btn small" onClick={() => goTo('profile')}>Connecter Strava</button></>}
           </div>
         </section>
       </div>
@@ -97,6 +98,7 @@ export default function Activities({ activities, excluded, setExcluded, onOpen, 
   return (
     <div className="stack">
       {head}
+      {!connected && <button className="alert warn as-btn" onClick={() => goTo('profile')}>Strava n'est plus connecté : tes nouvelles sorties n'arrivent plus. Reconnecter ›</button>}
 
       <section className="hero-s strava-hero">
         <div className="hero-s-top"><span>7 derniers jours</span><span className="hero-kind">{last7.n} activité{last7.n > 1 ? 's' : ''}</span></div>
@@ -196,28 +198,28 @@ export function ActivityDetail({ activity, onClose, excluded, setExcluded, zones
       </div>
       {detail?.description && <p className="desc">{detail.description}</p>}
       {coords && <RouteMap coords={coords} />}
+      {(() => {
+        const g = groupForActivity(activity, activities, excluded, hrZones, pzones)
+        return g && sDone ? <div className="rv-wrap"><h4>Review de la séance</h4><ReviewCard group={g} zones={hrZones} all={activities} streams={streams ? { [activity.id]: streams } : null} defaultOpen /></div> : null
+      })()}
       <details className="ss-sec fold">
         <summary><h4>Toutes les données</h4><span className="fold-chev"><Ico n="chevron" size={18} /></span></summary>
         <div className="stat-grid">
           {stats.filter(([, v]) => v !== '—' && v !== 0).map(([l, v]) => <div key={l}><span>{l}</span><b>{v}</b></div>)}
         </div>
       </details>
-      {(() => {
-        const g = groupForActivity(activity, activities, excluded, hrZones, pzones)
-        return g && sDone ? <div className="rv-wrap"><h4>Review de la séance</h4><ReviewCard group={g} zones={hrZones} all={activities} streams={streams ? { [activity.id]: streams } : null} defaultOpen /></div> : null
-      })()}
       {(detail?.device_name || detail?.gear) && <p className="muted small">{[detail.gear, detail.device_name].filter(Boolean).join(' · ')}</p>}
 
       {pzDist && (
         <div className="zones-bar">
-          <h4>Temps par zone de puissance (FTP)</h4>
+          <h4>Temps par zone de puissance</h4>
           <div className="zbar">{pzDist.map((z, i) => z > 0 && <i key={i} style={{ width: `${z * 100}%`, background: ZONE_COLORS[i] }} title={`${pz[i].name} : ${Math.round(z * 100)} %`} />)}</div>
           <div className="zlegend">{pzDist.map((z, i) => <span key={i}><i style={{ background: ZONE_COLORS[i] }} />Z{i + 1} {Math.round(z * 100)} %</span>)}</div>
         </div>
       )}
       {zones && (
         <div className="zones-bar">
-          <h4>Temps par zone FC (FCS)</h4>
+          <h4>Temps par zone de FC</h4>
           <div className="zbar">{zones.map((z, i) => z > 0 && <i key={i} style={{ width: `${z * 100}%`, background: ZONE_COLORS[i] }} title={`${hrZones[i].name} : ${Math.round(z * 100)} %`} />)}</div>
           <div className="zlegend">{zones.map((z, i) => <span key={i}><i style={{ background: ZONE_COLORS[i] }} />Z{i + 1} {Math.round(z * 100)} %</span>)}</div>
         </div>

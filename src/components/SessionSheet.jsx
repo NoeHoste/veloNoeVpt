@@ -199,8 +199,8 @@ export default function SessionSheet({ session: s, siblings = [], onSwitch, zone
       ) : null}
 
       {!isGym && s.sport !== 'swim' && zones && (
-        <div className="ss-sec">
-          <h4>Tes zones {zones === pzones ? 'de puissance' : 'de FC'}</h4>
+        <details className="ss-sec fold">
+          <summary><h4>Tes zones {zones === pzones ? 'de puissance' : 'de FC'}</h4><span className="muted small">{s.target}{range(s.target) ? ` · ${range(s.target)}` : ''}</span><span className="fold-chev"><Ico n="chevron" size={18} /></span></summary>
           <div className="zone-list">
             {zones.map((zz, i) => (
               <div key={zz.id} className={'zone-row ' + (i === z - 1 ? 'on' : '')} style={{ '--z': ZONE_COLORS[i] }}>
@@ -208,7 +208,7 @@ export default function SessionSheet({ session: s, siblings = [], onSwitch, zone
               </div>
             ))}
           </div>
-        </div>
+        </details>
       )}
       {s.sport === 'swim' && <p className="tip">En natation, la FC est peu fiable : suis les allures aux 100{'\u00a0'}m (calculées depuis ton allure seuil, la CSS) et tes sensations. Z2 = tu pourrais nager longtemps, Z4 = soutenu et régulier, Z5 = rapide.</p>}
 
@@ -216,8 +216,12 @@ export default function SessionSheet({ session: s, siblings = [], onSwitch, zone
       {s.type === 'test' && setSettings && <TestResult session={s} setup={setup} plan={plan} settings={settings} setSettings={setSettings} onSetup={onSetup} onPlan={onPlan} />}
       <Fuel session={s} setup={setup} onEdit={onEditFuel} />
 
-      {s.why && <div className="ss-sec"><h4>Pourquoi cette séance</h4><p className="small">{s.why}</p></div>}
-      {PHASES[s.phase] && <p className="muted small">Phase {s.phase} : {PHASES[s.phase].desc}</p>}
+      {(s.why || PHASES[s.phase]) && (
+        <div className="ss-sec"><h4>Pourquoi cette séance</h4>
+          {s.why && <p className="small">{s.why}</p>}
+          {PHASES[s.phase] && <p className="foot-note"><b>Phase {s.phase}.</b> {PHASES[s.phase].desc}</p>}
+        </div>
+      )}
 
       {onPlan && (
         <div className="ss-sec ss-actions-wrap" ref={actRef}>

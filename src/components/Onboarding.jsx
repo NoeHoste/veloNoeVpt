@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { SPORTS, SPORT_IDS, ENDURANCE, WEEKDAYS, WD_SHORT, LEVELS, GYM_SPLITS, GYM_DAYS, FUEL_PRESETS, fmtMin, tanaka } from '../data/sports'
+import { SPORTS, SPORT_IDS, ENDURANCE, WEEKDAYS, WD_SHORT, LEVELS, GYM_SPLITS, GYM_DAYS, FUEL_PRESETS, PHASES, fmtMin, tanaka } from '../data/sports'
 import { getSetup, saveSetup, bottleCfg, availOf, freqOf, spreadDays, prefOf, fuelProducts } from '../lib/setup'
 import { sweatRate } from '../lib/fueling'
 import { withMeasures } from '../lib/measures'
@@ -96,7 +96,7 @@ function VolumePicker({ setup, sport, onChange }) {
       {p && !t.peak && <p className="muted small">≈ <b>{fmtMin(p.avg)}</b> par séance sur {n} jour{n > 1 ? 's' : ''}{n > 1 ? ` · la plus longue ${fmtMin(p.longest)}` : ''}{t.cur ? ` · tu fais ${fmtMin(t.cur)} en ce moment` : ''}.</p>}
       {p?.capped && <p className="alert warn small">Sur {n} jour{n > 1 ? 's' : ''}, les séances sont plafonnées : ton plan fera plutôt <b>~{fmtMin(p.total)}</b> par semaine. Ajoute un jour de {SPORTS[sport].label.toLowerCase()} pour atteindre {fmtMin(t.min)}.</p>}
       {p?.floored && <p className="alert warn small">C'est peu pour {n} séances : ton plan fera plutôt <b>~{fmtMin(p.total)}</b> par semaine. Retire un jour de {SPORTS[sport].label.toLowerCase()} ou monte le volume.</p>}
-      {!t.ramp && !t.peak && <p className="muted small">C'est le volume de départ. Il progresse ensuite par blocs (jusqu'à +20 à 30 %), avec une semaine plus légère toutes les {setup.blocks === 3 ? 3 : 4} semaines.</p>}
+      {!t.ramp && !t.peak && <p className="muted small">Volume de départ : il monte ensuite par blocs, avec une semaine plus légère toutes les {setup.blocks === 3 ? 3 : 4} semaines.</p>}
       {t.peak && t.cur && (
         <label className="check-row">
           <input type="checkbox" checked={t.fromStart} onChange={(e) => onChange({ fromStart: e.target.checked || undefined })} />
@@ -278,6 +278,8 @@ export default function Onboarding({ measures, activities, connected, syncing, o
     goal: s.sports.every((sp) => !goalMissing(s, sp))
   }
   const canNext = valid[step] ?? true
+  // Pourquoi on ne peut pas continuer (affiché au-dessus du bouton, plutôt qu'un bouton grisé muet)
+  const why = { sports: 'Choisis au moins un sport.', days: 'Coche au moins un jour disponible.', body: 'Indique ton poids, ta taille et ton âge.', goal: 'Choisis un objectif pour chaque sport.' }[step]
 
   const finish = () => {
     const setup = { ...s, done: true, start: s.start || nextMonday(todayISO()) }
@@ -365,7 +367,7 @@ export default function Onboarding({ measures, activities, connected, syncing, o
     body = (
       <>
         <h2>Quand es-tu disponible ?</h2>
-        <p className="muted">Coche les jours où tu peux t'entraîner et choisis le nombre de séances par sport : le plan les répartit, sauf si tu préfères certains jours pour un sport. Une semaine différente ? Change tes dispos dans le calendrier.</p>
+        <p className="muted">Coche tes jours libres, puis le nombre de séances par sport : le plan les répartit pour toi.</p>
         <div className="stack">
           <div className="onb-block">
             <div className="onb-block-head"><span>Jours disponibles</span><span className="muted small">{avail.length} j / sem.</span></div>
@@ -376,7 +378,7 @@ export default function Onboarding({ measures, activities, connected, syncing, o
               <div className="onb-block-head"><SportLabel sport={sp} label={SPORTS[sp].label} />
                 <span className="stepper"><button className="icon-btn" disabled={nOf(sp) <= 1} onClick={() => setDays(avail, { ...fr, [sp]: nOf(sp) - 1 })} aria-label="Une séance de moins">−</button><b>{nOf(sp)}</b><button className="icon-btn" disabled={nOf(sp) >= (avail.length || 7)} onClick={() => setDays(avail, { ...fr, [sp]: nOf(sp) + 1 })} aria-label="Une séance de plus">+</button></span>
               </div>
-              <p className="foot-note">{nOf(sp)} séance{nOf(sp) > 1 ? 's' : ''} par semaine{(s.days[sp] || []).length ? ` · ${prefOf(s, sp, avail).length ? 'le' : 'le plan propose le'} ${s.days[sp].map((d) => WD_SHORT[d - 1]).join(', ')}` : ''}</p>
+              <p className="foot-note">{(s.days[sp] || []).length ? `${prefOf(s, sp, avail).length ? 'Le' : 'Le plan propose le'} ${s.days[sp].map((d) => WD_SHORT[d - 1]).join(', ')}` : `séance${nOf(sp) > 1 ? 's' : ''} par semaine`}</p>
               {prefOpen[sp] || prefOf(s, sp, avail).length ? (
                 <div className="pref-days">
                   <div className="field-row"><span className="small">Jours préférés</span>{prefOf(s, sp, avail).length > 0 && <button className="link small" onClick={() => { setDays(avail, fr, { ...s.pref, [sp]: [] }); setPrefOpen({ ...prefOpen, [sp]: false }) }}>Laisser le plan choisir</button>}</div>
@@ -570,8 +572,9 @@ export default function Onboarding({ measures, activities, connected, syncing, o
           )
         })}
         {endu.length > 0 && (
-          <div className="onb-block">
-            <div className="onb-block-head"><span>Fréquence cardiaque</span>{evalRes?.fcmax && <span className="badge">Strava</span>}</div>
+          // Repliée par défaut : des valeurs sont déjà proposées, on ne l'ouvre que pour les ajuster
+          <details className="fold onb-block" open={(evalRes?.fcmax && tan && evalRes.fcmax < tan - 12 && settings.fcmax < tan - 12) || undefined}>
+            <summary><span className="fold-title">Fréquence cardiaque et zones</span><span className="muted small">{settings.fcmax ? `FC max ${settings.fcmax}` : 'à régler'}{evalRes?.fcmax ? ' · Strava' : ''}</span><span className="fold-chev"><Ico n="chevron" size={18} /></span></summary>
             {!s.nutrition && (
               <>
                 <div className="grid3"><label className="field">Âge<input inputMode="numeric" value={p.age} onChange={(e) => updP('age', num(e.target.value))} placeholder="30" /></label></div>
@@ -586,12 +589,12 @@ export default function Onboarding({ measures, activities, connected, syncing, o
             {evalRes?.fcmax && tan && evalRes.fcmax < tan - 12 && settings.fcmax < tan - 12 && (
               <p className="alert warn small">Ta FC max vue sur Strava ({evalRes.fcmax}{'\u00a0'}bpm) est bien sous la valeur habituelle à ton âge (~{tan}{'\u00a0'}bpm). Si tu n'as pas fait d'effort à fond ces derniers mois, tes zones seront trop basses. <button className="link" onClick={() => setSettings({ ...settings, ...hrFromMax(tan), manual: true })}>Utiliser {tan}{'\u00a0'}bpm</button></p>
             )}
-            <p className="muted small">{settings.fromAge && !settings.manual ? `FC max estimée d'après ton âge (208 − 0,7 × âge). ` : ''}La FC au seuil sert à calculer tes zones ; elle est en général 5 à 10{'\u00a0'}bpm plus haute en course qu'à vélo. Tu pourras l'affiner plus tard.</p>
+            <p className="muted small">{settings.fromAge && !settings.manual ? `FC max estimée d'après ton âge (208 − 0,7 × âge). ` : ''}La FC au seuil sert à calculer tes zones ; elle est en général 5 à 10{'\u00a0'}bpm plus haute en course qu'à vélo. Modifiable plus tard dans le Dashboard.</p>
             {+p.age >= 45 && (
               <button className={'fuel-item fuel-gf ' + (s.blocks === 3 ? 'on' : '')} style={{ width: '100%' }} onClick={() => upd({ blocks: s.blocks === 3 ? 4 : 3 })}><span className="fuel-tog"><span className="box">{s.blocks === 3 ? '✓' : ''}</span>Semaine de récup toutes les 3 semaines (conseillé après 50 ans)</span></button>
             )}
             {s.sports.includes('bike') && <PowerSettings settings={settings} setSettings={setSettings} estimate={evalRes ? { ftp: evalRes.ftp, rides: evalRes.powerRides, src: evalRes.ftpSrc } : null} />}
-          </div>
+          </details>
         )}
       </div>
     </>
@@ -623,6 +626,7 @@ export default function Onboarding({ measures, activities, connected, syncing, o
         <div className="phase-strip">
           {plan.weeks.map((w) => <i key={w.n} className={'ph-' + w.phase.normalize('NFD').replace(/[̀-ͯ]/g, '')} title={`S${w.n} · ${w.phase}`} style={{ height: `${30 + w.load * 30}px` }} />)}
         </div>
+        <div className="phase-legend">{[...new Set(plan.weeks.map((w) => w.phase))].map((ph) => <span key={ph}><i style={{ background: PHASES[ph]?.color }} />{ph}</span>)}</div>
         <div className="onb-block">
           <div className="onb-block-head"><span>Semaine 1 · {w1.phase}</span></div>
           {per.map(([sp, list]) => (
@@ -633,7 +637,7 @@ export default function Onboarding({ measures, activities, connected, syncing, o
           ))}
         </div>
         {editing ? (getPlan().sessions.some((x) => x.edited) && <p className="alert warn small">Les séances que tu as modifiées ou décalées à la main seront remplacées par le nouveau plan.</p>)
-          : <p className="muted small">Tu pourras tout modifier plus tard dans Profil → Modifier mon plan.</p>}
+          : <p className="muted small">Tu pourras tout modifier plus tard : Dashboard → Modifier mon plan.</p>}
       </>
     )
   }
@@ -654,10 +658,11 @@ export default function Onboarding({ measures, activities, connected, syncing, o
           {step === 'overview' ? <>
             <button className="btn ghost" onClick={cancelEdit}>Annuler</button>
             <button className="btn wide" disabled={!s.sports.length || !s.sports.every((sp) => !goalMissing(s, sp))} onClick={finish}>Valider</button>
-          </> : <button className="btn wide" disabled={!canNext} onClick={() => toStep('overview')}>OK</button>}
+          </> : <>{!canNext && why && <p className="onb-why">{why}</p>}<button className="btn wide" disabled={!canNext} onClick={() => toStep('overview')}>OK</button></>}
         </div>
       ) : (
       <div className="onb-foot">
+        {!canNext && why && <p className="onb-why">{why}</p>}
         {idx > 0 && <button className="btn ghost" onClick={() => toStep(steps[idx - 1])}>Retour</button>}
         {step === 'welcome' && <button className="btn wide" onClick={() => go(1)}>Commencer</button>}
         {step === 'strava' && !connected && <button className="btn ghost" onClick={() => go(1)}>Plus tard</button>}

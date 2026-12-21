@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import Ico from './Icons'
 
 // Fiche plein écran commune (séance, activité, review) : fond bloqué, Échap pour fermer,
@@ -9,6 +9,9 @@ export default function Sheet({ onClose, className = '', label, children }) {
   close.current = onClose
   const ref = useRef(null)
   const drag = useRef(null)
+  // Fiche défilée : une barre pleine apparaît sous le bouton Fermer (avec le titre), le contenu passe dessous
+  const [sc, setSc] = useState(false)
+  const onScroll = () => { const v = ref.current.scrollTop > 60; if (v !== sc) setSc(v) }
   useEffect(() => {
     const k = (e) => e.key === 'Escape' && close.current()
     window.addEventListener('keydown', k)
@@ -38,9 +41,9 @@ export default function Sheet({ onClose, className = '', label, children }) {
 
   return (
     <div className="modal" role="dialog" aria-modal="true" aria-label={label} onClick={onClose}>
-      <div ref={ref} className={'sheet ' + className} onClick={(e) => e.stopPropagation()} onTouchStart={start} onTouchMove={move} onTouchEnd={end} onTouchCancel={end}>
+      <div ref={ref} className={'sheet ' + (sc ? 'sc ' : '') + className} onScroll={onScroll} onClick={(e) => e.stopPropagation()} onTouchStart={start} onTouchMove={move} onTouchEnd={end} onTouchCancel={end}>
         <div className="sheet-grab" aria-hidden="true" />
-        <div className="sheet-x"><button onClick={onClose} aria-label="Fermer" title="Fermer"><Ico n="close" size={22} /></button></div>
+        <div className="sheet-x">{label && <span className="sheet-bar-title" aria-hidden="true">{label}</span>}<button onClick={onClose} aria-label="Fermer" title="Fermer"><Ico n="close" size={22} /></button></div>
         {children}
       </div>
     </div>
