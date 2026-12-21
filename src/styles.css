@@ -713,7 +713,9 @@ img.onb-logo { background: none; object-fit: contain; }
 .dash-title { margin: 10px 2px -4px; font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
 [id^='dash-'] { scroll-margin-top: calc(12px + env(safe-area-inset-top)); }
 .spark-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 12px; }
-.spark { background: var(--card2); border-radius: 14px; padding: 10px 12px; min-width: 0; }
+.spark { background: var(--card2); border: 0; border-radius: 14px; padding: 10px 12px; min-width: 0; text-align: left; color: inherit; }
+.spark:active { background: var(--sel); }
+.spark-head span { display: inline-flex; align-items: center; justify-content: space-between; gap: 4px; }
 .spark-head { display: flex; flex-direction: column; min-width: 0; }
 .spark-head span { font-size: 12px; color: var(--muted); }
 .spark-head b { font-size: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -722,3 +724,19 @@ img.onb-logo { background: none; object-fit: contain; }
 .spark-bars i { flex: 1; min-width: 0; border-radius: 2px; background: color-mix(in srgb, var(--text) 28%, transparent); }
 .spark-bars i.last { background: var(--text); }
 .card > .tiles + .spark-grid { margin-top: 8px; }
+/* Fiche d'une donnée de récupération : graphique à curseur */
+.wl-pick { display: flex; flex-direction: column; margin-bottom: 6px; min-height: 44px; }
+.wl-pick b { font-size: 22px; font-variant-numeric: tabular-nums; }
+.wl-pick .muted::first-letter { text-transform: uppercase; }
+.wl-chart { touch-action: pan-y; cursor: crosshair; user-select: none; -webkit-user-select: none; }
+.wl-chart rect { fill: color-mix(in srgb, var(--text) 26%, transparent); }
+.wl-chart rect.on, .wl-chart rect.last { fill: var(--text); }
+.wl-avg { stroke: var(--muted); stroke-dasharray: 4 4; stroke-width: 1; }
+.wl-cursor { stroke: var(--text); stroke-width: 1.2; opacity: .6; }
+.wl-dot { fill: var(--accent); stroke: var(--bg); stroke-width: 2; }
+.wl-list { display: flex; flex-direction: column; gap: 6px; }
+.wl-row { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0 10px; background: var(--card2); border-radius: 10px; padding: 8px 10px; font-size: 14px; overflow: hidden; }
+.wl-row small { grid-column: 1; grid-row: 2; color: var(--muted); font-size: 12px; }
+.wl-row b { grid-column: 2; grid-row: 1 / span 2; white-space: nowrap; }
+.wl-row i { position: absolute; left: 0; bottom: 0; height: 2px; background: color-mix(in srgb, var(--text) 30%, transparent); }
+.wl-avg-txt { paint-order: stroke; stroke: var(--card); stroke-width: 3px; }

@@ -16,20 +16,21 @@ import { addDays, todayISO } from '../lib/dates'
 import { goalOf, goalTitle, mainRace } from '../lib/goals'
 import { getIcuKey, setIcuKey, series } from '../lib/intervals'
 import { FORM_STATE } from '../lib/load'
+import WellnessSheet from './WellnessSheet'
 
 // Mini-graphique en barres des 14 derniers jours (le dernier jour plus marqué)
-function Spark({ values, label, fmt }) {
+function Spark({ values, label, fmt, onOpen }) {
   const v = values.filter((x) => x != null)
   if (v.length < 2) return null
   const max = Math.max(...v), min = Math.min(...v), lo = Math.max(0, max > min ? min - (max - min) * 0.6 : min * 0.8)
   const avg = v.reduce((s, x) => s + x, 0) / v.length
   return (
-    <div className="spark">
-      <div className="spark-head"><span>{label}</span><b>{fmt(avg)}<small> moy. 14 j</small></b></div>
+    <button className="spark" onClick={onOpen}>
+      <div className="spark-head"><span>{label}<Ico n="chevron" size={13} /></span><b>{fmt(avg)}<small> moy. 14 j</small></b></div>
       <div className="spark-bars">
         {values.map((x, i) => <i key={i} className={i === values.length - 1 ? 'last' : ''} style={{ height: x == null ? 0 : `${Math.max(8, ((x - lo) / (max - lo || 1)) * 100)}%` }} />)}
       </div>
-    </div>
+    </button>
   )
 }
 
@@ -78,6 +79,7 @@ function HealthSection({ wellness, icu, form, goConnect }) {
   const s = (k) => series(wellness, k)
   const last = (k) => { const v = s(k).filter((x) => x != null); return v[v.length - 1] }
   const st = form?.has && FORM_STATE[form.state]
+  const [open, setOpen] = useState(null)
   return (
     <section className="card" id="dash-health">
       <div className="sec-head"><h2>Ma forme</h2>{has && <span className="muted small">14 derniers jours</span>}</div>
@@ -90,14 +92,15 @@ function HealthSection({ wellness, icu, form, goConnect }) {
       )}
       {has ? (
         <div className="spark-grid">
-          <Spark label="Sommeil" values={s('sleep')} fmt={(v) => fmtMin(Math.round(v))} />
-          <Spark label="VFC" values={s('hrv')} fmt={(v) => `${Math.round(v)}\u00a0ms`} />
-          <Spark label="FC au repos" values={s('rhr')} fmt={(v) => `${Math.round(v)}\u00a0bpm`} />
-          {last('vo2max') ? <Spark label="VO2max" values={s('vo2max')} fmt={(v) => Math.round(v)} /> : <Spark label="Pas" values={s('steps')} fmt={(v) => Math.round(v).toLocaleString('fr-BE')} />}
+          <Spark label="Sommeil" values={s('sleep')} fmt={(v) => fmtMin(Math.round(v))} onOpen={() => setOpen('sleep')} />
+          <Spark label="VFC" values={s('hrv')} fmt={(v) => `${Math.round(v)}\u00a0ms`} onOpen={() => setOpen('hrv')} />
+          <Spark label="FC au repos" values={s('rhr')} fmt={(v) => `${Math.round(v)}\u00a0bpm`} onOpen={() => setOpen('rhr')} />
+          {last('vo2max') ? <Spark label="VO2max" values={s('vo2max')} fmt={(v) => Math.round(v)} onOpen={() => setOpen('vo2max')} /> : <Spark label="Pas" values={s('steps')} fmt={(v) => Math.round(v).toLocaleString('fr-BE')} onOpen={() => setOpen('steps')} />}
         </div>
       ) : (
         <p className="empty-line">{icu.on ? 'Pas encore de données de récupération.' : <>Sommeil, VFC et FC au repos : données non disponibles. <button className="link small" onClick={goConnect}>Connecter Intervals.icu</button></>}</p>
       )}
+      {open && <WellnessSheet metric={open} wellness={wellness} onClose={() => setOpen(null)} />}
     </section>
   )
 }

@@ -137,8 +137,6 @@ export default function Today({ wellness, stats, plan, setup, activities, exclud
         </section>
       )}
 
-      {wellness && <RecoveryCard wellness={wellness} date={t} sessions={todays} goTo={goTo} />}
-
       {stats.started && !stats.finished && (
         todays.length ? (
           <div className="stack">
@@ -168,6 +166,8 @@ export default function Today({ wellness, stats, plan, setup, activities, exclud
           </section>
         )
       })()}
+
+      {wellness && <RecoveryCard wellness={wellness} date={t} sessions={todays} goTo={goTo} />}
 
       {others.length > 0 && (
         <section className="card">
