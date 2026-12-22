@@ -151,15 +151,18 @@ export default function CalendarView({ stats, plan, onOpen, onCreate, onOpenActi
           {WD_SHORT.map((l, i) => <span key={i} className="cal-wd">{l}</span>)}
           {cells.slice(0, rows * 7).map((d) => {
             const list = byDate[d] || []
+            // une seule ligne d'icônes par jour : 2 au plus, sinon la 1re et « +2 » (toutes les cases gardent la même hauteur)
+            const marks = [...list.map((s) => ({ id: s.id, sp: s.sport, st: s.status, t: `${SPORTS[s.sport].label} · ${s.title}` })), ...(extraBy[d] || []).map((a) => ({ id: a.id, sp: sportOf(a), st: 'extra', t: `Hors plan · ${a.name}` }))]
+            const shown = marks.length > 2 ? marks.slice(0, 1) : marks
             const inMonth = d.slice(0, 7) === month.slice(0, 7)
             const inPlan = d >= plan.start && d <= plan.end
             const cls = ['cal-day', inMonth ? '' : 'out', inPlan ? '' : 'noplan', d === today ? 'today' : '', d === sel ? 'sel' : '', mondayOf(d) === selWeek ? 'wk' : ''].join(' ')
             return (
-              <button key={d} className={cls} onClick={() => tap(d)}>
+              <button key={d} className={cls} onClick={() => tap(d)} title={marks.map((m) => m.t).join('\n') || undefined}>
                 <span className="cal-n">{+d.slice(8)}</span>
-                <span className="cal-ics">
-                  {list.map((s) => <i key={s.id} className={'ci st-' + s.status} style={{ '--c': SPORTS[s.sport].color }} title={`${SPORTS[s.sport].label} · ${s.title}`}><SportIcon sport={s.sport} size={list.length > 2 ? 12 : 15} /></i>)}
-                  {(extraBy[d] || []).slice(0, Math.max(0, 3 - list.length)).map((a) => { const sp = sportOf(a); return <i key={a.id} className="ci st-extra" style={{ '--c': SPORTS[sp]?.color || 'var(--muted)' }} title={`Hors plan · ${a.name}`}><SportIcon sport={sp} size={list.length + (extraBy[d] || []).length > 2 ? 12 : 15} /></i> })}
+                <span className={'cal-ics' + (marks.length > 1 ? ' multi' : '')}>
+                  {shown.map((m) => <i key={m.id} className={'ci st-' + m.st} style={{ '--c': SPORTS[m.sp]?.color || 'var(--muted)' }}><SportIcon sport={m.sp} size={marks.length > 1 ? 13 : 15} /></i>)}
+                  {marks.length > shown.length && <span className="cal-more">+{marks.length - shown.length}</span>}
                 </span>
               </button>
             )

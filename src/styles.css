@@ -275,19 +275,20 @@ textarea { resize: vertical; }
 .cal-head b { font-size: 17px; text-transform: capitalize; text-align: center; }
 .cal-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 3px; }
 .cal-wd { text-align: center; font-size: 11px; font-weight: 700; color: var(--muted); padding-bottom: 4px; }
-.cal-day { aspect-ratio: 1 / 1.15; background: none; border: 0; border-radius: 12px; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 4px; padding: 6px 0 4px; position: relative; }
+.cal-day { height: 56px; min-width: 0; background: none; border: 0; border-radius: 12px; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 2px; padding: 4px 0; position: relative; }
 .cal-day.wk { background: var(--card2); }
-/* Sur tablette et ordinateur, des cases carrées rendaient le mois plus haut que l'écran */
-@media (min-width: 560px) { .cal-day { aspect-ratio: auto; min-height: 68px; } }
+/* Hauteur fixe : une journée à plusieurs séances n'agrandit pas sa semaine */
+@media (min-width: 560px) { .cal-day { height: 64px; padding: 7px 0; } }
 .cal-day.out { opacity: .35; }
 .cal-day.noplan .cal-n { color: var(--muted); }
 .cal-n { font-size: 14px; font-weight: 600; width: 26px; height: 26px; display: grid; place-items: center; border-radius: 50%; }
 .cal-day.today .cal-n { background: var(--accent); color: var(--accent-ink); font-weight: 800; }
 .cal-day.sel { background: var(--sel); }
-.cal-ics { display: flex; gap: 2px; flex-wrap: wrap; justify-content: center; max-width: 48px; }
+.cal-ics { display: flex; gap: 1px; align-items: center; justify-content: center; height: 22px; }
 /* icône du sport dans sa couleur : fond teinté = fait, sans fond = à venir, pâle = manqué */
 .ci { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 7px; color: var(--c); background: color-mix(in srgb, var(--c) 26%, transparent); }
-.cal-ics:has(.ci:nth-child(3)) .ci { width: 16px; height: 16px; border-radius: 5px; }
+.cal-ics.multi .ci { width: 17px; height: 17px; border-radius: 5px; }
+.cal-more { font-size: 11px; font-weight: 700; color: var(--muted); }
 .ci.st-upcoming, .ci.st-today { background: none; }
 .ci.st-missed { background: none; opacity: .35; }
 .ci.st-partial { background: color-mix(in srgb, var(--c) 12%, transparent); }
