@@ -17,6 +17,19 @@
 - **Dispos d'une semaine précise** (« Mes dispos cette semaine » dans le calendrier) : `setup.availWeeks[lundi]`. Le générateur appelle `weekDays(setup, lundi)` à chaque semaine ; seule la fin de cette semaine est régénérée (`mergeRange`), le volume de la semaine ne change pas.
 - Anciens réglages (jours fixes par sport) : `availOf` = union des jours, `freqOf` = nombre de jours.
 
+## 4.1 ter Rotation des jours (`lib/rotate.js`)
+
+Les sports ne tombent pas les mêmes jours chaque semaine (`setup.vary`, activé par défaut, case « Varier les jours d'une semaine à l'autre » à l'étape Disponibilités). Les jours dispo et les jours préférés sont toujours respectés. **La récupération passe avant la variété** :
+
+1. `candidates` : jusqu'à 80 répartitions valables (`spreadDays` avec un petit bruit à graine fixe) ;
+2. chacune est placée avec les vraies séances de la semaine (`placeWeek`), puis notée par `recoveryCost`, **dimanche d'avant compris** : deux jours durs de suite +4, dur après une longue +3, dur la veille d'une longue +2, deux séances dures le même jour +5, deux courses de suite +2, plus de 5 jours d'affilée +0,8 par jour, longue hors week-end +4, trop long trou dans un sport, séance dure dans les 2 jours avant une épreuve +5… ;
+3. on ne garde que celles proches de la meilleure : écart de 0,8 au plus la semaine la plus chargée du bloc, à l'affûtage et la semaine d'une épreuve, 2,5 en Récup, 1,8 sinon ;
+4. parmi elles, on prend la moins ressemblante aux 3 semaines d'avant (`likeness` : 1 / 0,5 / 0,25 par sport retrouvé le même jour).
+
+Avec peu de jours libres ou beaucoup de jours préférés, il y a peu de possibilités : la semaine change donc peu.
+
+**Stabilité** : tout est déterministe. Le plan garde la répartition de chaque semaine (`plan.layout[lundi]`) ; `generatePlan(setup, today, old)` reprend celle des semaines passées et de la semaine commencée (pour un ancien plan sans `layout`, les jours sont lus dans ses séances). `pinDays` garde les jours prévus et ne bouge que les séances des jours qui ne sont plus libres (« Mes dispos cette semaine »). Triathlon : voir `docs/10`.
+
 ## 4.2 Semaines et phases (`buildWeeks`)
 
 Blocs de 4 semaines : **3 de charge + 1 de récup**. Option `setup.blocks = 3` : **2 de charge + 1 de récup** (récup plus fréquente, cochée par défaut à partir de 50 ans, proposée dès 45 ans à l'étape Niveau).

@@ -35,7 +35,7 @@ export default function TestResult({ session: s, setup, plan, settings, setSetti
     onSetup(next)
     // à partir du lendemain du test (ou d'aujourd'hui si le test est plus ancien)
     const from = [todayISO(), addDays(s.date, 1)].sort()[1]
-    onPlan(mergeFuture(plan, generatePlan(next), from), 'solo')
+    onPlan(mergeFuture(plan, generatePlan(next, todayISO(), plan), from), 'solo')
     setDone('Réglages mis à jour, la suite du plan est recalculée.')
   }
 

@@ -39,6 +39,7 @@ Volume de pointe (`triPeak`, min/semaine) selon le niveau moyen (natation 25 %, 
 - Séances proposées (`triFreq`, natation / vélo / course) : 3 jours 2/2/2, 4 jours 2/2/3, 5 jours 2/3/3, 6 jours 2/3/3 (3 en natation dès le 70.3), 7 jours 3/3/3 ; +1 pour le point faible.
 - Toutes les séances sont placées en même temps par recherche locale (coût minimal) : sortie longue à vélo le week-end, charge étalée, jamais deux fois le même sport le même jour, séances clés des jambes espacées, un jour de repos gardé.
 - **Enchaînement** : la course « brick » est le même jour que la sortie longue à vélo. Ce sont deux séances avec `brick: true` ; elles se décalent ensemble (`brickMate`, `moveSession`), et supprimer l'une laisse l'autre en séance simple.
+- **Rotation des jours** (`setup.vary`) : 4 semaines types qui tournent (`turn`, `TRI_TURNS`), chacune calculée en s'éloignant des précédentes, avec les mêmes règles de récupération et le passage du dimanche au lundi compris. `plan.vary` `{from, to}` : semaines où les jours tournent (la semaine commencée ne change jamais). Une semaine aux dispos particulières reste proche de la semaine type prévue (`like`).
 
 ## Séances par phase
 

@@ -3,11 +3,12 @@
 // séparer les séances dures, et muscu jambes jamais la veille d'une séance clé.
 // Chaque sport a son objectif (lib/goals.js) : il décide des types de séances, du volume
 // (montée jusqu'à un pic avant une épreuve), de la sortie longue et de l'affûtage.
-import { addDays, diffDays, nextMonday, todayISO } from './dates'
+import { addDays, diffDays, mondayOf, nextMonday, todayISO, weekday } from './dates'
 import { load } from './storage'
 import { ENDURANCE, GYM_SPLITS, GYM_DAYS, KIND, zoneIndex, zonesOf } from '../data/sports'
 import { ftpPlan, goalOf, raceList, mainRace, planGoalType, taperWeeks, runContext, runPaces, runPeakKm, runLongKm, runMinPeakKm, bikeEventMin, swimMin, gymRx, goalTitle, paceRange, currentVdot, postRaceWeeks, isTrail } from './goals'
-import { weekDays } from './setup'
+import { weekDays, availOf, freqOf } from './setup'
+import { candidates, chooseDays, pinDays, daysOf } from './rotate'
 import { dayOrder } from './planStore'
 import { triOn, triFormat } from './tri'
 import { intervals, qType, q2Type, easyVariant, recupVariant, longVariant, longBlock, LONG_BLOCKS, SOUPLE, swimSession, progress } from './workouts'
@@ -895,8 +896,9 @@ export function gymWeek({ setup, gw, days: wd, placed, idx }) {
 }
 
 // ---------- Génération ----------
-export function generatePlan(setup, today = todayISO()) {
-  if (triOn(setup)) return generateTri(setup, today)
+// old : plan en cours, s'il y en a un. Ses semaines passées et la semaine commencée gardent leurs jours.
+export function generatePlan(setup, today = todayISO(), old = null) {
+  if (triOn(setup)) return generateTri(setup, today, old)
   const { start, weeks: W, end } = planRange(setup, today)
   const main = mainRace(setup, start)
   const goal = planGoalType(setup, start)
@@ -981,44 +983,90 @@ export function generatePlan(setup, today = todayISO()) {
     return mins.map((m, i) => (i === li ? lg : m * f))
   }
 
-  weeks.forEach((gw, wi) => {
-    const placed = {} // jour (1–7) → [{sport, hard, long, legs}]
-    const wdays = weekDays(setup, gw.start) // jours de chaque sport cette semaine (dispos de la semaine si changées)
-    const put = (d, x) => (placed[d] ||= []).push(x)
-
+  // Ce que chaque sport fait une semaine donnée : contexte, phase, puis type de séance par rôle
+  const frameOf = (sport, wi) => {
+    // après sa propre épreuve, le sport repasse sur un objectif sans date
+    const ctx = ctxs[sport].ri >= 0 && wi > ctxs[sport].ri ? { ...ctxs[sport], goal: { type: { run: 'progress', bike: 'endurance', swim: 'technique' }[sport] } } : ctxs[sport]
+    const ph = ctx.phases[wi]
+    const lv = setup.levels?.[sport] || {}
+    return { ctx, ph, wk: { ...weeks[wi], phase: ph.phase, load: ph.load, k: ph.k }, lv, lvl: lv.n || 2 }
+  }
+  const ORDER = ['longue', 'q', 'q2', 'endu', 'souple', 'recup']
+  const typesFor = (sport, wi, n) => {
+    const { ctx, ph, wk, lvl } = frameOf(sport, wi)
+    const roles = rolesFor(n, wk.phase, lvl, ph.raceWeek, { k: wk.k, goal: ctx.goal, short: setup.blocks === 3 })
+    const walking = sport === 'run' && wk.n <= walkWeeks(ctx, lvl, ctx.ri >= 0 ? ctx.ri + 1 : W)
+    const assigned = []
+    ;[...roles].sort((a, b) => ORDER.indexOf(a) - ORDER.indexOf(b)).forEach((role) => {
+      let type = role === 'q' ? qType(sport, wk.phase, lvl, ctx.goal, wk.k) : role === 'q2' ? q2Type(sport, wk.phase, ctx.goal, assigned.find((a) => a.role === 'q')?.type) : role
+      // débutant encore en course / marche : pas de séance rapide
+      if (role === 'q' && walking) type = 'endu'
+      // test au 1er jour de qualité d'un bloc qui suit une récup, en Base et Développement, loin de l'épreuve
+      const isTestWeek = wi > 0 && ctx.phases[wi - 1].phase === 'Récup' && ['Base', 'Développement'].includes(wk.phase) && (ctx.ri < 0 || wi < ctx.ri - 3)
+      // au plus 2 sports testés par bloc, à tour de rôle (3 tests la même semaine, c'est trop)
+      const tSports = ['bike', 'run', 'swim'].filter((x) => sports.includes(x) && (setup.levels?.[x]?.n || 2) > 1 && !['start', 'health'].includes(goalOf(setup, x).type))
+      const blockNo = ctx.phases.slice(0, wi).filter((x) => x.phase === 'Récup').length
+      const turn = [0, 1].slice(0, Math.min(2, tSports.length)).map((j) => tSports[(blockNo * 2 - 2 + j) % tSports.length])
+      if (role === 'q' && isTestWeek && setup.tests !== false && turn.includes(sport) && lvl > 1 && !['start', 'health'].includes(ctx.goal.type) && wi - (lastTest[sport] ?? -9) >= 7) type = 'test'
+      assigned.push({ type, role })
+    })
+    return assigned
+  }
+  // Place les séances dans les jours de chaque sport : placed = jour (1–7) → [{sport, hard, long, legs}]
+  const placeWeek = (days, types) => {
+    const placed = {}, by = {}
     sports.forEach((sport) => {
-      // après sa propre épreuve, le sport repasse sur un objectif sans date
-      const ctx = ctxs[sport].ri >= 0 && wi > ctxs[sport].ri ? { ...ctxs[sport], goal: { type: { run: 'progress', bike: 'endurance', swim: 'technique' }[sport] } } : ctxs[sport]
-      const ph = ctx.phases[wi]
-      const wk = { ...gw, phase: ph.phase, load: ph.load, k: ph.k }
-      const lv = setup.levels?.[sport] || {}
-      const lvl = lv.n || 2, L = lvl - 1
-      if (!(wdays[sport] || []).length) return
-      const roles = rolesFor(wdays[sport].length, wk.phase, lvl, ph.raceWeek, { k: wk.k, goal: ctx.goal, short: setup.blocks === 3 })
-      const walking = sport === 'run' && wk.n <= walkWeeks(ctx, lvl, ctx.ri >= 0 ? ctx.ri + 1 : W)
-      const free = [...wdays[sport]].sort((a, b) => a - b)
-      const own = {}
-      const order = ['longue', 'q', 'q2', 'endu', 'souple', 'recup']
-      const assigned = []
-      ;[...roles].sort((a, b) => order.indexOf(a) - order.indexOf(b)).forEach((role) => {
+      const free = [...(days[sport] || [])].sort((a, b) => a - b), own = {}
+      by[sport] = (types[sport] || []).map(({ type, role }) => {
         let best = null, bp = Infinity
         free.forEach((d) => { const p = penalty(d, role, sport, placed, own); if (p < bp) { bp = p; best = d } })
         free.splice(free.indexOf(best), 1)
-        own[role === 'q2' ? 'q2' : role] = best
-        let type = role === 'q' ? qType(sport, wk.phase, lvl, ctx.goal, wk.k) : role === 'q2' ? q2Type(sport, wk.phase, ctx.goal, assigned.find((a) => a.role === 'q')?.type) : role
-        // débutant encore en course / marche : pas de séance rapide
-        if (role === 'q' && walking) type = 'endu'
-        // test au 1er jour de qualité d'un bloc qui suit une récup, en Base et Développement, loin de l'épreuve
-        const isTestWeek = wi > 0 && ctx.phases[wi - 1].phase === 'Récup' && ['Base', 'Développement'].includes(wk.phase) && (ctx.ri < 0 || wi < ctx.ri - 3)
-        // au plus 2 sports testés par bloc, à tour de rôle (3 tests la même semaine, c'est trop)
-        const tSports = ['bike', 'run', 'swim'].filter((x) => sports.includes(x) && (setup.levels?.[x]?.n || 2) > 1 && !['start', 'health'].includes(goalOf(setup, x).type))
-        const blockNo = ctx.phases.slice(0, wi).filter((x) => x.phase === 'Récup').length
-        const turn = [0, 1].slice(0, Math.min(2, tSports.length)).map((j) => tSports[(blockNo * 2 - 2 + j) % tSports.length])
-        if (role === 'q' && isTestWeek && setup.tests !== false && turn.includes(sport) && lvl > 1 && !['start', 'health'].includes(ctx.goal.type) && wi - (lastTest[sport] ?? -9) >= 7) { type = 'test'; lastTest[sport] = wi }
-        const t = { ...KIND[type] }
-        put(best, { sport, hard: !!t.hard, long: !!t.long })
-        assigned.push({ day: best, type, role })
+        own[role] = best
+        ;(placed[best] ||= []).push({ sport, hard: !!KIND[type].hard, long: !!KIND[type].long })
+        return { day: best, type, role }
       })
+    })
+    return { placed, by }
+  }
+  const typesOf = (days, wi) => Object.fromEntries(sports.filter((s) => (days[s] || []).length).map((s) => [s, typesFor(s, wi, days[s].length)]))
+
+  // Jours de chaque semaine (lib/rotate.js) : `layout[lundi]` = répartition avec les dispos habituelles,
+  // gardée dans le plan pour qu'une régénération ne rebatte pas la semaine commencée
+  const vary = setup.vary !== false, layout = {}, cur = mondayOf(today)
+  const all = gymOn ? [...sports, 'gym'] : sports
+  const avail = availOf(setup), freq = Object.fromEntries(all.map((s) => [s, freqOf(setup, s)]))
+  const cands = vary ? candidates(all, avail, freq, setup.pref) : []
+  const past = [] // répartitions des semaines d'avant, la plus récente d'abord
+  let prev = null // dernière semaine placée, muscu comprise
+  const daysFor = (gw, wi) => {
+    const own = setup.availWeeks?.[gw.start]
+    const kept = old?.sessions?.length && !old.tri && gw.start <= cur && (vary || old.layout) ? old.layout?.[gw.start] || (vary ? daysOf(old, gw.start, gw.end) : null) : null
+    if (!vary && !kept) return weekDays(setup, gw.start)
+    const place = (days) => {
+      const { placed } = placeWeek(days, types)
+      if (gymOn) (days.gym || []).forEach((d) => (placed[d] ||= []).push({ sport: 'gym' }))
+      return placed
+    }
+    const types = typesOf(kept ? pinDays(setup, all, avail, freq, kept) : cands[0], wi)
+    const races = sports.filter((s) => ctxs[s].ri === wi).map((s) => ({ sport: s, day: weekday(ctxs[s].race.date) }))
+    // semaine la plus chargée du bloc, affûtage, épreuve : la récupération d'abord ; semaine de récup : plus de liberté
+    const tight = races.length || weeks[wi + 1]?.phase === 'Récup' || sports.some((s) => ctxs[s].phases[wi].phase === 'Affûtage')
+    const base = kept ? pinDays(setup, all, avail, freq, kept) : chooseDays({ cands, place, past, prev, avail, races, legs: gymOn && setup.gym.legs !== 'no', tol: tight ? 0.8 : gw.phase === 'Récup' ? 2.5 : 1.8 })
+    layout[gw.start] = base
+    past.unshift(base)
+    prev = place(base)
+    return own ? pinDays(setup, all, own, freq, kept || base, avail) : base
+  }
+
+  weeks.forEach((gw, wi) => {
+    const wdays = daysFor(gw, wi) // jours de chaque sport cette semaine
+    const { placed, by } = placeWeek(wdays, typesOf(wdays, wi))
+
+    sports.forEach((sport) => {
+      const { ctx, wk, lv, lvl } = frameOf(sport, wi), L = lvl - 1
+      const assigned = by[sport]
+      if (!assigned.length) return
+      if (assigned.some((a) => a.type === 'test')) lastTest[sport] = wi
 
       const vol = curve[sport].vols[wi], target = weeklyTarget(setup, sport)
       let mins
@@ -1090,5 +1138,5 @@ export function generatePlan(setup, today = todayISO()) {
 
   sessions = gutTraining(sessions.map((x) => withCarbs(x, setup)), ctxs)
   sessions.sort((a, b) => a.date.localeCompare(b.date) || dayOrder(a, b))
-  return { v: 2, created: today, start, end, weeks, sessions }
+  return { v: 2, ...(Object.keys(layout).length ? { layout } : {}), created: today, start, end, weeks, sessions }
 }

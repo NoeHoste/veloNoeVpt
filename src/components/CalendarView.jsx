@@ -22,7 +22,7 @@ function WeekAvail({ week, setup, plan, onSetup, onPlan }) {
     const next = { ...setup, availWeeks: aw }
     onSetup(next)
     const from = week.start > today ? week.start : today
-    onPlan(mergeRange(plan, generatePlan(next), from, week.end))
+    onPlan(mergeRange(plan, generatePlan(next, today, plan), from, week.end))
     setOpen(false)
   }
   if (!open) return <button className="link small week-avail" onClick={() => { setDays(own || availOf(setup)); setOpen(true) }}><Ico n="calendar" size={14} />{own ? 'Dispos changées cette semaine · modifier' : 'Mes dispos cette semaine'}</button>

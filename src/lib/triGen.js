@@ -2,11 +2,11 @@
 // commune (lib/tri.js), enchaînements vélo + course, séances à l'allure de l'épreuve, affûtage et
 // dernière semaine réglée jour par jour. Les séries classiques (seuil, VO2, VMA…) viennent de planGen.js.
 // (import croisé avec planGen.js : rien de planGen n'est utilisé au chargement du module)
-import { addDays, todayISO } from './dates'
+import { addDays, diffDays, mondayOf, todayISO } from './dates'
 import { KIND, fmtMin } from '../data/sports'
 import { runContext, runPaces, bikeEventMin, paceRange } from './goals'
-import { triFormat, triLevel, triPeak, triShares, TRI, TRI_SPORTS, TRI_TAPER } from './tri'
-import { triSlots, weekAvail, weekDays } from './setup'
+import { triFormat, triLevel, triPeak, triShares, layoutDays, TRI, TRI_SPORTS, TRI_TAPER, TRI_TURNS } from './tri'
+import { triSlots, weekAvail } from './setup'
 import { WEEKLY, DEFAULT_SWIM, planRange, buildWeeks, sportCtx, peakCurve, qType, buildEndurance, buildTest, buildRace, eveActivation, gymWeek, gutTraining, withCarbs, cssOf } from './planGen'
 import { dayOrder } from './planStore'
 
@@ -326,7 +326,18 @@ export function triVolume(setup, today = todayISO()) {
 }
 
 // ---------- Génération ----------
-export function generateTri(setup, today = todayISO()) {
+// Semaines où les jours tournent : { from, to } (lundis). Un plan en cours ne change jamais sa semaine
+// commencée : la rotation démarre (ou s'arrête) le lundi suivant.
+function varySpan(setup, old, today) {
+  const cur = mondayOf(today), on = setup.vary !== false, o = old?.tri && old.sessions?.length ? old : null
+  if (!o) return on ? { from: '', to: '9' } : null
+  if (on) return o.vary?.to === '9' ? o.vary : { from: addDays(cur, 7), to: '9' }
+  return o.vary ? { ...o.vary, to: o.vary.to === '9' ? cur : o.vary.to } : null
+}
+const turnOf = (span, monday) => (span && monday >= span.from && monday <= span.to ? Math.round(diffDays('2024-01-01', monday) / 7) % TRI_TURNS : 0)
+
+export function generateTri(setup, today = todayISO(), old = null) {
+  const vary = varySpan(setup, old, today)
   const { start, W, end, race, weeks, ctxs } = frame(setup, today)
   const cv = curvesFor(setup, ctxs, W), t = triFormat(setup), F = t.id, aim = setup.tri.aim
   const top = Math.max(...cv.vols)
@@ -367,7 +378,7 @@ export function generateTri(setup, today = todayISO()) {
   let gymIdx = 0
   const lastTest = {} // au moins 7 semaines entre deux tests d'une discipline
   weeks.forEach((w, wi) => {
-    const slots = triSlots(setup, w.start), ph = ctxs.run.phases[wi]
+    const slots = triSlots(setup, w.start, turnOf(vary, w.start)), ph = ctxs.run.phases[wi]
     const nRun = slots.filter((x) => x.sport === 'run').length, nSwim = slots.filter((x) => x.sport === 'swim').length
     // Tests de terrain au début d'un bloc (après une récup), 2 disciplines au plus, à tour de rôle
     const tested = []
@@ -408,7 +419,7 @@ export function generateTri(setup, today = todayISO()) {
     })
     // Muscu : pas dans les 6 derniers jours, pas de jambes dans les 10 derniers
     if (setup.sports.includes('gym')) {
-      const g = gymWeek({ setup, gw: w, days: weekDays(setup, w.start).gym || [], placed, idx: gymIdx })
+      const g = gymWeek({ setup, gw: w, days: layoutDays(slots).gym, placed, idx: gymIdx })
       gymIdx = g.idx
       sessions.push(...g.sessions.filter((x) => !D || (x.date < from && !(x.legs && x.date >= addDays(D, -10)))))
     }
@@ -440,7 +451,7 @@ export function generateTri(setup, today = todayISO()) {
   }
   sessions = gutTraining(sessions.map((x) => withCarbs(x, setup)), ctxs)
   sessions.sort((a, b) => a.date.localeCompare(b.date) || dayOrder(a, b))
-  return { v: 2, tri: F, created: today, start, end, weeks, sessions }
+  return { v: 2, tri: F, ...(vary ? { vary } : {}), created: today, start, end, weeks, sessions }
 }
 
 // ---------- Jour J ----------

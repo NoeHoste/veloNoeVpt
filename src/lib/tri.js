@@ -89,15 +89,19 @@ const cache = new Map()
 
 // Place toutes les séances de la semaine en même temps (descente locale depuis plusieurs départs).
 // Renvoie [{sport, role, day}] ; la course enchaînée est le même jour que la sortie longue à vélo.
-export function triLayout({ avail, freq, pref = {}, format = 'M', gym = 0 }) {
-  const key = JSON.stringify([avail, freq, pref, format, gym])
+// turn (0 à TRI_TURNS − 1) : rotation de semaines types. Chacune s'éloigne des précédentes, sans casser
+// les règles de récupération, et tient compte du dimanche d'avant. like : semaine à garder autant que possible.
+export const TRI_TURNS = 4
+export function triLayout({ avail, freq, pref = {}, format = 'M', gym = 0, turn = 0, like = null }) {
+  const key = JSON.stringify([avail, freq, pref, format, gym, turn, like])
   if (cache.has(key)) return cache.get(key)
-  const out = compute({ avail, freq, pref, format, gym })
+  const past = Array.from({ length: turn }, (_, i) => triLayout({ avail, freq, pref, format, gym, turn: turn - 1 - i }))
+  const out = compute({ avail, freq, pref, format, gym, past, next: turn === TRI_TURNS - 1 ? past[turn - 1] : null, like })
   if (cache.size > 60) cache.clear()
   cache.set(key, out)
   return out
 }
-function compute({ avail, freq, pref, format, gym }) {
+function compute({ avail, freq, pref, format, gym, past = [], next = null, like = null }) {
   if (!avail.length) return []
   const N = (k) => Math.min(freq[k] || 0, avail.length)
   const roles = Object.fromEntries(TRI_SPORTS.map((k) => [k, triRoles(k, N(k))]))
@@ -108,6 +112,33 @@ function compute({ avail, freq, pref, format, gym }) {
   roles.run.forEach((r) => { if (r === 'brick' && hasBrick) return; add('run', r, r === 'longue' ? { load: LOAD_RUN[format], key: 'LR' } : r === 'q' || r === 'brick' ? { load: 1.1, key: 'RQ' } : { load: r === 'recup' ? 0.5 : 0.8 }) })
   roles.swim.forEach((r) => add('swim', r, { load: 0.8 }))
   for (let i = 0; i < Math.min(gym, avail.length); i++) add('gym', 'gym', { load: 0.9 })
+
+  // déjà vu les semaines d'avant : pénalité (sauf jour préféré)
+  const rep = {}
+  ;[...past.slice(0, 3).map((l, i) => [l, [0.8, 0.4, 0.2][i]]), ...(next && past.length > 1 ? [[next, 0.6]] : []), ...(like ? [[like, -3]] : [])].forEach(([l, w]) => l.forEach((x) => { if (!(pref[x.sport] || []).includes(x.day)) rep[x.sport + x.day] = (rep[x.sport + x.day] || 0) + w }))
+  const has = (l, ...ks) => ks.some((q) => l.includes(q))
+  // jours qui se suivent : on protège les séances clés des jambes, surtout en course
+  const pair = (c, d, nx) => {
+    if (has(d.keys, 'RQ') && has(nx.keys, 'LR')) c += 5
+    if (has(d.keys, 'LR') && has(nx.keys, 'RQ')) c += 6
+    if (has(d.keys, 'BQ') && has(nx.keys, 'LR', 'LB')) c += 2.5
+    if (has(d.keys, 'RQ') && has(nx.keys, 'LB')) c += 2.5
+    if (has(d.keys, 'LR', 'LB') && has(nx.keys, 'BQ')) c += 3
+    if (has(d.keys, 'LB') && has(nx.keys, 'RQ')) c += 4
+    if (has(d.keys, 'LB') && has(nx.keys, 'LR')) c += 1
+    if (has(d.keys, 'LR') && has(nx.keys, 'LB')) c += 1.5
+    if (has(d.keys, 'RQ') && has(nx.keys, 'BQ') || has(d.keys, 'BQ') && has(nx.keys, 'RQ')) c += 1.5
+    if (d.s.run && nx.s.run) c += d.brick || nx.brick ? 0.7 : 2
+    if (d.s.swim && nx.s.swim) c += 2
+    if (d.s.bike && nx.s.bike) c += 0.7
+    if (d.s.gym && nx.s.gym) c += 2
+    if (d.s.gym && has(nx.keys, 'LR', 'RQ', 'BQ', 'LB')) c += 1.5
+    return c
+  }
+  // un jour d'une semaine déjà placée, au même format que dans `cost`
+  const KEY = { bike: { longue: 'LB', q: 'BQ', q2: 'BQ' }, run: { longue: 'LR', q: 'RQ' } }
+  const dayAt = (l, k) => { const o = l.filter((x) => x.day === k); return { keys: o.map((x) => KEY[x.sport]?.[x.role] || (x.role === 'brick' && !x.brick ? 'RQ' : '')).filter(Boolean), s: Object.fromEntries(o.map((x) => [x.sport, 1])), brick: o.some((x) => x.brick) } }
+  const before = past[0] && dayAt(past[0], 7), after = next && dayAt(next, 1)
 
   const cost = (at) => {
     const D = Array.from({ length: 8 }, () => ({ load: 0, n: 0, keys: [], s: {} }))
@@ -123,11 +154,11 @@ function compute({ avail, freq, pref, format, gym }) {
       if (x.key === 'LR' && at[i] < 6) c += LONG_RUN_WE[format]
       const p = (pref[x.sport] || []).filter((k) => avail.includes(k))
       if (p.length && !p.includes(at[i])) c += 8
-      c += at[i] * 0.001
+      c += at[i] * 0.001 + (rep[x.sport + at[i]] || 0)
     })
     let used = 0
     for (let k = 1; k <= 7; k++) {
-      const d = D[k], nx = D[(k % 7) + 1]
+      const d = D[k]
       if (d.n) used++
       c += 2 * (d.load / (k >= 6 ? 1.5 : 1)) ** 2
       if (d.n > 2) c += 6 * (d.n - 2) ** 2
@@ -135,22 +166,9 @@ function compute({ avail, freq, pref, format, gym }) {
       if (d.keys.length > 1) c += 7 * (d.keys.length - 1)
       if (d.s.gym && d.keys.includes('LB')) c += 3
       if (d.s.swim && d.keys.includes('LB')) c += 1.5
-      // jours qui se suivent : on protège les séances clés des jambes, surtout en course
-      const has = (l, ...ks) => ks.some((q) => l.includes(q))
-      if (has(d.keys, 'RQ') && has(nx.keys, 'LR')) c += 5
-      if (has(d.keys, 'LR') && has(nx.keys, 'RQ')) c += 6
-      if (has(d.keys, 'BQ') && has(nx.keys, 'LR', 'LB')) c += 2.5
-      if (has(d.keys, 'RQ') && has(nx.keys, 'LB')) c += 2.5
-      if (has(d.keys, 'LR', 'LB') && has(nx.keys, 'BQ')) c += 3
-      if (has(d.keys, 'LB') && has(nx.keys, 'RQ')) c += 4
-      if (has(d.keys, 'LB') && has(nx.keys, 'LR')) c += 1
-      if (has(d.keys, 'LR') && has(nx.keys, 'LB')) c += 1.5
-      if (has(d.keys, 'RQ') && has(nx.keys, 'BQ') || has(d.keys, 'BQ') && has(nx.keys, 'RQ')) c += 1.5
-      if (d.s.run && nx.s.run) c += d.brick || nx.brick ? 0.7 : 2
-      if (d.s.swim && nx.s.swim) c += 2
-      if (d.s.bike && nx.s.bike) c += 0.7
-      if (d.s.gym && nx.s.gym) c += 2
-      if (d.s.gym && has(nx.keys, 'LR', 'RQ', 'BQ', 'LB')) c += 1.5
+      // du dimanche au lundi : semaines voisines de la rotation si on les connaît
+      if (k < 7) c = pair(c, d, D[k + 1])
+      else if (before) { c = pair(c, before, D[1]); if (after) c = pair(c, d, after) } else c = pair(c, d, D[1])
     }
     if (used === 7) c += 6 // garder un jour de repos
     return c

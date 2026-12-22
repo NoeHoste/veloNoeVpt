@@ -312,7 +312,7 @@ export default function Onboarding({ measures, activities, connected, syncing, o
     saveSetup(setup)
     // en modification : le passé, les séances modifiées à la main et les séances perso sont gardés
     const old = editing ? getPlan() : null
-    const plan = old?.sessions?.length ? mergeFuture(old, generatePlan(setup), todayISO()) : generatePlan(setup)
+    const plan = old?.sessions?.length ? mergeFuture(old, generatePlan(setup, todayISO(), old), todayISO()) : generatePlan(setup)
     save('onb.step', 'welcome')
     onDone(setup, plan)
   }
@@ -406,13 +406,13 @@ export default function Onboarding({ measures, activities, connected, syncing, o
             <div className="onb-block-head"><span>Jours disponibles</span><span className="muted small">{avail.length} j / sem.</span></div>
             <DayPicker value={avail} onChange={setAvail} />
           </div>
-          {brickDay && <p className="tip">Enchaînement vélo + course le <b>{WEEKDAYS[brickDay - 1].toLowerCase()}</b> : la course du jour se fait juste après la sortie longue à vélo.</p>}
+          {brickDay && <p className="tip">Enchaînement vélo + course {s.vary !== false ? 'en général ' : ''}le <b>{WEEKDAYS[brickDay - 1].toLowerCase()}</b> : la course du jour se fait juste après la sortie longue à vélo.</p>}
           {s.sports.map((sp) => (
             <div key={sp} className="onb-block">
               <div className="onb-block-head"><SportLabel sport={sp} label={SPORTS[sp].label} />
                 <span className="stepper"><button className="icon-btn" disabled={nOf(sp) <= minOf(sp)} onClick={() => setFreq(sp, nOf(sp) - 1)} aria-label="Une séance de moins">−</button><b>{nOf(sp)}</b><button className="icon-btn" disabled={nOf(sp) >= (avail.length || 7)} onClick={() => setFreq(sp, nOf(sp) + 1)} aria-label="Une séance de plus">+</button></span>
               </div>
-              <p className="foot-note">{(s.days[sp] || []).length ? `${prefOf(s, sp, avail).length ? 'Le' : 'Le plan propose le'} ${s.days[sp].map((d) => WD_SHORT[d - 1]).join(', ')}` : `séance${nOf(sp) > 1 ? 's' : ''} par semaine`}</p>
+              <p className="foot-note">{(s.days[sp] || []).length ? `${prefOf(s, sp, avail).length >= s.days[sp].length ? 'Toujours le' : s.vary !== false && avail.length > s.days[sp].length ? 'Par exemple le' : 'Le'} ${s.days[sp].map((d) => WD_SHORT[d - 1]).join(', ')}` : `séance${nOf(sp) > 1 ? 's' : ''} par semaine`}</p>
               {prefOpen[sp] || prefOf(s, sp, avail).length ? (
                 <div className="pref-days">
                   <div className="field-row"><span className="small">Jours préférés</span>{prefOf(s, sp, avail).length > 0 && <button className="link small" onClick={() => { setDays(avail, fr, { ...s.pref, [sp]: [] }); setPrefOpen({ ...prefOpen, [sp]: false }) }}>Laisser le plan choisir</button>}</div>
@@ -426,6 +426,12 @@ export default function Onboarding({ measures, activities, connected, syncing, o
               )}
             </div>
           ))}
+          {avail.length > 1 && (
+            <div className="onb-block">
+              <button className={'fuel-item fuel-gf ' + (s.vary !== false ? 'on' : '')} style={{ width: '100%' }} aria-pressed={s.vary !== false} onClick={() => upd({ vary: s.vary === false })}><span className="fuel-tog"><span className="box">{s.vary !== false ? '✓' : ''}</span>Varier les jours d'une semaine à l'autre</span></button>
+              <p className="foot-note">{s.vary !== false ? 'Tes sports changent de jour quand la récupération le permet. Tes jours préférés ne bougent pas.' : 'Chaque sport garde les mêmes jours toutes les semaines.'}</p>
+            </div>
+          )}
           {overlap.some((l, i) => l.length - (brickDay === i + 1 ? 1 : 0) >= 3) && <p className="tip">Certains jours cumulent 3 sports : ajoute un jour dispo ou enlève une séance si c'est trop.</p>}
           {avail.length >= 7 && <p className="tip">Aucun jour de repos dans la semaine : le plan mettra des séances faciles, mais un jour off aide à progresser.</p>}
         </div>

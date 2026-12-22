@@ -18,6 +18,7 @@ export const DEFAULT_SETUP = {
     bottles: { max: 2, owned: [{ ml: 550, n: 2 }] }, // bidons qu'on a chez soi + nombre max emporté par sortie
     flasks: { max: 0, owned: [] }
   },
+  vary: true, // jours qui changent d'une semaine à l'autre (lib/rotate.js)
   nutrition: false
 }
 
@@ -69,7 +70,8 @@ export const freqOf = (s, sp) => s.freq?.[sp] ?? (s.days?.[sp] || []).length
 //    chaque sport dans la semaine (éviter deux jours de suite) ; une 1re séance d'endurance le week-end
 //    si possible (sortie longue) ; au plus 2 sports par jour (3 si vraiment nécessaire).
 export const prefOf = (s, sp, avail = availOf(s)) => (s.pref?.[sp] || []).filter((d) => avail.includes(d))
-export function spreadDays(sports, avail, freq, pref = {}) {
+// `rnd` : petit bruit pour proposer d'autres répartitions valables (rotation des jours, lib/rotate.js).
+export function spreadDays(sports, avail, freq, pref = {}, rnd = null) {
   const days = { bike: [], run: [], swim: [], gym: [] }
   if (!avail.length) return days
   const load = {}
@@ -87,6 +89,7 @@ export function spreadDays(sports, avail, freq, pref = {}) {
       // un jour vide passe avant tout le reste
       let p = (load[d] || 0) * 6 + near * 2 - gap
       if (!days[sp].length && sp !== 'gym' && d >= 6) p -= 3
+      if (rnd) p += rnd() * 4
       if (p < bp) { bp = p; best = d }
     })
     if (best != null) { days[sp].push(best); load[best] = (load[best] || 0) + 1 }
@@ -100,7 +103,7 @@ export function spreadDays(sports, avail, freq, pref = {}) {
   // 2) le reste
   order.forEach((sp) => {
     while (days[sp].length < nOf(sp)) {
-      const free = avail.filter((d) => (load[d] || 0) < perDay)
+      const free = avail.filter((d) => (load[d] || 0) < perDay && !days[sp].includes(d))
       if (pick(sp, free.length ? free : avail) == null) break
     }
     days[sp].sort()
@@ -112,11 +115,17 @@ export function spreadDays(sports, avail, freq, pref = {}) {
 export const planDays = (s, avail, freq, pref = {}) => (triOn(s) ? layoutDays(triLayout({ avail, freq, pref, format: triFormat(s).id, gym: s.sports.includes('gym') ? freq.gym || 0 : 0 })) : spreadDays(s.sports || [], avail, freq, pref))
 // Triathlon : séances de la semaine qui commence le lundi `monday` → [{sport, role, day, brick}]
 export const weekAvail = (s, monday) => (monday && s.availWeeks?.[monday]) || availOf(s)
-export const triSlots = (s, monday) => triLayout({ avail: weekAvail(s, monday), freq: Object.fromEntries(s.sports.map((sp) => [sp, freqOf(s, sp)])), pref: s.pref || {}, format: triFormat(s).id, gym: s.sports.includes('gym') ? freqOf(s, 'gym') : 0 })
+// turn : place dans la rotation des semaines types (0 = celle d'habitude). Une semaine aux dispos
+// particulières garde autant que possible la semaine type prévue.
+export const triSlots = (s, monday, turn = 0) => {
+  const o = { avail: availOf(s), freq: Object.fromEntries(s.sports.map((sp) => [sp, freqOf(s, sp)])), pref: s.pref || {}, format: triFormat(s).id, gym: s.sports.includes('gym') ? freqOf(s, 'gym') : 0, turn }
+  const own = monday && s.availWeeks?.[monday]
+  return triLayout(own ? { ...o, avail: own, turn: 0, like: turn ? triLayout(o) : null } : o)
+}
 
-// Jours par sport pour la semaine qui commence le lundi `monday` (dispos propres à cette semaine, sinon réglage habituel)
+// Hors triathlon, sans rotation des jours : jours par sport de la semaine qui commence le lundi `monday`
+// (dispos propres à cette semaine, sinon réglage habituel)
 export function weekDays(s, monday) {
-  if (triOn(s)) return layoutDays(triSlots(s, monday))
   const w = monday && s.availWeeks?.[monday]
   if (!w) return s.days
   const freq = Object.fromEntries(s.sports.map((sp) => [sp, freqOf(s, sp)]))
