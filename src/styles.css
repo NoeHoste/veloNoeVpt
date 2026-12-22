@@ -306,6 +306,10 @@ textarea { resize: vertical; }
 .wsum-top b { font-size: clamp(15px, 4.8vw, 19px); white-space: nowrap; }
 .wsum-sports { display: flex; flex-direction: column; gap: 8px; }
 .wsum-sport { display: grid; grid-template-columns: 1fr auto auto; gap: 2px 12px; align-items: baseline; font-size: 14px; }
+button.wsum-sport { width: calc(100% + 16px); margin: 0 -8px; padding: 6px 8px 8px; border: 0; border-radius: 12px; background: none; text-align: left; transition: opacity .15s; }
+.wsum-sports:has(> button) { gap: 2px; }
+button.wsum-sport.on { background: var(--sel); }
+button.wsum-sport.dim { opacity: .45; }
 .wsum-name { font-weight: 600; min-width: 0; }
 .wsum-n { color: var(--muted); font-size: 13px; white-space: nowrap; }
 .wsum-sport > b { white-space: nowrap; }

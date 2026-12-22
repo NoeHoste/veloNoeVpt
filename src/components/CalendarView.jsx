@@ -60,7 +60,8 @@ export function SessionRow({ s, onOpen, showDay }) {
   )
 }
 
-export function WeekSummary({ w, compact }) {
+// onPick : lignes de sport cliquables (filtre des séances de la semaine), pick = sport choisi
+export function WeekSummary({ w, compact, pick, onPick }) {
   const sports = SPORT_IDS.filter((sp) => w.by[sp].n)
   const total = w.sessions.length
   return (
@@ -76,13 +77,14 @@ export function WeekSummary({ w, compact }) {
             const b = w.by[sp], d = w.done[sp]
             const dist = sp === 'swim' ? `${nf(b.m)} m` : sp === 'gym' ? fmtMin(b.min) : `${nf(b.km)} km`
             const pct = sp === 'gym' || sp === 'swim' ? (b.n ? d.n / b.n : 0) : b.km ? Math.min(1, d.km / b.km) : 0
+            const Tag = onPick ? 'button' : 'div'
             return (
-              <div key={sp} className="wsum-sport" style={{ '--c': SPORTS[sp].color }}>
+              <Tag key={sp} className={'wsum-sport' + (pick === sp ? ' on' : pick ? ' dim' : '')} {...(onPick ? { type: 'button', 'aria-pressed': pick === sp, onClick: () => onPick(pick === sp ? null : sp) } : {})} style={{ '--c': SPORTS[sp].color }}>
                 <span className="wsum-name"><SportLabel sport={sp} label={SPORTS[sp].short || SPORTS[sp].label} color={SPORTS[sp].color} /></span>
                 <span className="wsum-n">{b.n} séance{b.n > 1 ? 's' : ''}</span>
                 <b>{dist}</b>
-                <div className="wsum-bar"><i style={{ width: `${pct * 100}%` }} /></div>
-              </div>
+                <span className="wsum-bar"><i style={{ width: `${pct * 100}%` }} /></span>
+              </Tag>
             )
           })}
         </div>
@@ -108,6 +110,7 @@ export default function CalendarView({ stats, plan, onOpen, onCreate, onOpenActi
   const initial = today < plan.start ? plan.start : today > plan.end ? plan.end : today
   const [month, setMonth] = useState(firstOfMonth(initial))
   const [sel, setSel] = useState(initial)
+  const [sport, setSport] = useState(null) // sport affiché seul dans la liste de la semaine
 
   const byDate = useMemo(() => {
     const m = {}
@@ -126,6 +129,9 @@ export default function CalendarView({ stats, plan, onOpen, onCreate, onOpenActi
   const rows = cells[35].slice(0, 7) === month.slice(0, 7) ? 6 : 5
   const selWeek = mondayOf(sel)
   const week = stats.weeks.find((w) => w.start === selWeek)
+
+  // gardé d'une semaine à l'autre, sans effet si la semaine n'a pas ce sport
+  const only = week?.by[sport]?.n ? sport : null
 
   const tap = (d) => {
     setSel(d)
@@ -187,11 +193,11 @@ export default function CalendarView({ stats, plan, onOpen, onCreate, onOpenActi
             </div>
             <button className="icon-btn" onClick={() => moveWeek(1)} aria-label="Semaine suivante">›</button>
           </div>
-          <WeekSummary w={week} />
+          <WeekSummary w={week} pick={only} onPick={setSport} />
           {setup && onPlan && <WeekAvail key={week.start} week={week} setup={setup} plan={plan} onSetup={onSetup} onPlan={onPlan} />}
           <div className="slist">
-            {week.sessions.map((s) => <SessionRow key={s.id} s={s} showDay onOpen={(x) => onOpen(x, byDate[x.date])} />)}
-            {Object.entries(extraBy).filter(([d]) => d >= week.start && d <= week.end).sort().flatMap(([, l]) => l).map((a) => <ExtraRow key={a.id} a={a} onOpen={onOpenActivity} />)}
+            {week.sessions.filter((s) => !only || s.sport === only).map((s) => <SessionRow key={s.id} s={s} showDay onOpen={(x) => onOpen(x, byDate[x.date])} />)}
+            {Object.entries(extraBy).filter(([d]) => d >= week.start && d <= week.end).sort().flatMap(([, l]) => l).filter((a) => !only || sportOf(a) === only).map((a) => <ExtraRow key={a.id} a={a} onOpen={onOpenActivity} />)}
           </div>
         </section>
       ) : (
