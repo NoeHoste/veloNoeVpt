@@ -1,10 +1,10 @@
 # 5. Contenu des séances : séries, allures, distances, séance modifiée ou perso
 
-> Fichier : `src/lib/planGen.js` (`enduranceSession`, `runSession`, `swimSession`, `buildEndurance`, `buildGym`, `distanceFor`, `runKm`, `minutesFor`, `rebuildSession`, `customType`, `buildCustom`) · `src/lib/planStore.js`
+> Fichier : `src/lib/workouts.js` (formats, variantes, `intervals`, `swimSession`) · `src/lib/planGen.js` (`enduranceSession`, `runSession`, `buildEndurance`, `buildGym`, `distanceFor`, `runKm`, `minutesFor`, `rebuildSession`, `customType`, `buildCustom`) · `src/lib/planStore.js`
 
 Une fois le type et la durée d'une séance connus (voir `03` et `04`), on construit son **déroulé** (`steps`), son titre, sa zone cible, sa distance et son explication (`why`).
 
-Format d'une séance : `{ date, sport, type, title, min, km | m, target, pace, steps[{label, min|dist, zone, note, reps, pace}], why, reps{n,dur}, keys, hard, long, carbs }`.
+Format d'une séance : `{ date, sport, type, title, min, km | m, target, pace, steps[{label, min|dist, zone, note, reps, pace}], why, reps{n,dur}, keys, hard, long, carbs, seq, work, mix }`.
 
 ---
 
@@ -26,31 +26,40 @@ Format d'une séance : `{ date, sport, type, title, min, km | m, target, pace, s
 
 ## 5.2 Séances d'intervalles (vélo et course)
 
-### Séries de départ (`SETS`, `[répétitions, minutes]`)
+Deux idées séparées :
 
-On prend la série d'indice `k` (rang de la semaine dans sa phase) : les séries grandissent d'une semaine à l'autre. Deux listes : niveaux 1–2 et niveaux 3–4.
+- **La progression vient du temps d'effort** (`WORK`, en minutes dans la zone) : il grandit du début à la fin de la prépa (`progress`, compté en semaines de charge) et **ne repart jamais en arrière** quand la phase change.
+- **La variété vient du format** : `seq` (combien de fois ce type est déjà passé dans le plan) choisit le format. `seq` est gardé sur la séance, si bien qu'une séance raccourcie ou adaptée garde son format.
 
-| Sport · type | Niveaux 1–2 | Niveaux 3–4 |
-|---|---|---|
-| Vélo tempo | 2×8 → 2×10 → 3×10 → 3×12 | 3×10 → 3×12 → 3×15 → 2×20 |
-| Vélo seuil | 3×6 → 3×8 → 4×8 → 3×10 | 3×8 → 4×8 → 3×12 → 2×15 → 2×20 |
-| Vélo VO2 | 4×3 → 5×3 → 5×3 → 5×4 | 5×3 → 5×4 → 6×4 → 6×4 |
-| Course tempo | 2×8 → 2×10 → 3×8 → 2×12 | 2×10 → 3×10 → 2×15 → 3×12 |
-| Course seuil | 4×4 → 4×5 → 5×5 → 4×6 | 4×6 → 3×8 → 4×8 → 3×10 → 2×15 |
-| Course VMA | 8×1 → 10×1 → 6×2 → 8×2 | 10×1 → 8×2 → 6×3 → 5×4 |
+### Temps d'effort, du début à la fin du plan (`WORK`)
 
-**Récupération** entre blocs (`recBike`, `recRun`) :
+| Sport · type | Niv. 1 | Niv. 2 | Niv. 3 | Niv. 4 |
+|---|---|---|---|---|
+| Vélo tempo | 14 → 32 | 20 → 45 | 30 → 64 | 36 → 80 |
+| Vélo seuil | 12 → 26 | 18 → 38 | 24 → 46 | 30 → 54 |
+| Vélo VO2 | 6 → 12 | 10 → 17 | 13 → 22 | 16 → 27 |
+| Course tempo | 10 → 22 | 16 → 30 | 20 → 40 | 24 → 48 |
+| Course seuil | 8 → 20 | 14 → 28 | 20 → 36 | 24 → 44 |
+| Course VMA | 5 → 11 | 8 → 15 | 11 → 18 | 14 → 22 |
+| Course côtes | 4 → 8 | 6 → 12 | 8 → 16 | 10 → 20 |
 
-- vélo : tempo 5 min, seuil 4 min, VO2 3 min ; blocs tempo ou seuil de 8 min ou moins : 3 min ;
-- course (cruise intervals de Daniels) : seuil **1 min par 5 min d'effort** (au moins 1 min, arrondi à la demi-minute), tempo 2 min, VMA = durée du bloc.
+Vélo `power` avec une FTP visée : `ftpPlan` compare l'écart au gain réaliste (0,8 / 0,6 / 0,4 / 0,25 % par semaine selon le niveau) et règle le temps d'effort (× 0,9 si déjà atteinte, × 1,12 si trop ambitieuse).
 
-### Construction
+### Formats
 
-- Échauffement 20 min + retour au calme 15 min (vélo) ; 15 + 10 min (course).
-- **Séance plus longue que la série** (ex. distance choisie à la main) : on **ajoute des répétitions** tant qu'il reste plus de 25 min + 1 bloc de marge et que le temps d'effort ne dépasse pas le plafond : tempo 60 min, seuil 40 min, VO2 24 min (vélo) / VMA 20 min (course), +25 % pour les niveaux 3–4. Le reste du temps va moitié à l'échauffement, moitié au retour au calme.
-- **Affûtage** : répétitions × 0,6 (au moins 2) et pas de rallonge (séance ≤ série + 20 min).
-- La durée n'est jamais plus courte que échauffement + série + retour au calme.
-- Vélo, cyclo avec ≥ 1000 m D+ : note « en côte si tu peux ».
+| Type | Formats |
+|---|---|
+| Vélo tempo | blocs, sweet spot, force à 55 rpm, avec relances, en escalier, en montée (épreuve vallonnée) |
+| Vélo seuil | blocs, over-under, pyramide, en montée |
+| Vélo VO2 | blocs, courte (niv. 1–2), 30/15 et 40/20 (niv. ≥ 3), bosses (épreuve vallonnée) |
+| Course tempo | blocs, continu, progressif, court (niv. 1) |
+| Course seuil | blocs, pyramide, alterné (niv. ≥ 3) |
+| Course VMA | 30/30, longs, fartlek, minutes |
+| Course côtes | courtes, longues, explosives, montées et descentes (trail), marche active (trail ≥ 35 m/km) |
+
+« Épreuve vallonnée » (`isHilly`) : au moins 10 m de D+ par km. Bloc le plus long par niveau : `MAX_BLOCK`. Affûtage : temps d'effort réduit, sans descente, force ni over-under.
+
+Séances alternées (`mix: true` : 30/30, 30/15, over-under, seuil alterné) : la review ne juge pas l'allure moyenne du bloc, et aux watts un 30/15 est attendu en Z4 de moyenne (`repZ`).
 
 ### Course : allures
 
@@ -84,8 +93,10 @@ Séries `[répétitions, mètres, récup en min]` par distance (`ALLURE`), indic
 Objectif `start`, ou niveau 1, sur les premières semaines (`start` : 75 % du plan ; sinon la moitié, au moins 3 semaines) :
 
 - part de course qui grandit chaque semaine : `start` → 1, 2, 3, 4, 5, 6, 8, 10, 12, 15 min ; niveau 1 → 3, 4, 5, 6, 8, 10 min ;
+- une séance sur deux en **pyramide** (blocs courts et longs mélangés) ;
 - marche 2 min (si course ≤ 3 min), sinon 1 min ; 5 min de marche rapide au début ;
-- objectif `start` : la dernière sortie longue = **30 min de course continue**.
+- objectif `start` : la dernière sortie longue = **30 min de course continue**, préparées par 20 puis 25 min d'affilée ; après, footings de 25 à 35 min et longue de 50 min au plus ;
+- niveau 1 qui court déjà 35 min d'affilée (`longest`) : pas de course / marche.
 
 ### Sortie longue
 
@@ -93,9 +104,11 @@ Objectif `start`, ou niveau 1, sur les premières semaines (`start` : 75 % du pl
 - Autres objectifs, phase Spécifique, niv. ≥ 2 : 2 × 10 min de tempo dans le dernier tiers.
 - Prépa 5–10 km, Spécifique : 10 dernières minutes progressives.
 
-### Footing
+- Les autres semaines, la longue change de forme (`longVariant`) : vallonnée, progressive, nature ; en trail : D+ visé, descentes, rando-course. Dernière longue avant l'affûtage : répétition générale.
 
-- Niv. ≥ 2, une semaine sur deux, hors affûtage : + 6 lignes droites de 20 s.
+### Footing (`easyVariant`, `recupVariant`)
+
+- En rotation : lignes droites, vallonné, progressif, cadence, gammes, nature ; récup : sol souple, 10 min de mobilité.
 - Semaine de l'épreuve : + 4 lignes droites de 15 s.
 
 ### Distance d'une séance de course (`runKm`)
@@ -106,12 +119,10 @@ Somme des étapes : `minutes × 60 ÷ allure` (milieu de la plage de l'étape ; 
 
 ## 5.4 Séances propres au vélo
 
-- **Endurance**, hors affûtage, en rotation sur 3 semaines (`keys`) :
-  - 6 sprints de 10 s à fond ;
-  - vélocité 5 × 1 min à 105–110 rpm ;
-  - force 5 × 1 min assis en côte à 50–60 rpm.
-- **Souple** : cadence 90+ rpm.
-- **Sortie longue**, Spécifique, niv. ≥ 2 : 2 × 15 min de tempo (3 × 15 si cyclo) dans la dernière heure. Cyclo ≥ 800 m D+ : « cherche du dénivelé ».
+- **Endurance**, hors affûtage, en rotation (`easyVariant`, selon le niveau et l'objectif) : vélocité, vallonnée, force, position basse, 6 sprints, régulière, découverte, pédalage rond.
+- **Souple et récup** : cadence, position, mobilité, en rotation.
+- **Sortie longue** (`longVariant`, `longBlock`) : vallonnée, vélocité, découverte… et, dès le Développement au niveau ≥ 2, des blocs de tempo (2×12 → 2×25 min) ; en montée si l'épreuve grimpe, avec le D+ visé.
+- **Part de la sortie longue** selon l'objectif sans date (`LONG_SHARE`, à volume de semaine égal) : `endurance` × 1,15, `power` et `health` × 0,88 ; course `health` × 0,88 ; natation `technique` et `speed` × 0,8.
 - **Distance** (`distanceFor`) : `vitesse × facteur × durée`, facteur : récup 0,85 · souple 0,92 · longue 0,97 · tempo/seuil 1,02 · VO2 0,95 · endu 1. Arrondi au 0,5 km.
 
 ---
@@ -120,9 +131,10 @@ Somme des étapes : `minutes × 60 ÷ allure` (milieu de la plage de l'étape ; 
 
 - Distance totale = `durée × 60 ÷ (allure × 1,25)`, arrondie à 100 m (au moins 800 m), ou la distance demandée.
 - Échauffement 100 / 300 / 400 m et retour au calme 100 / 200 m selon le total.
-- **Technique** : 8 × 50 m éducatifs + n × 100 m souples.
-- **Seuil** : 8×100 → 6×150 → 5×200 → 4×300 (20–30 s de récup) ; **Vitesse** : 12×50 → 10×100 → 8×100 → 6×150. Débutant : répétitions × 0,7. Le reste en pull-buoy.
-- **Endurance / longue / récup** : n × 200 m, ou un bloc continu pour la nage longue.
+- **Technique** : un éducatif différent à chaque fois (`DRILLS`) + 100, 50 ou 150 m.
+- **Seuil** : blocs égaux, pyramide, dégressif ; **Vitesse** : 50 à 150 m ; **Sprints** : 25 m. Le reste en pull-buoy ou en nages alternées.
+- **Endurance** : continue par 200 m, nages alternées, pull-buoy, progressive ; + 8×25 m vite pour l'objectif `speed`.
+- **Nage longue** : bloc continu qui monte vers la distance visée, **même sans date** ; la dernière est « Objectif : X m sans t'arrêter » si les précédentes en sont assez proches (≥ 70 %).
 - Durée affichée = `distance ÷ 100 × allure × 1,25 ÷ 60`.
 - **Allures aux 100 m** (`swimPace` sur les étapes) à partir de l'allure seuil **CSS** (`cssOf`) : saisie à l'étape Niveau (test 400 m puis 200 m : `CSS = (T400 − T200) ÷ 2`), sinon allure d'endurance (Strava ou niveau) − 8 s.
 
@@ -154,7 +166,7 @@ Depuis la fiche séance, l'utilisateur change **le type et la distance** (ou le 
 
 Types proposés : vélo `recup, souple, endu, longue, tempo, seuil, vo2, sprint` · course `recup, endu, longue, tempo, seuil, vma, sprint, allure, cotes` · natation `recup, technique, endu, longue, seuil, vo2, sprint`.
 
-**Sprints** (`sprint`, jamais placé par le générateur, seulement choisi à la main) : récup complète, l'étape de sprint porte `noHr` (pas de plage de FC affichée : trop court pour que la FC monte).
+**Sprints** (`sprint`, placé par le générateur pour vélo `power` et natation `speed`, sinon choisi à la main) : récup complète, l'étape de sprint porte `noHr` (pas de plage de FC affichée : trop court pour que la FC monte).
 - Vélo : `séries × sprints × secondes` = 2×4×10 s, 2×5×12 s, 3×5×15 s, 3×6×15 s selon le niveau ; 3 min entre sprints, 6 min entre séries ; le reste en endurance ; `keys: ['sprints']` (la review le juge comme une endurance avec sprints).
 - Course : 6×15 s, 8×15 s, 10×20 s, 10×25 s à ~95 %, 2 min de marche entre chaque.
 - Natation : 6 à 12 × 25 m à fond (40 s de récup), puis nage souple.

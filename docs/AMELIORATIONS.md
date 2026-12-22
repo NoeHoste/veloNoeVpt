@@ -37,7 +37,7 @@ Chaque point a un identifiant (`A1`, `B3`…), une priorité et l'endroit à mod
 | A3 | P2 | **[fait]** FTP estimée depuis la NP × facteur de durée : mieux vaut la meilleure puissance sur 20 min | `level.js` |
 | A4 | P2 | **[fait]** Tests de terrain réguliers dans le plan (FTP, 5 km/VMA, CSS) | `planGen.js` |
 | E1 | P2 | **[fait]** Récup entre blocs au seuil en course trop longue (4 min) | `planGen.js` |
-| E2 | P2 | Séance 30/15 (Rønnestad) et sweet spot à vélo | `planGen.js`, `sports.js` |
+| E2 | P2 | **[fait]** Séance 30/15 (Rønnestad) et sweet spot à vélo | `planGen.js`, `sports.js` |
 | E3 | P2 | **[fait]** Allures cibles en natation (CSS) | `planGen.js` |
 | F3 | P2 | **[fait]** Caféine en mg/kg et pas tard le soir | `fueling.js` |
 | F4 | P2 | **[fait]** Prises toutes les 40 min à vélo : trop espacées au-delà de 60 g/h | `fueling.js` |
@@ -249,7 +249,7 @@ Bonnes consignes dans l'ensemble. À ajouter :
 - Vélo : 45 min faciles **+ 3 × 1 min en Z4** (« déblocage »).
 - Natation : 20–30 min + 4 × 25 m vite.
 
-### D5 (P3) : qualité
+### D5 (P3) : qualité **[fait le 22/12/2026]** (`rolesFor`, `qType`)
 
 - 2e séance de qualité : aussi en Développement pour le niveau 4 avec ≥ 5 jours dans le sport.
 - Course `race` 10 km, Spécifique : alterner allure 10 km et VMA (pas seulement allure).
@@ -267,7 +267,7 @@ Bonnes consignes dans l'ensemble. À ajouter :
 
 **Fait** : course seuil → récup `max(1, bloc ÷ 5)` min arrondie à la demi-minute ; tempo → 2 min. À vélo, 4–5 min en seuil et tempo longs, 3 min pour les blocs ≤ 8 min.
 
-### E2 (P2) : vélo, séances plus efficaces
+### E2 (P2) : vélo, séances plus efficaces **[fait le 22/12/2026]** (`workouts.js`)
 
 - **30/15 de Rønnestad** pour la VO2 : 3 séries de 13 × (30 s fort / 15 s facile), 3 min entre les séries. Gain de VO2max et de puissance supérieur aux 4 × 5 min classiques chez des cyclistes entraînés (Rønnestad 2015, 2020). L'ajouter en alternance avec les 5 × 4 min pour les niveaux 3–4.
 - **Sweet spot** (88–94 % de la FTP, haut de Z3) : très efficace par heure d'entraînement pour monter la FTP. Nouveau type `ss` (ou variante du tempo) : 2 × 15 → 3 × 15 → 2 × 20 → 2 × 30 min. Le proposer en Base et en Développement aux objectifs `power`, `event` et quand le volume vélo est < 6 h/sem.
@@ -285,7 +285,7 @@ Bonnes consignes dans l'ensemble. À ajouter :
 
 Ajouter `pace` (s/100 m) sur les étapes, comme en course.
 
-### E4 (P3) : course
+### E4 (P3) : course **[30/30 fait le 22/12/2026]**, garde-fou course / marche à faire
 
 - Mettre 4 lignes droites à la fin de l'échauffement avant chaque séance VMA et côtes.
 - VMA niveaux 1–2 : commencer par du **30/30** (10 à 20 répétitions), mieux toléré que 8 × 1 min.

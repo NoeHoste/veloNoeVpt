@@ -103,6 +103,8 @@ export function taperWeeks(race, setup) {
   if (!race) return 1
   const g = race.goal
   if (g.tri && TRI_TAPER[g.tri]) return TRI_TAPER[g.tri]
+  // trail : compté en km-effort (100 m de D+ ≈ 1 km)
+  if (isTrail(g)) { const e = +g.km + g.elev / 100; return e >= 65 ? 3 : e >= 20 ? 2 : 1 }
   if (race.sport === 'run') return g.km >= 30 ? 3 : g.km >= 15 ? 2 : 1
   if (race.sport === 'bike') return bikeEventMin(g, setup?.levels?.bike) >= 240 ? 2 : 1
   return 1
@@ -290,6 +292,15 @@ export function bikeEventMin(g, lv = {}) {
   if (!g || !+g.km) return 0
   const speed = lv.speed || [22, 25, 28, 31][(lv.n || 2) - 1]
   return Math.round(((+g.km / speed) + (+g.elev || 0) / 1500) * 60) // ~1 h de plus par 1500 m de D+
+}
+
+// ---------- Vélo : FTP visée ----------
+// Gain réaliste de FTP par semaine (part de la FTP) par niveau, et ce que l'écart demande au plan
+const FTP_GAIN = [0.008, 0.006, 0.004, 0.0025]
+export function ftpPlan(g, lv = {}, W = 12, ftp = 0) {
+  if (!(+g?.ftp > 0) || !(ftp > 0)) return null
+  const gain = Math.min(0.2, FTP_GAIN[(lv.n || 2) - 1] * Math.max(1, W - 1)), need = g.ftp / ftp - 1
+  return { cur: ftp, need, gain, reach: Math.round(ftp * (1 + gain) / 5) * 5, feas: need <= 0 ? 'easy' : need <= gain ? 'ok' : need <= gain * 1.6 ? 'hard' : 'too', push: need <= 0 ? 0.9 : need > gain ? 1.12 : 1 }
 }
 
 // ---------- Natation : durée d'une distance (min) ----------

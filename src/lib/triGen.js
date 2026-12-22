@@ -99,16 +99,16 @@ function triType(sport, role, ph, wn, { F, lvl, aim, goal, nRun, nSwim }) {
   if (lvl <= 1 && P === 'Base') return 'endu'
   if (P === 'Spécifique' && isLong(F) && alt && lvl < 4) return 'endu'
   if (P === 'Spécifique' && k % 3 === 2) return 'seuil'
-  const t = qType('run', P, lvl, goal, wn)
+  const t = qType('run', P, lvl, goal, wn - 1)
   return easy && t === 'vma' ? 'seuil' : t
 }
 
 // ---------- Contenu propre au triathlon ----------
 // Renvoie une séance au format d'enduranceSession, ou null si la séance classique convient
-export function triSession({ sport, type, min, lvl, wk, lv, ctx, wi, want, brick, plain }) {
+export function triSession({ sport, type, min, lvl, wk, lv, ctx, wi, want, brick, plain, seq }) {
   if (!ctx?.tri || type === 'sprint') return null
-  if (sport === 'swim') return triSwim({ type, min, L: lvl - 1, wk, lv, ctx, want })
-  if (sport === 'bike') return triBike({ type, min, lvl, wk, ctx, plain })
+  if (sport === 'swim') return triSwim({ type, min, L: lvl - 1, wk, lv, ctx, want, plain, seq })
+  if (sport === 'bike') return triBike({ type, min, lvl, wk, ctx, plain, seq })
   if (brick && (type === 'endu' || type === 'allure')) return brickRun({ type, min, wk, ctx, wi })
   return null
 }
@@ -139,7 +139,7 @@ function fit(list, k, max) {
   return coreOf([2, d, r]) <= max || n <= 2 ? [2, d, r] : [n, d, r]
 }
 
-function triBike({ type, min, lvl, wk, ctx, plain }) {
+function triBike({ type, min, lvl, wk, ctx, plain, seq = wk.n }) {
   const t = T(ctx), F = t.id, zone = BIKE_ZONE[F], pw = bikePw(F, ctx.goal.aim, lvl)
   const taper = wk.phase === 'Affûtage'
   const repZ = +zone.slice(-1) - 1
@@ -160,11 +160,12 @@ function triBike({ type, min, lvl, wk, ctx, plain }) {
   // Force à basse cadence en Base : gagner en couple sans charger le cardio
   if (type === 'tempo' && wk.phase === 'Base' && wk.n % 2 && !plain) {
     const [n, d] = pick([[4, 4], [4, 5], [5, 5], [6, 5]], wk.k + (lvl >= 3 ? 1 : 0)), rec = 3, core = coreOf([n, d, rec]), [w, c] = warmCool(min, core, 15, 10)
+    const [name, how] = [['Force', 'assis, en côte ou face au vent, buste fixe'], ['Force assis / debout', 'en côte : dernière minute de chaque bloc debout, sans changer de braquet'], ['Force en position', 'mains en bas ou sur les prolongateurs, sur le plat']][seq % 3]
     return {
-      title: `Force ${n}×${d} min à 55 rpm`, min: r5(w + core + c), target: 'Z3', keys: [], reps: { n, dur: d },
+      title: `${name} ${n}×${d} min à 55 rpm`, min: r5(w + core + c), target: 'Z3', keys: [], reps: { n, dur: d },
       steps: [
         { label: 'Échauffement', min: w, zone: 'Z1–Z2' },
-        { label: `${n} × ${d} min gros braquet`, min: core, zone: 'Z3', reps: { n, dur: d, rec }, note: `50 à 60 rpm, assis, en côte ou face au vent, buste fixe. Récup ${rec} min à 95 rpm. Arrête si les genoux tirent` },
+        { label: `${n} × ${d} min gros braquet`, min: core, zone: 'Z3', reps: { n, dur: d, rec }, note: `50 à 60 rpm, ${how}. Récup ${rec} min à 95 rpm. Arrête si les genoux tirent` },
         { label: 'Retour au calme', min: c, zone: 'Z1', note: 'En vélocité' }
       ],
       why: 'La force à basse cadence rend chaque coup de pédale moins coûteux : tu économises tes jambes pour la course à pied.'
@@ -188,11 +189,12 @@ function triBike({ type, min, lvl, wk, ctx, plain }) {
         ]
       }
     }
+    const v = [['Sortie longue', 'Passe du temps en position de course'], ['Sortie longue vallonnée', 'Cherche des bosses, monte assis en restant à l\'aise'], ['Sortie longue en vélocité', '90 rpm et plus tout du long : tes jambes seront plus fraîches pour courir']][seq % 3]
     return {
-      title: 'Sortie longue', min: r5(min), target: 'Z2', keys: [], reps: null, why,
+      title: v[0], min: r5(min), target: 'Z2', keys: [], reps: null, why,
       steps: [
         { label: 'Échauffement', min: 10, zone: 'Z1' },
-        { label: 'Endurance régulière', min: r5(min - 15), zone: 'Z2', note: `${food}. Passe du temps en position de course.${climb}` },
+        { label: 'Endurance régulière', min: r5(min - 15), zone: 'Z2', note: `${food}. ${v[1]}.${climb}` },
         { label: 'Fin en vélocité', min: 5, zone: 'Z1', note: '95 rpm et plus' }
       ]
     }
@@ -228,7 +230,7 @@ const DRILLS = [
   ['Rattrapé', 'un bras attend l\'autre devant : allonge ta nage'],
   ['Eau libre', '6 coups de bras en levant les yeux juste au-dessus de l\'eau, puis nage normale']
 ]
-function triSwim({ type, min, L, wk, lv, ctx, want }) {
+function triSwim({ type, min, L, wk, lv, ctx, want, plain, seq = wk.n }) {
   const t = T(ctx), F = t.id, css = cssOf(lv, L), pace = lv.swimPace || DEFAULT_SWIM[L]
   const sp = (a, b) => [css + a, css + b]
   const total = want ? Math.max(500, r50(want)) : Math.max(700, r50((min * 60) / (pace * 1.25) * 100))
@@ -260,10 +262,12 @@ function triSwim({ type, min, L, wk, lv, ctx, want }) {
   } else if (type === 'seuil' || type === 'vo2') {
     if (total >= 1300) drill(4)
     const fast = type === 'vo2'
+    // d'une fois à l'autre, la même allure se travaille autrement
+    const [name, how] = [['', ''], [' en accélérant', '. La dernière répétition est la plus rapide'], [' avec départ rapide', '. Les 25 premiers mètres de chaque répétition plus vite, comme après une bouée']][plain ? 0 : seq % 3]
     const [n, d, r] = fast ? set([[50, 20], [100, 30], [100, 25]], [400, 600, 1000, 1400][L]) : set([[100, 15], [200, 20], [150, 15], [300, 30], [400, 30]], [800, 1300, 1900, 2600][L])
-    add({ label: `${n} × ${d} m`, dist: n * d, zone: fast ? 'Z5' : 'Z4', note: `${fast ? 'Rapide et propre, comme un départ de course' : 'À ton allure seuil (CSS), la même du premier au dernier'} — ${r} s de récup`, swimPace: fast ? sp(-6, -3) : sp(0, 2) })
+    add({ label: `${n} × ${d} m`, dist: n * d, zone: fast ? 'Z5' : 'Z4', note: `${fast ? 'Rapide et propre, comme un départ de course' : 'À ton allure seuil (CSS), la même du premier au dernier'}${how} — ${r} s de récup`, swimPace: fast ? sp(-6, -3) : sp(0, 2) })
     fill()
-    title = `${fast ? 'Vitesse' : 'Seuil CSS'} ${n}×${d} m`; target = fast ? 'Z5' : 'Z4'
+    title = `${fast ? 'Vitesse' : 'Seuil CSS'} ${n}×${d} m${name}`; target = fast ? 'Z5' : 'Z4'
     reps = { n, dur: Math.max(1, Math.round((d / 100) * css / 60)) }
     why = fast ? 'De la vitesse pour bien partir : au départ, tu choisis ta place et tu prends de bons pieds.' : 'La CSS est l\'allure que tu peux tenir longtemps : la monter rend l\'allure de l\'épreuve facile.'
   } else if (type === 'allure') {
@@ -276,10 +280,11 @@ function triSwim({ type, min, L, wk, lv, ctx, want }) {
     reps = { n, dur: Math.max(1, Math.round((d / 100) * css / 60)) }
     why = `L'allure de tes ${t.swim.toLocaleString('fr-BE')}\u00a0m : tu dois en sortir prêt à pédaler, pas vidé.`
   } else if (type === 'longue') {
+    const [name, how] = [['continu', 'Régulier. Lève les yeux tous les 6 à 8 coups de bras, respire des deux côtés.'], ['avec départ rapide', 'Les 100 premiers mètres vite, comme au départ, puis cale-toi sans t\'arrêter.'], ['en accélérant', 'La deuxième moitié un peu plus rapide que la première.'], ['en orientation', 'Vise un repère toutes les 4 à 6 respirations, comme pour une bouée.']][seq % 4]
     const cont = clamp(Math.floor(left / 100) * 100, 200, Math.max(1200, r50(t.swim * 1.15)))
-    add({ label: `${cont} m continu`, dist: cont, zone: 'Z2', note: 'Régulier. Lève les yeux tous les 6 à 8 coups de bras, respire des deux côtés. Dès que l\'eau est assez chaude : en eau libre avec ta combinaison, jamais seul', swimPace: sp(SWIM_OFF[F][0] + 3, SWIM_OFF[F][1] + 5) })
+    add({ label: `${cont} m continu`, dist: cont, zone: 'Z2', note: `${how} Dès que l\'eau est assez chaude : en eau libre avec ta combinaison, jamais seul`, swimPace: sp(SWIM_OFF[F][0] + 3, SWIM_OFF[F][1] + 5) })
     fill()
-    title = `Nage longue · ${cont} m continu`; target = 'Z2'
+    title = `Nage longue · ${cont} m ${name}`; target = 'Z2'
     why = `Nager longtemps sans mur ni pause, comme le jour J (${t.swim.toLocaleString('fr-BE')}\u00a0m) : confiance, régularité et orientation.`
   } else {
     const rec = type === 'recup', d = left >= 1200 ? 300 : 200, n = Math.max(2, Math.floor(left / d))
@@ -348,24 +353,29 @@ export function generateTri(setup, today = todayISO()) {
     const base = Math.max(wi < 4 ? +lvOf(s).longest30 || 0 : 0, ...prev, 0)
     return base ? base * GROW[s] : Infinity
   }
+  const count = {}
   const make = (sport, type, min, date, wi, o = {}) => {
     const ctx = ctxs[sport], ph = ctx.phases[wi], wk = { ...weeks[wi], phase: ph.phase, k: ph.k }
-    const a = { sport, type, min, lvl: nOf(sport), wk, lv: lvOf(sport), W, date, ctx, wi, brick: o.brick }
+    const key = `${sport}:${type}`
+    count[key] = (count[key] ?? -1) + 1 // rang parmi les séances du même type : choisit le format
+    const a = { seq: count[key], sport, type, min, lvl: nOf(sport), wk, lv: lvOf(sport), W, date, ctx, wi, brick: o.brick }
     const b = type === 'test' ? buildTest(a) : buildEndurance(a)
     done[sport].push({ date, min: b.min })
     return { id: `${date}-${sport}`, ...b, ...(o.brick ? { brick: true } : {}) }
   }
 
   let gymIdx = 0
+  const lastTest = {} // au moins 7 semaines entre deux tests d'une discipline
   weeks.forEach((w, wi) => {
     const slots = triSlots(setup, w.start), ph = ctxs.run.phases[wi]
     const nRun = slots.filter((x) => x.sport === 'run').length, nSwim = slots.filter((x) => x.sport === 'swim').length
     // Tests de terrain au début d'un bloc (après une récup), 2 disciplines au plus, à tour de rôle
     const tested = []
     if (setup.tests !== false && wi > 0 && ctxs.run.phases[wi - 1].phase === 'Récup' && ['Base', 'Développement'].includes(ph.phase) && (!D || wi < W - 4)) {
-      const can = ['bike', 'swim', 'run'].filter((s) => !(s === 'swim' && nOf(s) <= 1) && slots.some((x) => x.sport === s && x.role === 'q'))
+      const can = ['bike', 'swim', 'run'].filter((s) => nOf(s) > 1 && wi - (lastTest[s] ?? -9) >= 7 && slots.some((x) => x.sport === s && x.role === 'q'))
       const no = ctxs.run.phases.slice(0, wi).filter((x) => x.phase === 'Récup').length - 1
       for (let j = 0; j < Math.min(2, can.length); j++) tested.push(can[(no * 2 + j) % can.length])
+      tested.forEach((s) => { lastTest[s] = wi })
     }
     const placed = {}
     const bikeLong = slots.find((x) => x.sport === 'bike' && x.role === 'longue')

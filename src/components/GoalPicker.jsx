@@ -1,8 +1,9 @@
 // Objectif d'un sport (onboarding, étape « Tes objectifs ») et allures de course (étape Niveau)
 import { useState } from 'react'
 import { SPORTS, fmtMin } from '../data/sports'
-import { GOAL_TYPES, isTrail, RUN_DISTS, goalOf, parseTime, fmtTime, paceRange, bikeEventMin, runContext, runPaces, runPeakKm, runLongKm, raceTime } from '../lib/goals'
+import { GOAL_TYPES, ftpPlan, isTrail, RUN_DISTS, goalOf, parseTime, fmtTime, paceRange, bikeEventMin, runContext, runPaces, runPeakKm, runLongKm, raceTime } from '../lib/goals'
 import { planRange } from '../lib/planGen'
+import { load } from '../lib/storage'
 import { fmtPace } from '../lib/level'
 import { addDays, todayISO, diffDays } from '../lib/dates'
 import Tile from './Tile'
@@ -91,6 +92,7 @@ export function GoalBlock({ setup, sport, onChange }) {
       {sport === 'bike' && g.type === 'power' && (
         <label className="field" style={{ maxWidth: 200 }}>FTP visée en W (facultatif)<input inputMode="numeric" value={g.ftp || ''} onChange={(e) => set({ ftp: num(e.target.value) })} placeholder="250" /></label>
       )}
+      {sport === 'bike' && g.type === 'power' && <FtpNote setup={setup} g={g} />}
 
       {sport === 'swim' && g.type === 'distance' && (
         <>
@@ -107,6 +109,15 @@ export function GoalBlock({ setup, sport, onChange }) {
       {miss && <p className="alert warn small">{miss}</p>}
     </>
   )
+}
+
+// FTP visée : réaliste ou pas, avec la FTP actuelle connue
+function FtpNote({ setup, g }) {
+  const r = ftpPlan(g, setup.levels?.bike, planRange(setup).weeks, +load('settings', {})?.ftp)
+  if (!r) return +g.ftp > 0 ? <p className="foot-note">Renseigne ta FTP actuelle à l'étape Niveau (ou fais le test du plan) pour savoir si c'est réaliste.</p> : null
+  const up = `${r.need >= 0 ? '+' : '−'}${Math.abs(Math.round(r.need * 100))}\u00a0%`
+  const txt = { easy: 'Tu y es déjà : le plan entretient ta FTP.', ok: `${up} : réaliste sur la durée du plan.`, hard: `${up} : ambitieux. Vise plutôt ~${r.reach}\u00a0W, le plan charge un peu plus les séances dures.`, too: `${up} : trop pour un seul plan. ~${r.reach}\u00a0W est un bon premier cap, le plan charge un peu plus les séances dures.` }[r.feas]
+  return <p className="foot-note">FTP actuelle {r.cur}{'\u00a0'}W. {txt}</p>
 }
 
 // Allures de course et réalisme de l'objectif (étape Niveau et résumé)

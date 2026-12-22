@@ -74,3 +74,9 @@ Volume de pointe (`triPeak`, min/semaine) selon le niveau moyen (natation 25 %, 
 - Glucides (`triRaceCarbs`) : vélo 30 g/h (S), 60 (M), 60 à 85 (70.3 et Ironman, avec glucose + fructose) ; course 30 g/h (M), 50 à 65 au-delà.
 
 Les seuils, parts et bornes sont des repères d'entraînement usuels adaptés à l'app, pas des valeurs mesurées sur l'utilisateur.
+
+---
+
+## Variété des séances
+
+Les séances de qualité à vélo et en course viennent de `lib/workouts.js` (voir `05`), avec un rang `seq` par discipline et par type. Propres au triathlon : seuil CSS (régulier, en accélérant, départ rapide), nage longue (continue, départ rapide, en accélérant, orientation), force à vélo (assis, assis / debout, en position). Tests : au moins 7 semaines entre deux tests d'une discipline, aucun au niveau 1.

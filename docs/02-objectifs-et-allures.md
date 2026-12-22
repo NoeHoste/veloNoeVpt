@@ -15,7 +15,7 @@ Chaque sport a **son propre objectif** (`setup.goals[sport]`). C'est lui qui dé
 | | `progress` | — | progression sans date (défaut) |
 | | `health` | — | surtout de l'endurance |
 | Vélo | `event` | `km`, `elev`, `date`, `name` | cyclosportive : sortie longue vers 80 % de la durée estimée |
-| | `power` | `ftp?` | seuil et VO2 pour monter la FTP |
+| | `power` | `ftp?` | seuil et VO2 pour monter la FTP ; `ftpPlan` dit si la FTP visée est réaliste et ajuste le temps d'effort |
 | | `endurance` | — | allonger les sorties (défaut) |
 | | `health` | — | peu d'intensité |
 | Natation | `distance` | `m`, `date?`, `name` | nage longue vers la distance +10 % |
@@ -52,6 +52,7 @@ Le triathlon est un sport à part entière (`setup.tri`), avec son propre géné
 | Course ≥ 30 km (marathon) | 3 semaines |
 | Course ≥ 15 km (semi) | 2 semaines |
 | Course plus courte (5–10 km) | 1 semaine |
+| Trail, en km-effort (km + D+ ÷ 100) | ≥ 65 : 3 · ≥ 20 : 2 · sinon 1 |
 | Vélo, durée estimée ≥ 4 h | 2 semaines |
 | Vélo plus court, natation | 1 semaine |
 

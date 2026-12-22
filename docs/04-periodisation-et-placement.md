@@ -30,13 +30,13 @@ Blocs de 4 semaines : **3 de charge + 1 de récup**. Option `setup.blocks = 3` :
 
 Chaque nouveau bloc ajoute +5 % (`blockLoad = 1 + 0,05 × n° du bloc`), charge plafonnée à 1,3.
 
-Phase selon l'avancement `f = i ÷ (W − 1)` :
+Phase selon l'avancement `f`, compté **sur les semaines avant l'affûtage** (l'affûtage ne mange donc pas la phase Spécifique) :
 
 | Phase | Avancement | Contenu |
 |---|---|---|
 | Base | < 40 % | endurance + tempo |
-| Développement | 40–75 % | seuil |
-| Spécifique | > 75 % | VO2/VMA, séances proches de l'objectif |
+| Développement | 40–75 % (70 % s'il y a un affûtage) | seuil |
+| Spécifique | au-delà | VO2/VMA, séances proches de l'objectif |
 | Affûtage | dernières semaines si épreuve | volume en baisse, un peu d'intensité |
 
 Règles :
@@ -44,7 +44,7 @@ Règles :
 - Objectif « forme » (`health`) : jamais de Spécifique (Base jusqu'à 50 %, puis Développement).
 - Pas de semaine Récup juste avant l'affûtage.
 - Charge d'affûtage : 0,65 (1 sem.) · 0,85 → 0,6 (2 sem.) · 0,9 → 0,75 → 0,55 (3 sem.).
-- `k` = rang de la semaine dans sa phase : il sert à faire progresser les séries (1re semaine de seuil, 2e…).
+- `k` = rang de la semaine dans sa phase : il fait tourner les types de séance (`qType`). La progression des séries, elle, suit `progress` (voir `05`).
 
 ---
 
@@ -69,8 +69,9 @@ Selon le nombre de jours choisis pour le sport, on prend les premiers rôles de 
 longue, qualité, endu, souple (ou 2e qualité), récup, endu, récup
 ```
 
-- 1 seul jour : endurance en Base/Récup, qualité sinon.
-- **2e séance de qualité** (`q2`) : seulement niveau ≥ 3 en phase Spécifique (sinon `souple`).
+- 1 seul jour : endurance en Base/Récup, puis qualité et sortie longue en alternance.
+- **2e séance de qualité** (`q2`, sinon `souple`) : niveau ≥ 3 en Spécifique ; niveau 4 dès le Développement avec ≥ 5 séances dans le sport, dès la Base avec ≥ 6 (pas avec les blocs courts de 3 semaines). Jamais pour `health` ni `start`.
+- Objectif natation `technique` : les nages d'endurance deviennent de la technique.
 - Récup : la qualité devient endurance, `q2` devient souple.
 - Semaine de l'épreuve : la sortie longue devient de l'endurance.
 
@@ -78,39 +79,42 @@ longue, qualité, endu, souple (ou 2e qualité), récup, endu, récup
 
 ## 4.5 Type de la séance de qualité (`qType`)
 
-`alt` = une semaine sur deux (n° de semaine pair), pour alterner.
+Dans `lib/workouts.js`. Chaque objectif a sa liste de types par phase, qui tourne avec `k`.
 
 ### Course
 
 | Objectif | Base | Développement | Spécifique | Affûtage |
 |---|---|---|---|---|
-| `race` 5–10 km | côtes / tempo (alterné, niv. ≥ 2) | VMA / seuil | allure | allure |
-| `race` semi | tempo | seuil | allure (niv. 1 : allure / seuil) | allure |
-| `race` marathon | tempo | tempo / seuil | allure (niv. 1 : allure / seuil) | allure |
-| `start` | endu | endu | tempo si niv. ≥ 2 | — |
-| `health` | tempo | seuil | seuil | — |
-| `progress` | côtes / tempo (niv. 1 : tempo) | VMA / seuil (niv. 1 : seuil) | seuil / VMA | — |
-
-(Sans épreuve, il n'y a pas d'affûtage.)
+| `race` ≤ 7 km | tempo, côtes, VMA | VMA, seuil | allure, VMA | allure |
+| `race` ≤ 15 km | tempo, côtes | VMA, seuil, tempo | allure, seuil, allure, VMA | allure |
+| `race` ≤ 30 km | tempo, côtes | seuil, VMA, seuil, tempo | allure, seuil | seuil, allure |
+| `race` marathon | tempo, côtes | seuil, tempo | allure, seuil, allure, tempo | allure, seuil, allure |
+| trail | côtes, tempo | côtes, seuil, côtes, VMA | côtes, côtes, seuil | côtes, tempo |
+| `progress` | tempo, côtes, VMA | VMA, seuil, côtes | seuil, VMA | — |
+| `health` | endu, tempo | VMA, endu, tempo | — | — |
+| `start` | endu | endu | endu | — |
 
 ### Vélo
 
 | Objectif | Base | Développement | Spécifique |
 |---|---|---|---|
-| `event` | tempo | seuil | tempo long / VO2 (niv. 1 : seuil) |
-| `power` / progresser | tempo | seuil | seuil / VO2 |
-| `endurance` | tempo | tempo / seuil | seuil |
-| `health` | tempo | seuil | seuil |
+| `power` | tempo, sprints, tempo, seuil | seuil, VO2 | VO2, seuil |
+| `endurance` | tempo | tempo, seuil, tempo | tempo, tempo, seuil |
+| `event` | tempo, tempo, seuil | seuil, tempo, VO2 | tempo, VO2, seuil |
+| `health` | endu, tempo | tempo, VO2, endu | — |
 
 ### Natation
 
 | Objectif | Base | Développement | Spécifique |
 |---|---|---|---|
-| `technique` | technique | technique / seuil | seuil |
-| `speed` | technique | seuil | vitesse (VO2) si niv. ≥ 2 |
-| `distance`, `health` | technique | seuil | seuil |
+| `technique` | technique | technique, seuil | technique, seuil |
+| `speed` | technique, vitesse | seuil, vitesse | vitesse, sprints, seuil |
+| `distance` | technique, seuil | seuil | seuil, seuil, vitesse |
+| `health` | technique, endu | technique, seuil | — |
 
-**2e qualité** (`q2Type`) : seuil, sauf vélo `power` → VO2.
+- **Niveau 1** : pas de VO2 ni de vitesse (seuil à la place, tempo en `health`), pas de côtes en Base ; en course, **aucune séance rapide tant que dure la course / marche** (`walkWeeks`).
+- **2e qualité** (`q2Type`) : toujours un **autre type** que la 1re (vélo `power` → VO2 ou seuil, `endurance` → tempo ou seuil ; course longue → tempo ou seuil ; natation `speed` → vitesse ou seuil).
+- **Tests** : au moins **7 semaines** entre deux tests d'un même sport ; aucun au niveau 1 ni pour `health` et `start`.
 
 ---
 

@@ -16,8 +16,9 @@ export function specFor(s, zones, pz) {
   const b = { title: s.title, min: s.min, km: s.km || undefined }
   const keys = s.keys || []
   const drills = ['sprints', 'velo', 'force'].filter((k) => keys.includes(k))
-  // allure des blocs (course, hors côtes) : la review juge les blocs à l'allure si la vitesse est là
-  const rPace = s.sport === 'run' && s.type !== 'cotes' ? s.steps?.find((x) => x.reps && x.pace)?.pace : null
+  // allure des blocs (course, hors côtes et efforts alternés type 30/30 : la moyenne du bloc n'est pas l'allure visée ;
+  // aux watts, la moyenne d'un 30/15 tombe en Z4) : la review juge les blocs à l'allure si la vitesse est là
+  const rPace = s.sport === 'run' && s.type !== 'cotes' && !s.mix ? s.steps?.find((x) => x.reps && x.pace)?.pace : null
   const reps = (zone) => (s.reps ? { n: s.reps.n, dur: s.reps.dur * 60, zone, ...(rPace ? { pace: rPace } : {}) } : null)
   const cap = pw ? { capW: pz[2].bpmLo + 10 } : { capHr: zones[2].bpmLo + 5 }
   switch (s.type) {
@@ -27,7 +28,7 @@ export function specFor(s, zones, pz) {
       if (r && r.dur >= 1200 && !pw) r.hrHi = zones[3].bpmLo + 5
       return { ...b, kind: 'seuil', maxZone: 1, reps: r }
     }
-    case 'vo2': case 'vma': case 'cotes': return { ...b, kind: 'vo2', maxZone: 1, reps: reps(4) }
+    case 'vo2': case 'vma': case 'cotes': return { ...b, kind: 'vo2', maxZone: 1, reps: reps(s.repZ ?? (s.mix && pw ? 3 : 4)) }
     case 'allure': { // séance (Ironman à vélo : allure en Z2, jugée comme de l'endurance)
       if (s.target === 'Z2') return { ...b, kind: 'endu', maxZone: 1, ...cap }
       // séance à l'allure de l'épreuve : jugée comme tempo, seuil ou VO2 selon la zone visée
