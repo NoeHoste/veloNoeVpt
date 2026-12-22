@@ -1,11 +1,11 @@
 // Objectif d'un sport (onboarding, étape « Tes objectifs ») et allures de course (étape Niveau)
 import { useState } from 'react'
 import { SPORTS, fmtMin } from '../data/sports'
-import { GOAL_TYPES, RUN_DISTS, goalOf, parseTime, fmtTime, paceRange, bikeEventMin, runContext, runPaces, runPeakKm, runLongKm, raceTime } from '../lib/goals'
+import { GOAL_TYPES, TRI, triGoals, triOf, isTrail, RUN_DISTS, goalOf, parseTime, fmtTime, paceRange, bikeEventMin, runContext, runPaces, runPeakKm, runLongKm, raceTime } from '../lib/goals'
 import { planRange } from '../lib/planGen'
 import { fmtPace } from '../lib/level'
-import { addDays, todayISO, diffDays } from '../lib/dates'
-import { SportLabel } from './SportIcon'
+import { addDays, todayISO, diffDays, ddmm } from '../lib/dates'
+import Ico from './Icons'
 import Tile from './Tile'
 
 const num = (v) => +String(v).replace(',', '.') || ''
@@ -37,6 +37,7 @@ export function goalMissing(setup, sport) {
   }
   if (sport === 'swim' && g.type === 'distance') {
     if (!(+g.m > 0)) return 'Indique la distance à nager.'
+    if (g.tri && !g.date) return 'Indique la date du triathlon.'
     if (g.date && g.date < minDate) return 'L\'épreuve doit être au moins 3 semaines après le début du plan.'
   }
   return ''
@@ -44,15 +45,14 @@ export function goalMissing(setup, sport) {
 
 export function GoalBlock({ setup, sport, onChange }) {
   const g = goalOf(setup, sport)
-  const c = SPORTS[sport].color
-  const set = (patch) => onChange({ ...g, ...patch })
+  // changer le type, la distance ou la date sort ce sport du triathlon
+  const set = (patch) => onChange({ ...g, ...(g.tri && ['type', 'km', 'm', 'date'].some((k) => k in patch) ? { tri: undefined, name: '' } : {}), ...patch })
   const minDate = addDays(setup.start || todayISO(), 21)
   const known = RUN_DISTS.find((d) => Math.abs(d.km - g.km) < 0.05)
   const [other, setOther] = useState(g.km && !known)
   const miss = goalMissing(setup, sport)
   return (
-    <div className="onb-block" style={{ '--c': c }}>
-      <div className="onb-block-head"><SportLabel sport={sport} label={SPORTS[sport].label} /></div>
+    <>
       <div className="lv-pick">
         {GOAL_TYPES[sport].map((t) => <button key={t.id} className={g.type === t.id ? 'on' : ''} onClick={() => set({ type: t.id })}><b>{t.label}</b><small>{t.desc}</small></button>)}
       </div>
@@ -69,7 +69,11 @@ export function GoalBlock({ setup, sport, onChange }) {
             <label className="field">Date de la course<input type="date" value={g.date || ''} min={minDate} onChange={(e) => set({ date: e.target.value })} /></label>
             <TimeField label="Temps visé (facultatif)" sec={g.time} placeholder={g.km >= 30 ? '3:45:00' : g.km >= 15 ? '1:50:00' : '50:00'} onChange={(v) => set({ time: v })} />
           </div>
-          <label className="field">Nom (facultatif)<input value={g.name || ''} onChange={(e) => set({ name: e.target.value })} placeholder="ex. 10 km de Bruxelles" /></label>
+          <div className="grid2">
+            <label className="field">D+ en m (si trail)<input inputMode="numeric" value={g.elev || ''} onChange={(e) => set({ elev: num(e.target.value) })} placeholder="0" /></label>
+            <label className="field">Nom (facultatif)<input value={g.name || ''} onChange={(e) => set({ name: e.target.value })} placeholder="10 km de Bruxelles" /></label>
+          </div>
+          {isTrail(g) && <p className="foot-note">Trail : des côtes une semaine sur deux, des sorties longues avec du dénivelé et un temps prévu qui compte les montées.</p>}
           {+g.km > 0 && g.time > 0 && <p className="foot-note">Allure visée : <b>{paceRange([g.time / g.km, g.time / g.km])}</b>. On vérifie à l'étape Niveau si c'est réaliste.</p>}
           {+g.km > 0 && !g.time && <p className="foot-note">Sans temps visé, le plan vise un chrono réaliste d'après ton niveau.</p>}
         </>
@@ -104,6 +108,37 @@ export function GoalBlock({ setup, sport, onChange }) {
         </>
       )}
       {miss && <p className="alert warn small">{miss}</p>}
+    </>
+  )
+}
+
+// Raccourci triathlon : un format et une date remplissent les objectifs natation, vélo et course
+export function TriPicker({ setup, onChange }) {
+  const cur = triOf(setup)
+  const goals = setup.goals || {}
+  const [open, setOpen] = useState(false)
+  const date = cur ? goals.run.date || '' : ''
+  const pick = (t) => onChange({ ...goals, ...triGoals(t, date, goals) })
+  const clear = () => { onChange({ ...goals, swim: undefined, bike: undefined, run: undefined }); setOpen(false) }
+  return (
+    <div className={'onb-block sfold' + (open ? ' open' : '')}>
+      <button className="sfold-head" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <span className="srow-icon"><Ico n="star" size={19} /></span>
+        <span className="srow-main"><b>{cur ? cur.long : 'Tu prépares un triathlon ?'}</b><span className="srow-meta">{cur ? (date ? `le ${ddmm(date)}` : 'Indique la date') : 'Règle les 3 sports d\'un coup'}</span></span>
+        <span className="sfold-chev"><Ico n="chevron" size={18} /></span>
+      </button>
+      {open && (
+        <div className="sfold-body">
+          <div className="vol-chips">{TRI.map((t) => <button key={t.id} className={'chip' + (cur?.id === t.id ? ' on' : '')} onClick={() => pick(t)}>{t.label}</button>)}</div>
+          {cur && (
+            <>
+              <p className="foot-note">{cur.swim.toLocaleString('fr-BE')}{'\u00a0'}m de natation, {cur.bike}{'\u00a0'}km de vélo, {String(Math.round(cur.run * 10) / 10).replace('.', ',')}{'\u00a0'}km de course.</p>
+              <label className="field">Date du triathlon<input type="date" value={date} min={addDays(setup.start || todayISO(), 21)} onChange={(e) => onChange({ ...goals, ...triGoals(cur, e.target.value, goals) })} /></label>
+              <button className="link small" onClick={clear}>Retirer le triathlon</button>
+            </>
+          )}
+        </div>
+      )}
     </div>
   )
 }

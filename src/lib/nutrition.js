@@ -130,7 +130,11 @@ export function dayNeeds(date, profile, activities, excluded, zones, today) {
   const when = main ? setup.time?.[main.sport] || null : null
   // Charge en glucides avant une épreuve (ACSM/IOC 2016) : 10 g/kg à J−2 et J−1 si elle dure ≥ 90 min
   // (8 g/kg pour un débutant), 7 g/kg la veille si elle dure 60 à 90 min
-  const raceOn = (d) => sessionsOn(d).find((x) => x.type === 'race')
+  // (triathlon : plusieurs épreuves le même jour, on compte la durée totale)
+  const raceOn = (d) => {
+    const l = sessionsOn(d).filter((x) => x.type === 'race').sort((a, b) => b.min - a.min)
+    return l.length > 1 ? { ...l[0], min: l.reduce((t, x) => t + x.min, 0) } : l[0]
+  }
   const r1 = raceOn(addDays(date, 1)), r2 = raceOn(addDays(date, 2)), raceToday = raceOn(date) || null
   const loadRace = r1 && r1.min >= 60 ? r1 : r2 && r2.min >= 90 ? r2 : null
   const loadCpk = !loadRace ? 0 : loadRace.min >= 90 ? ((setup.levels?.[loadRace.sport]?.n || 2) <= 1 ? 8 : 10) : 7

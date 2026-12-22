@@ -16,29 +16,54 @@ export const RUN_DISTS = [
 ]
 export const GOAL_TYPES = {
   run: [
-    { id: 'race', label: 'Préparer une course', desc: '5 km, 10 km, semi, marathon… avec un temps visé' },
-    { id: 'start', label: 'Débuter la course', desc: 'Courir 30 min sans s\'arrêter, en alternant course et marche' },
-    { id: 'progress', label: 'Progresser', desc: 'Courir plus vite et plus longtemps, sans date' },
-    { id: 'health', label: 'Être en forme', desc: 'Courir régulièrement, surtout en endurance' }
+    { id: 'race', label: 'Préparer une course', desc: 'Du 5 km au marathon, trail compris, à une date' },
+    { id: 'start', label: 'Débuter', desc: 'Jusqu\'à 30 min sans t\'arrêter' },
+    { id: 'progress', label: 'Progresser', desc: 'Plus vite, plus loin, sans date' },
+    { id: 'health', label: 'Être en forme', desc: 'Courir souvent, surtout tranquille' }
   ],
   bike: [
-    { id: 'event', label: 'Préparer une épreuve', desc: 'Cyclosportive, gran fondo, course : distance et date' },
+    { id: 'event', label: 'Préparer une épreuve', desc: 'Cyclo, gran fondo : distance et date' },
     { id: 'power', label: 'Gagner en puissance', desc: 'Monter ta FTP : seuil et intervalles' },
-    { id: 'endurance', label: 'Rouler plus longtemps', desc: 'Allonger les sorties, surtout en endurance' },
-    { id: 'health', label: 'Être en forme', desc: 'Rouler régulièrement, sans trop d\'intensité' }
+    { id: 'endurance', label: 'Rouler plus longtemps', desc: 'Des sorties de plus en plus longues' },
+    { id: 'health', label: 'Être en forme', desc: 'Rouler souvent, peu d\'intensité' }
   ],
   swim: [
-    { id: 'distance', label: 'Nager une distance', desc: 'Triathlon, eau libre, ou X m sans t\'arrêter' },
-    { id: 'technique', label: 'Mieux nager', desc: 'Technique d\'abord : glisse, respiration' },
+    { id: 'distance', label: 'Nager une distance', desc: 'Triathlon, eau libre, X m d\'affilée' },
+    { id: 'technique', label: 'Mieux nager', desc: 'Glisse et respiration d\'abord' },
     { id: 'speed', label: 'Nager plus vite', desc: 'Seuil et séries rapides' },
-    { id: 'health', label: 'Être en forme', desc: 'Nager régulièrement, sans pression' }
+    { id: 'health', label: 'Être en forme', desc: 'Nager souvent, sans pression' }
   ],
   gym: [
-    { id: 'sport', label: 'Complément du sport', desc: 'Force utile au cardio, prévention des blessures' },
-    { id: 'strength', label: 'Force', desc: 'Soulever plus lourd : peu de répétitions' },
-    { id: 'muscle', label: 'Prise de muscle', desc: 'Hypertrophie : volume et répétitions moyennes' },
-    { id: 'health', label: 'Forme générale', desc: 'Rester tonique, sans viser la performance' }
+    { id: 'sport', label: 'Complément du sport', desc: 'Force utile au cardio, moins de blessures' },
+    { id: 'strength', label: 'Force', desc: 'Soulever plus lourd, peu de reps' },
+    { id: 'muscle', label: 'Prise de muscle', desc: 'Plus de volume, reps moyennes' },
+    { id: 'health', label: 'Forme générale', desc: 'Rester tonique, sans performance' }
   ]
+}
+// Objectifs qui demandent des précisions (distance, date…) : les autres se choisissent en un tap
+export const needsDetails = (sport, type) => (sport === 'run' && type === 'race') || (sport === 'bike' && (type === 'event' || type === 'power')) || (sport === 'swim' && type === 'distance')
+// Trail : course avec au moins 15 m de D+ par km
+export const isTrail = (g) => !!g && +g.elev > 0 && +g.km > 0 && g.elev / g.km >= 15
+
+// Triathlon : un format remplit d'un coup les objectifs natation, vélo et course (même date)
+export const TRI = [
+  { id: 'S', label: 'S', long: 'Triathlon S', swim: 750, bike: 20, run: 5 },
+  { id: 'M', label: 'M (olympique)', long: 'Triathlon M', swim: 1500, bike: 40, run: 10 },
+  { id: 'L', label: '70.3', long: 'Half Ironman', swim: 1900, bike: 90, run: 21.0975 },
+  { id: 'XL', label: 'Ironman', long: 'Ironman', swim: 3800, bike: 180, run: 42.195 }
+]
+export const triGoals = (t, date, goals = {}) => ({
+  swim: { type: 'distance', m: t.swim, date, name: `${t.long} · natation`, tri: t.id },
+  bike: { type: 'event', km: t.bike, elev: goals.bike?.tri ? goals.bike.elev : undefined, date, name: `${t.long} · vélo`, tri: t.id },
+  run: { type: 'race', km: t.run, date, name: `${t.long} · course`, tri: t.id, time: goals.run?.tri === t.id ? goals.run.time : undefined }
+})
+const TRI_SLOW = { S: 1.04, M: 1.05, L: 1.08, XL: 1.12 }
+// Nom d'une épreuve : le triathlon entier plutôt que sa partie natation, vélo ou course
+export const raceTitle = (sport, g) => TRI.find((t) => t.id === g?.tri)?.long || goalTitle(sport, g)
+// Format de triathlon en cours si les 3 objectifs viennent du même format
+export const triOf = (setup) => {
+  const id = setup.goals?.swim?.tri
+  return id && setup.goals?.bike?.tri === id && setup.goals?.run?.tri === id ? TRI.find((t) => t.id === id) || null : null
 }
 export const DEFAULT_GOALS = { run: { type: 'progress' }, bike: { type: 'endurance' }, swim: { type: 'technique' }, gym: { type: 'sport' } }
 
@@ -106,12 +131,13 @@ export function postRaceWeeks(race, setup) {
 export function goalTitle(sport, g) {
   if (!g) return ''
   if (sport === 'run' && g.type === 'race') {
+    if (!g.name && !(+g.km > 0)) return 'Course à préciser'
     const d = RUN_DISTS.find((x) => Math.abs(x.km - g.km) < 0.05)
-    const name = g.name || (d ? d.long || d.label : `${String(g.km).replace('.', ',')}\u00a0km`)
+    const name = g.name || `${isTrail(g) ? 'Trail ' : ''}${d && !isTrail(g) ? d.long || d.label : `${String(Math.round(g.km * 10) / 10).replace('.', ',')}\u00a0km`}${isTrail(g) ? ` · ${g.elev}\u00a0m D+` : ''}`
     return g.time ? `${name} en ${fmtTime(g.time)}` : name
   }
-  if (sport === 'bike' && g.type === 'event') return g.name || `Épreuve de ${g.km || '?'}\u00a0km${g.elev ? ` · ${g.elev}\u00a0m D+` : ''}`
-  if (sport === 'swim' && g.type === 'distance') return g.name || `${(g.m || 0).toLocaleString('fr-BE')}\u00a0m${g.date ? '' : ' sans t\'arrêter'}`
+  if (sport === 'bike' && g.type === 'event') return g.name || !(+g.km > 0) ? g.name || 'Épreuve à préciser' : `Épreuve de ${g.km}\u00a0km${g.elev ? ` · ${g.elev}\u00a0m D+` : ''}`
+  if (sport === 'swim' && g.type === 'distance') return g.name || !(+g.m > 0) ? g.name || 'Distance à préciser' : `${(+g.m).toLocaleString('fr-BE')}\u00a0m${g.date ? '' : ' sans t\'arrêter'}`
   if (sport === 'bike' && g.type === 'power' && g.ftp) return `FTP à ${g.ftp}\u00a0W`
   return (GOAL_TYPES[sport] || []).find((x) => x.id === g.type)?.label || ''
 }
@@ -210,11 +236,14 @@ export function runContext(setup, W) {
   const gain = gainPerWeek(cur.vd) * Math.max(1, W - 1)
   const peakKm = g.type === 'race' && +g.km > 0 ? runPeakFor(lv, +g.km, L, cur.vd) : null
   const vf = peakKm ? runVolumeFactor(+g.km, peakKm) : 1
-  const rt = (vd, km) => raceTime(vd, km) * (km === +g.km ? vf : 1)
+  // trail : 100 m de D+ coûtent à peu près 1 km de plat ; triathlon : course plus lente après le vélo
+  const eq = isTrail(g) ? +g.km + g.elev / 100 : +g.km
+  const slow = vf * (TRI_SLOW[g.tri] || 1)
+  const rt = (vd) => raceTime(vd, eq) * slow
   let target = null, planned = null, feas = null, raceVd = null
   if (g.type === 'race' && +g.km > 0) {
     // forme nécessaire pour le temps visé, avec le volume prévu (un petit volume demande plus de forme)
-    const want = +g.time > 0 ? vdotOf(+g.km, +g.time / vf) : null
+    const want = +g.time > 0 ? vdotOf(eq, +g.time / slow) : null
     const reach = cur.vd + gain
     // raceVd : forme visée le jour J (l'objectif, ou ce qui est atteignable) ; planned : forme
     // d'entraînement, jamais en dessous de la forme actuelle (un objectif « facile » ne ralentit pas les allures)
@@ -227,9 +256,9 @@ export function runContext(setup, W) {
   else planned = cur.vd + gain * 0.2
   return {
     goal: g, L, cur: cur.vd, src: cur.src, target, planned, raceVd, feas, gain, peakKm, volFactor: vf,
-    curTime: g.km ? rt(cur.vd, +g.km) : null,
-    plannedTime: raceVd ? (feas === 'easy' || feas === 'ok' ? +g.time : rt(raceVd, +g.km)) : null,
-    reachTime: g.km ? rt(cur.vd + gain, +g.km) : null,
+    curTime: g.km ? rt(cur.vd) : null,
+    plannedTime: raceVd ? (feas === 'easy' || feas === 'ok' ? +g.time : rt(raceVd)) : null,
+    reachTime: g.km ? rt(cur.vd + gain) : null,
     // VDOT de la semaine i (0…W-1) : progresse de la forme actuelle vers la forme visée par paliers
     // (Daniels) : changement seulement au début d'un bloc, d'au plus 1 point par bloc, sans dépasser
     // la courbe linéaire. Un test ou un chrono saisi recale la forme actuelle (voir TestResult).
@@ -238,7 +267,9 @@ export function runContext(setup, W) {
       const lin = cur.vd + (planned - cur.vd) * clamp((b * B) / Math.max(1, W - 1), 0, 1)
       return Math.min(lin, cur.vd + b)
     },
-    racePace: raceVd ? Math.round((feas === 'easy' || feas === 'ok' ? +g.time : rt(raceVd, +g.km)) / +g.km) : null
+    racePace: raceVd ? Math.round((feas === 'easy' || feas === 'ok' ? +g.time : rt(raceVd)) / +g.km) : null,
+    // allure des séances sur le plat (en trail, l'allure de course comprend les montées)
+    flatPace: raceVd ? Math.round((feas === 'easy' || feas === 'ok' ? +g.time : rt(raceVd)) / eq) : null
   }
 }
 
@@ -293,5 +324,5 @@ export function gymRx(goal, phase) {
 // Jours avant l'épreuve principale (pour le compte à rebours)
 export function nextRace(setup, today = todayISO()) {
   const r = raceList(setup, addDays(today, -1))[0]
-  return r ? { ...r, days: diffDays(today, r.date), title: goalTitle(r.sport, r.goal) } : null
+  return r ? { ...r, days: diffDays(today, r.date), title: raceTitle(r.sport, r.goal) } : null
 }

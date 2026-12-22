@@ -10,7 +10,7 @@ Chaque sport a **son propre objectif** (`setup.goals[sport]`). C'est lui qui dé
 
 | Sport | `type` | Paramètres | Effet principal |
 |---|---|---|---|
-| Course | `race` | `km`, `time` (s, facultatif), `date`, `name` | prépa datée : pic de volume, séances à allure, affûtage, Jour J |
+| Course | `race` | `km`, `time` (s, facultatif), `date`, `name`, `elev` (trail, facultatif) | prépa datée : pic de volume, séances à allure, affûtage, Jour J |
 | | `start` | — | course/marche jusqu'à 30 min d'affilée |
 | | `progress` | — | progression sans date (défaut) |
 | | `health` | — | surtout de l'endurance |
@@ -26,6 +26,24 @@ Chaque sport a **son propre objectif** (`setup.goals[sport]`). C'est lui qui dé
 | | `strength` / `muscle` / `health` | — | consignes séries × reps différentes |
 
 `goalOf(setup, sport)` fusionne l'objectif saisi avec `DEFAULT_GOALS`. Les anciens réglages (un seul objectif global) sont convertis par `migrateGoals`.
+
+### Trail
+
+`isTrail` : une course avec au moins 15 m de D+ par km. Dans ce cas :
+
+- temps prévu (`runContext`) sur une distance équivalente plat `km + D+ / 100` (100 m de D+ ≈ 1 km) ;
+- `racePace` = allure réelle, montées comprises ; `flatPace` = allure sur le plat, utilisée pour les séances ;
+- côtes une semaine sur deux hors affûtage (niveau 2 et plus), et consignes à l'effort en sortie longue et le Jour J.
+
+### Triathlon
+
+`TRI` : S (750 m / 20 km / 5 km), M (1 500 / 40 / 10), 70.3 (1 900 / 90 / 21,1), Ironman (3 800 / 180 / 42,2). Proposé si natation, vélo et course sont choisis : `triGoals` remplit les 3 objectifs avec la même date et `tri` = le format.
+
+- Le Jour J garde les 3 épreuves, dans l'ordre natation, vélo, course (`dayOrder`).
+- Le temps de la course à pied est allongé après le vélo (`TRI_SLOW`, valeurs approchées) : +4 % (S), +5 % (M), +8 % (70.3), +12 % (Ironman).
+- La charge en glucides compte la durée totale des épreuves du jour.
+- Changer le type, la distance ou la date d'un sport le sort du triathlon.
+- Limite : pas de séances enchaînées vélo + course (« brick ») dans le plan.
 
 ### Épreuves datées et durée du plan
 

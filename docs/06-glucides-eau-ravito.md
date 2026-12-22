@@ -43,7 +43,7 @@ Ce besoin entre aussi dans l'eau du jour (voir `07-nutrition-du-jour.md`).
 
 ## 6.3 Produits de l'utilisateur
 
-`FUEL_PRESETS` : boisson iso en poudre (g = glucides **max par bidon**, sodium ≈ 7 mg par g, `ISO_NA_PER_G`), gels 20–25 / 30 / 45 g, gels caféinés 30 / 45 g (75 / 100 mg de caféine, réglable : `mg`), barres 20 / 40 g, **pastille d'électrolytes** (500 mg de sodium) et **gélule de sel** (200 mg), réglables (`na`). L'utilisateur active ceux qu'il a et ajuste leur dose (`setup.fuel.items`). Par défaut : iso, gel 30 g, barre 20 g.
+`FUEL_PRESETS` : boisson iso en poudre (g = glucides **max par bidon**, sodium ≈ 7 mg par g, `ISO_NA_PER_G`), gels 20–25 / 30 / 45 g, gels caféinés 30 / 45 g (75 / 100 mg de caféine, réglable : `mg`), barres 20 / 40 g, **pastille d'électrolytes** (500 mg de sodium) et **gélule de sel** (200 mg), réglables (`na`). L'utilisateur coche ceux qu'il a (`setup.fuel.items`) ; les gels et les barres ont la dose fixe de leur nom, seuls l'iso, la caféine et le sodium se règlent. Par défaut : iso, gel 30 g, barre 20 g.
 
 Bidons (`setup.fuel.bottles`) et flasques pour la course (`setup.fuel.flasks`) : **inventaire libre** (`owned: [{ml, n}]`, ex. 1 × 500 + 3 × 750) + nombre max emporté (`max`).
 

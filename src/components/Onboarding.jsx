@@ -4,8 +4,9 @@ import { getSetup, saveSetup, bottleCfg, availOf, freqOf, spreadDays, prefOf, fu
 import { sweatRate } from '../lib/fueling'
 import { withMeasures } from '../lib/measures'
 import { generatePlan, planRange, weeklyTarget, volumePreview, goalVolume, cssOf } from '../lib/planGen'
-import { goalOf, goalTitle, raceList, vdotOf, levelOfVdot } from '../lib/goals'
-import { GoalBlock, goalMissing, RunPaces } from './GoalPicker'
+import { goalOf, goalTitle, raceTitle, needsDetails, hasDate, triOf, raceList, vdotOf, levelOfVdot } from '../lib/goals'
+import { GoalBlock, TriPicker, goalMissing, RunPaces } from './GoalPicker'
+import SportFold from './SportFold'
 import { evaluateLevels, fmtPace } from '../lib/level'
 import { GOALS, JOBS, getProfile, setProfile } from '../lib/nutrition'
 import { getConfig, setConfig, startAuth, isConnected, redirectUri } from '../lib/strava'
@@ -236,7 +237,9 @@ export default function Onboarding({ measures, activities, connected, syncing, o
     (has('bike') || has('run')) && 'fuel', 'nutri', s.nutrition && 'body', 'strava', 'levels', 'summary'
   ].filter(Boolean), [s.sports, s.nutrition, editing])
   const idx = Math.max(0, steps.indexOf(step))
-  const toStep = (n) => { setStep(n); window.scrollTo(0, 0) }
+  // Sport déplié aux étapes Objectifs et Niveau : un seul à la fois (undefined = choix automatique, null = aucun)
+  const [openSp, setOpenSp] = useState(undefined)
+  const toStep = (n) => { setOpenSp(undefined); setStep(n); window.scrollTo(0, 0) }
   // en modification, chaque section revient à la vue d'ensemble
   const go = (d) => { if (editing) return toStep('overview'); const n = steps[idx + d]; if (n) toStep(n) }
 
@@ -278,8 +281,9 @@ export default function Onboarding({ measures, activities, connected, syncing, o
     goal: s.sports.every((sp) => !goalMissing(s, sp))
   }
   const canNext = valid[step] ?? true
+  const missSp = s.sports.find((sp) => goalMissing(s, sp))
   // Pourquoi on ne peut pas continuer (affiché au-dessus du bouton, plutôt qu'un bouton grisé muet)
-  const why = { sports: 'Choisis au moins un sport.', days: 'Coche au moins un jour disponible.', body: 'Indique ton poids, ta taille et ton âge.', goal: 'Choisis un objectif pour chaque sport.' }[step]
+  const why = { sports: 'Choisis au moins un sport.', days: 'Coche au moins un jour disponible.', body: 'Indique ton poids, ta taille et ton âge.', goal: missSp ? `${SPORTS[missSp].label} : ${goalMissing(s, missSp)}` : '' }[step]
 
   const finish = () => {
     const setup = { ...s, done: true, start: s.start || nextMonday(todayISO()) }
@@ -421,13 +425,26 @@ export default function Onboarding({ measures, activities, connected, syncing, o
   if (step === 'goal') body = (
     <>
       <h2>Tes objectifs</h2>
-      <p className="muted">Un objectif par sport : il décide des séances, du volume et de l'affûtage.</p>
+      <p className="muted">{s.sports.length > 1 ? 'Un objectif par sport. Touche un sport pour le changer.' : 'Il décide des séances, du volume et de l\'affûtage.'}</p>
       <div className="stack">
-        {s.sports.map((sp) => <GoalBlock key={sp} setup={s} sport={sp} onChange={(g) => upd({ goals: { ...s.goals, [sp]: g } })} />)}
+        {['swim', 'bike', 'run'].every(has) && <TriPicker setup={s} onChange={(goals) => { upd({ goals }); setOpenSp(null) }} />}
+        {s.sports.map((sp, i) => {
+          const g = goalOf(s, sp), open = openSp === undefined ? sp === (missSp || (triOf(s) ? null : s.sports[0])) : openSp === sp
+          return (
+            <SportFold key={sp} sport={sp} solo={s.sports.length === 1} open={open} onToggle={() => setOpenSp(open ? null : sp)}
+              warn={!open && goalMissing(s, sp)} summary={goalTitle(sp, g) + (hasDate(sp, g) && g.date ? ` · ${ddmm(g.date)}` : '')}>
+              <GoalBlock setup={s} sport={sp} onChange={(n) => {
+                upd({ goals: { ...s.goals, [sp]: n } })
+                // rien à préciser : on passe au sport suivant ; sinon ce sport reste ouvert pendant la saisie
+                setOpenSp(n.type !== g.type && !needsDetails(sp, n.type) ? s.sports[i + 1] || null : sp)
+              }} />
+            </SportFold>
+          )
+        })}
       </div>
       <h3>Durée du plan</h3>
       {range.race ? (
-        <p className="muted small">Le plan se termine le jour de {raceList(s, range.start).length > 1 ? 'ta dernière épreuve' : 'ton épreuve'} : {goalTitle(range.race.sport, range.race.goal)}, le {ddmm(range.race.date)}.</p>
+        <p className="muted small">Le plan se termine le jour de {new Set(raceList(s, range.start).map((r) => r.date)).size > 1 ? 'ta dernière épreuve' : 'ton épreuve'} : {raceTitle(range.race.sport, range.race.goal)}, le {ddmm(range.race.date)}.</p>
       ) : (
         <div className="field-row"><span>Durée</span><Seg value={s.goal.weeks} onChange={(v) => upd({ goal: { ...s.goal, weeks: v } })} options={[[8, '8 sem.'], [12, '12 sem.'], [16, '16 sem.']]} /></div>
       )}
@@ -444,13 +461,13 @@ export default function Onboarding({ measures, activities, connected, syncing, o
     body = (
       <>
         <h2>Ton ravito : glucides et bidons</h2>
-        <p className="muted">Coche ce que tu utilises et ajuste les grammes de glucides indiqués sur l'emballage. Le ravito de chaque séance sera calculé avec ces produits.</p>
+        <p className="muted">Coche ce que tu utilises : le ravito de chaque séance sera calculé avec ces produits. Pour les gels et les barres, prends la taille la plus proche de l'emballage (g de glucides).</p>
         <div className="fuel-list">
           {FUEL_PRESETS.map((f) => (
             <div key={f.id} className={'fuel-item ' + (items[f.id]?.on ? 'on' : '')}>
               <button className="fuel-tog" onClick={() => setItem(f.id, { on: !items[f.id]?.on })}><span className="box">{items[f.id]?.on ? '✓' : ''}</span>{f.name}</button>
-              {items[f.id]?.on && f.kind !== 'salt' && (
-                <label className="fuel-g"><input inputMode="numeric" value={items[f.id].g} onChange={(e) => setItem(f.id, { g: num(e.target.value) })} /><span>{f.kind === 'drink' ? 'g max / bidon' : 'g'}</span></label>
+              {items[f.id]?.on && f.kind === 'drink' && (
+                <label className="fuel-g"><input inputMode="numeric" value={items[f.id].g ?? f.g} onChange={(e) => setItem(f.id, { g: num(e.target.value) })} /><span>g max / bidon</span></label>
               )}
               {items[f.id]?.on && f.caf && (
                 <label className="fuel-g"><input inputMode="numeric" value={items[f.id].mg ?? f.mg} onChange={(e) => setItem(f.id, { mg: num(e.target.value) })} /><span>mg caféine</span></label>
@@ -542,10 +559,12 @@ export default function Onboarding({ measures, activities, connected, syncing, o
       <div className="stack">
         {s.sports.map((sp) => {
           const lv = s.levels[sp] || { n: 2 }
+          const open = openSp === undefined ? sp === s.sports[0] : openSp === sp
+          const t = sp !== 'gym' && weeklyTarget(s, sp)
           const ev = evalRes?.levels?.[sp]
           return (
-            <div key={sp} className="onb-block" style={{ '--c': SPORTS[sp].color }}>
-              <div className="onb-block-head"><SportLabel sport={sp} label={SPORTS[sp].label} />{ev && <span className="badge">Strava</span>}</div>
+            <SportFold key={sp} sport={sp} solo={s.sports.length === 1} open={open} onToggle={() => setOpenSp(open ? null : sp)} badge={ev && <span className="badge">Strava</span>}
+              summary={LEVELS[(lv.n || 2) - 1].label + (t ? ` · ${lv.volUnit === 'km' ? fmtKmV(t.km, sp) : fmtMin(t.min)} / sem.` : '')}>
               {ev && (
                 <div className="lv-stats">
                   <div><b>{nf(ev.perWeek, ev.perWeek % 1 ? 1 : 0)}</b><small>séances / sem.</small></div>
@@ -568,7 +587,7 @@ export default function Onboarding({ measures, activities, connected, syncing, o
               {sp === 'run' && lv.fromChrono && !lv.manual && <p className="foot-note">Niveau réglé sur « {LEVELS[lv.n - 1].label} » d'après ton chrono. Tu peux le changer au-dessus.</p>}
               {sp === 'swim' && <CssField lv={lv} onChange={(css) => upd({ levels: { ...s.levels, swim: { ...lv, css } } })} />}
               {sp !== 'gym' && <VolumePicker setup={s} sport={sp} onChange={(patch) => upd({ levels: { ...s.levels, [sp]: { ...lv, ...patch } } })} />}
-            </div>
+            </SportFold>
           )
         })}
         {endu.length > 0 && (
@@ -620,7 +639,7 @@ export default function Onboarding({ measures, activities, connected, syncing, o
               </div>
             )
           })}
-          <button className="link small" onClick={() => { setStep('levels'); window.scrollTo(0, 0) }}>Changer un niveau</button>
+          <button className="link small" onClick={() => toStep('levels')}>Changer un niveau</button>
         </div>
         {has('run') && goalOf(s, 'run').type === 'race' && <div className="onb-block" style={{ '--c': SPORTS.run.color }}><RunPaces setup={s} compact onChange={() => {}} /></div>}
         <div className="phase-strip">

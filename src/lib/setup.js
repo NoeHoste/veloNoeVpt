@@ -45,9 +45,10 @@ export const ownedBottles = (cfg) => bottleCfg(cfg).owned.flatMap((o) => Array(o
 export const bottlesLabel = (cfg) => bottleCfg(cfg).owned.map((o) => `${o.n} × ${o.ml} ml`).join(' + ')
 
 // Produits de ravito actifs : [{id, name, kind, g}]
+// Gels et barres : dose fixe, celle de leur nom (une ancienne valeur saisie est ignorée) ; seule l'iso se règle
 export function fuelProducts(setup) {
   const items = setup.fuel?.items || {}
-  return FUEL_PRESETS.filter((p) => items[p.id]?.on).map((p) => ({ ...p, g: p.kind === 'salt' ? 0 : +items[p.id].g || p.g, ...(p.caf ? { mg: +items[p.id].mg || p.mg } : {}), ...(p.na ? { na: +items[p.id].na || p.na } : {}) }))
+  return FUEL_PRESETS.filter((p) => items[p.id]?.on).map((p) => ({ ...p, g: p.kind === 'drink' ? +items[p.id].g || p.g : p.g, ...(p.caf ? { mg: +items[p.id].mg || p.mg } : {}), ...(p.na ? { na: +items[p.id].na || p.na } : {}) }))
 }
 
 // ---------- Jours disponibles ----------
