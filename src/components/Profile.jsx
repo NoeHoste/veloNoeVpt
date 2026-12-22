@@ -14,6 +14,7 @@ import { estimateFtp } from '../lib/level'
 import { ftpFromCurve } from '../lib/measures'
 import { addDays, todayISO } from '../lib/dates'
 import { goalOf, goalTitle, raceTitle, mainRace } from '../lib/goals'
+import { triOn, triTitle } from '../lib/tri'
 import { getIcuKey, setIcuKey, series } from '../lib/intervals'
 import { FORM_STATE } from '../lib/load'
 import WellnessSheet from './WellnessSheet'
@@ -203,7 +204,7 @@ export default function Profile({ stats, wellness = {}, icu = {}, onIcuSync, mea
       <section id="dash-plan" className="hero-s" style={{ '--c': PHASES[week?.phase]?.color || SPORTS[setup.sports[0]]?.color }}>
         <button className="hero-s-main" onClick={() => onEditPlan('overview')}>
           <div className="hero-s-top"><span>Mon plan</span><span className="hero-kind">{race ? 'Objectif principal' : 'Objectifs'}</span></div>
-          <div className="hero-s-title">{race ? raceTitle(race.sport, race.goal) : `${plan.weeks.length}\u00a0semaines d'entraînement`}</div>
+          <div className="hero-s-title">{race ? raceTitle(race.sport, race.goal) : triOn(setup) ? triTitle(setup) : `${plan.weeks.length}\u00a0semaines d'entraînement`}</div>
           <div className="hero-s-kpis">
             <div><b>{plan.weeks.length}</b><small>semaines</small></div>
             <div><b>{perWeek}</b><small>séances / sem.</small></div>
@@ -211,7 +212,7 @@ export default function Profile({ stats, wellness = {}, icu = {}, onIcuSync, mea
           </div>
           <div className="hero-sports">
             {setup.sports.map((sp) => (
-              <span key={sp}><SportIcon sport={sp} size={15} />{SPORTS[sp].short || SPORTS[sp].label} · {freqOf(setup, sp)}× · {goalTitle(sp, goalOf(setup, sp))}</span>
+              <span key={sp}><SportIcon sport={sp} size={15} />{SPORTS[sp].short || SPORTS[sp].label} · {freqOf(setup, sp)}×{triOn(setup) && sp !== 'gym' ? '' : ` · ${goalTitle(sp, goalOf(setup, sp))}`}</span>
             ))}
           </div>
         </button>

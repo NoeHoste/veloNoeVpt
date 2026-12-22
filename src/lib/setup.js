@@ -1,7 +1,8 @@
 // Réglages du plan choisis à l'onboarding (sports, jours, muscu, objectif, ravito, nutrition)
 import { load, save } from './storage'
 import { FUEL_PRESETS } from '../data/sports'
-import { migrateGoals } from './goals'
+import { migrateGoals, triOf } from './goals'
+import { DEFAULT_TRI, triOn, triFormat, triLayout, layoutDays } from './tri'
 
 export const DEFAULT_SETUP = {
   done: false,
@@ -21,10 +22,13 @@ export const DEFAULT_SETUP = {
 }
 
 export const getSetup = () => {
-  const s = load('setup', null)
+  let s = load('setup', null)
   if (!s) return { ...DEFAULT_SETUP }
+  // ancien raccourci triathlon → mode triathlon
+  const old = !s.tri && triOf(s)
+  if (old) s = { ...s, tri: { ...DEFAULT_TRI, format: old.id, date: s.goals.run.date || '', elev: s.goals.bike.elev || '', freqTouched: true } }
   // jours par sport toujours recalculés depuis les dispos (la répartition peut avoir changé depuis l'enregistrement)
-  const days = s.avail?.length && s.freq ? spreadDays(s.sports || [], s.avail, s.freq, s.pref) : { ...DEFAULT_SETUP.days, ...s.days }
+  const days = s.avail?.length && s.freq ? planDays(s, s.avail, s.freq, s.pref) : { ...DEFAULT_SETUP.days, ...s.days }
   return { ...DEFAULT_SETUP, ...s, goals: migrateGoals(s), days, gym: { ...DEFAULT_SETUP.gym, ...s.gym }, goal: { ...DEFAULT_SETUP.goal, ...s.goal }, fuel: { ...DEFAULT_SETUP.fuel, ...s.fuel, items: { ...DEFAULT_SETUP.fuel.items, ...s.fuel?.items } } }
 }
 export const saveSetup = (s) => save('setup', s)
@@ -104,8 +108,15 @@ export function spreadDays(sports, avail, freq, pref = {}) {
   return days
 }
 
+// Jours par sport : en triathlon, toute la semaine est placée d'un bloc (enchaînements compris)
+export const planDays = (s, avail, freq, pref = {}) => (triOn(s) ? layoutDays(triLayout({ avail, freq, pref, format: triFormat(s).id, gym: s.sports.includes('gym') ? freq.gym || 0 : 0 })) : spreadDays(s.sports || [], avail, freq, pref))
+// Triathlon : séances de la semaine qui commence le lundi `monday` → [{sport, role, day, brick}]
+export const weekAvail = (s, monday) => (monday && s.availWeeks?.[monday]) || availOf(s)
+export const triSlots = (s, monday) => triLayout({ avail: weekAvail(s, monday), freq: Object.fromEntries(s.sports.map((sp) => [sp, freqOf(s, sp)])), pref: s.pref || {}, format: triFormat(s).id, gym: s.sports.includes('gym') ? freqOf(s, 'gym') : 0 })
+
 // Jours par sport pour la semaine qui commence le lundi `monday` (dispos propres à cette semaine, sinon réglage habituel)
 export function weekDays(s, monday) {
+  if (triOn(s)) return layoutDays(triSlots(s, monday))
   const w = monday && s.availWeeks?.[monday]
   if (!w) return s.days
   const freq = Object.fromEntries(s.sports.map((sp) => [sp, freqOf(s, sp)]))

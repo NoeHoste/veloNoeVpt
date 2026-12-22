@@ -4,7 +4,7 @@ Ce fichier suffit pour comprendre le projet sans tout relire. Lis ensuite seulem
 
 ## En bref
 
-- **Quoi** : une PWA installable (React 18 + Vite 5 + vite-plugin-pwa) qui **génère un plan d'entraînement sur mesure** pour n'importe quel utilisateur : vélo, course à pied, natation et musculation, synchronisé avec **Strava**. On y trouve :
+- **Quoi** : une PWA installable (React 18 + Vite 5 + vite-plugin-pwa) qui **génère un plan d'entraînement sur mesure** pour n'importe quel utilisateur : vélo, course à pied, natation, triathlon et musculation, synchronisé avec **Strava**. On y trouve :
   - un **onboarding** au premier lancement : sports → jours disponibles et séances par sport (+ jours préférés facultatifs par sport) → split de muscu et séance jambes → **objectif par sport** et durée → glucides dispo et bidons → nutrition oui/non (+ profil) → Strava → niveau (+ chrono récent et allures en course) → résumé ;
   - un plan généré semaine par semaine (périodisation en blocs), visible dans un **calendrier** ; un clic sur un jour ou une séance ouvre la **fiche séance** (déroulé, zones, ravito calculé avec les produits de l'utilisateur), où l'on peut **modifier** (type + distance, le reste est recalculé), **décaler** ou **supprimer** la séance ;
   - une review notée /10 des séances vélo et course ;
@@ -87,6 +87,8 @@ src/lib/
   gpx.js              lecture d'un GPX (distance, D+ lissé à 3 m, nom) pour la séance perso
   planGen.js          LE générateur de plan (generatePlan, planRange, carbsFor, goalVolume)
   goals.js            objectifs par sport (GOAL_TYPES, goalOf, migrateGoals, raceList), allures VDOT (runContext, runPaces, raceTime), volumes de pointe, consignes muscu (gymRx)
+  tri.js              triathlon : formats (TRI), réglages (`triOn`, `triGoalOf`), volume global (`triPeak`, `triShares`), séances par semaine (`triFreq`), semaine type (`triLayout`)
+  triGen.js           plan de triathlon (`generateTri`), séances propres au triathlon (`triSession`), temps prévus (`triSplits`), `triVolume`
   planStore.js        plan généré en cache + localStorage (getPlan, setPlan, sessionsOn)
   level.js            évaluation du niveau par sport depuis Strava (evaluateLevels), sportOf
   strava.js           OAuth navigateur, API v3, synchro (26 semaines), streams, histogramme FC
@@ -103,7 +105,8 @@ src/lib/
 src/components/
   Onboarding.jsx      questionnaire (aussi utilisé pour « Modifier mon plan », à partir d'une étape)
   SportFold.jsx       bloc repliable d'un sport à l'onboarding (Objectifs, Niveau) : un seul ouvert à la fois, résumé sur une ligne ; choisir un objectif sans détail (`needsDetails`) ouvre le sport suivant
-  GoalPicker.jsx      bloc objectif d'un sport (GoalBlock, goalMissing), raccourci triathlon (TriPicker) et allures de course + réalisme (RunPaces)
+  GoalPicker.jsx      bloc objectif d'un sport (GoalBlock, goalMissing), et allures de course + réalisme (RunPaces)
+  TriBlock.jsx        triathlon à l'onboarding : TriGoal (objectif), TriVolume (volume global), TriTimes (temps prévus), triMissing, triSummary
   Today.jsx           Aujourd'hui : séance(s) du jour, review, nutrition, prochaine séance, semaine
   CalendarView.jsx    calendrier mensuel + récap de la semaine (WeekSummary) + liste (SessionRow)
   Sheet.jsx           fiche plein écran commune (séance, activité, review) : fond bloqué, Échap, gros bouton Fermer collant (barre pleine avec le titre dès qu'on fait défiler, pour que rien ne passe sous la croix), glisser vers le bas pour fermer
@@ -138,7 +141,7 @@ Dépendances : React et `@anthropic-ai/sdk` (chargé seulement au moment d'une a
   - vélo : `event {km, elev, date, name}` (cyclosportive) · `power {ftp?}` · `endurance` · `health` ;
   - natation : `distance {m, date?, name}` · `technique` · `speed` · `health` ;
   - muscu : `sport` (complément) · `strength` · `muscle` · `health` → consignes séries × reps, repos, réserve par phase (`gymRx`), stockées dans `session.rx`.
-  - Triathlon (`TRI`, `triGoals`, `triOf`, `TriPicker`) : si natation, vélo et course sont choisis, un format et une date remplissent les 3 objectifs (`tri: 'S' | 'M' | 'L' | 'XL'`) ; `raceTitle` donne le nom de l'épreuve entière. Détails du trail et du triathlon : `docs/02`.
+  - Triathlon : sport à part entière, `setup.tri` `{on, goal: race|progress, format: XS|S|M|L|XL, date, name, elev, aim: finish|perf, weak, vol, fromStart, freqTouched}`. `setup.sports` contient quand même swim, bike et run ; `goalOf` en déduit les 3 objectifs. `generatePlan` passe alors par `generateTri` : volume global partagé, semaine placée d'un bloc (`planDays` / `triSlots` au lieu de `spreadDays`), enchaînements (deux séances le même jour avec `brick: true`, qui se décalent ensemble), séances `allure` aussi à vélo et en natation (`pw` = part de la FTP sur l'étape, `repZ` = zone des blocs pour la review). Hors triathlon, le plan ne change pas. Détails : `docs/10` (trail : `docs/02`).
   - Les anciens réglages (un seul `goal.type`) sont convertis par `migrateGoals` dans `getSetup`. `setup.goal` ne sert plus qu'à `weeks` (durée sans épreuve).
 - **Plage** : `planRange` → début = `start` ou lundi prochain ; durée = `goal.weeks`, ou jusqu'à la **dernière épreuve datée** (`mainRace`, 3 à 30 semaines).
 - **Semaines** : blocs de 4 (3 de charge ×1 / 1,08 / 1,15 puis 1 « Récup » ×0,68), phases Base → Développement → Spécifique, puis « Affûtage » si épreuve : 1 semaine (5–10 km, natation, cyclo < 4 h), 2 (semi, cyclo longue) ou 3 (marathon). Pas de Récup juste avant l'affûtage. Objectif « forme » partout : jamais de Spécifique.
@@ -304,6 +307,7 @@ Photos des repas : IndexedDB `velonoevpt-photos`. Les anciennes clés du plan 12
 
 ## Où toucher pour…
 
+- **Changer le triathlon** (formats, volume, semaine type : `lib/tri.js` ; séances, dernière semaine : `lib/triGen.js` ; `docs/10`).
 - **Changer la logique du plan** (durées, séries, placement, phases) : `lib/planGen.js`.
 - **Ajouter ou changer un objectif** (types, volumes de pointe, allures, consignes muscu) : `lib/goals.js`, puis `qType` dans `planGen.js` et le bloc dans `GoalPicker.jsx`.
 - **Ajouter une question à l'onboarding** : `steps` et le bloc `if (step === …)` dans `Onboarding.jsx`, valeur par défaut dans `DEFAULT_SETUP` (`setup.js`).
@@ -340,5 +344,6 @@ Photos des repas : IndexedDB `velonoevpt-photos`. Les anciennes clés du plan 12
 - **Vérifié** (passe UI/UX, 21/12/2026) : build ; dans l'aperçu à 375 et 320 px, sombre et clair : plus de doublons (kcal et macros en double dans Nutrition et la carte d'Aujourd'hui, titres de section du Dashboard), sous-titres des tuiles sur deux lignes au lieu de « … », fiche séance (barre de titre au défilement, zones repliées avec la zone visée en résumé, « Pourquoi » + phase regroupés), fiche activité (review avant les données brutes), onboarding (raison affichée sous un bouton Continuer grisé, FC repliée à l'étape Niveau, légende des phases au résumé) ; aucun débordement sur les 5 onglets.
 - **Vérifié** (icônes harmonisées, 21/12/2026) : build ; dans l'aperçu à 375 et 320 px, sombre et clair : barre d'onglets (pilule active), icônes de sport au calendrier, dans Aujourd'hui et le Dashboard, aucun débordement.
 - **Vérifié** (objectifs repliables, triathlon, trail, 22/12/2026) : build ; générateur en script (4 formats de triathlon, trail 30 km 1 500 m D+) ; dans l'aperçu à 320 px avec 4 sports : étapes Objectifs et Niveau, triathlon M jusqu'au plan, sans débordement.
-- **Non vérifié** : la prévision Open-Meteo réelle (géolocalisation), l'adaptation déclenchée par une vraie synchro Strava, la review à l'allure sur une vraie activité, les mesures Strava réelles (meilleurs efforts, courbe de puissance), les conseils de charge en glucides dans l'onglet Nutrition, la review d'une séance perso sur une vraie activité, le parcours « Modifier ou décaler » d'une séance perso, la review des séances `allure` / `cotes` sur de vraies activités, le thème clair des nouveaux blocs, la synchro Intervals.icu avec une vraie clé (COROS et Garmin), la connexion Strava réelle et l'évaluation du niveau sur de vraies données, la review avec les nouvelles séances, le parcours « Modifier mon plan », l'analyse IA avec une vraie clé, le hors-ligne, l'affichage réel sur iPhone installé (correctif de la barre d'onglets).
+- **Vérifié** (triathlon, 22/12/2026) : build ; en script : 1 920 plans (formats, niveaux, jours, muscu) sans erreur, 48 plans hors triathlon identiques à la version d'avant, adaptation, review (attendus), ravito et nutrition sur 8 plans avec activités simulées ; dans l'aperçu à 320 px : onboarding triathlon M jusqu'au plan, fiches (enchaînement, jour J, watts), décalage groupé, Aujourd'hui, Nutrition, Dashboard, « Modifier mon plan » en 70.3, sortie et retour du mode, calendrier en thème clair.
+- **Non vérifié** : le triathlon avec de vraies données Strava (volume actuel, review d'un vrai enchaînement ou d'une activité multisport), la prévision Open-Meteo réelle (géolocalisation), l'adaptation déclenchée par une vraie synchro Strava, la review à l'allure sur une vraie activité, les mesures Strava réelles (meilleurs efforts, courbe de puissance), les conseils de charge en glucides dans l'onglet Nutrition, la review d'une séance perso sur une vraie activité, le parcours « Modifier ou décaler » d'une séance perso, la review des séances `allure` / `cotes` sur de vraies activités, le thème clair des nouveaux blocs, la synchro Intervals.icu avec une vraie clé (COROS et Garmin), la connexion Strava réelle et l'évaluation du niveau sur de vraies données, la review avec les nouvelles séances, le parcours « Modifier mon plan », l'analyse IA avec une vraie clé, le hors-ligne, l'affichage réel sur iPhone installé (correctif de la barre d'onglets).
 

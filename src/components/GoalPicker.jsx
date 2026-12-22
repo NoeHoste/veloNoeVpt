@@ -1,11 +1,10 @@
 // Objectif d'un sport (onboarding, étape « Tes objectifs ») et allures de course (étape Niveau)
 import { useState } from 'react'
 import { SPORTS, fmtMin } from '../data/sports'
-import { GOAL_TYPES, TRI, triGoals, triOf, isTrail, RUN_DISTS, goalOf, parseTime, fmtTime, paceRange, bikeEventMin, runContext, runPaces, runPeakKm, runLongKm, raceTime } from '../lib/goals'
+import { GOAL_TYPES, isTrail, RUN_DISTS, goalOf, parseTime, fmtTime, paceRange, bikeEventMin, runContext, runPaces, runPeakKm, runLongKm, raceTime } from '../lib/goals'
 import { planRange } from '../lib/planGen'
 import { fmtPace } from '../lib/level'
-import { addDays, todayISO, diffDays, ddmm } from '../lib/dates'
-import Ico from './Icons'
+import { addDays, todayISO, diffDays } from '../lib/dates'
 import Tile from './Tile'
 
 const num = (v) => +String(v).replace(',', '.') || ''
@@ -37,7 +36,6 @@ export function goalMissing(setup, sport) {
   }
   if (sport === 'swim' && g.type === 'distance') {
     if (!(+g.m > 0)) return 'Indique la distance à nager.'
-    if (g.tri && !g.date) return 'Indique la date du triathlon.'
     if (g.date && g.date < minDate) return 'L\'épreuve doit être au moins 3 semaines après le début du plan.'
   }
   return ''
@@ -45,8 +43,7 @@ export function goalMissing(setup, sport) {
 
 export function GoalBlock({ setup, sport, onChange }) {
   const g = goalOf(setup, sport)
-  // changer le type, la distance ou la date sort ce sport du triathlon
-  const set = (patch) => onChange({ ...g, ...(g.tri && ['type', 'km', 'm', 'date'].some((k) => k in patch) ? { tri: undefined, name: '' } : {}), ...patch })
+  const set = (patch) => onChange({ ...g, ...patch })
   const minDate = addDays(setup.start || todayISO(), 21)
   const known = RUN_DISTS.find((d) => Math.abs(d.km - g.km) < 0.05)
   const [other, setOther] = useState(g.km && !known)
@@ -112,37 +109,6 @@ export function GoalBlock({ setup, sport, onChange }) {
   )
 }
 
-// Raccourci triathlon : un format et une date remplissent les objectifs natation, vélo et course
-export function TriPicker({ setup, onChange }) {
-  const cur = triOf(setup)
-  const goals = setup.goals || {}
-  const [open, setOpen] = useState(false)
-  const date = cur ? goals.run.date || '' : ''
-  const pick = (t) => onChange({ ...goals, ...triGoals(t, date, goals) })
-  const clear = () => { onChange({ ...goals, swim: undefined, bike: undefined, run: undefined }); setOpen(false) }
-  return (
-    <div className={'onb-block sfold' + (open ? ' open' : '')}>
-      <button className="sfold-head" aria-expanded={open} onClick={() => setOpen(!open)}>
-        <span className="srow-icon"><Ico n="star" size={19} /></span>
-        <span className="srow-main"><b>{cur ? cur.long : 'Tu prépares un triathlon ?'}</b><span className="srow-meta">{cur ? (date ? `le ${ddmm(date)}` : 'Indique la date') : 'Règle les 3 sports d\'un coup'}</span></span>
-        <span className="sfold-chev"><Ico n="chevron" size={18} /></span>
-      </button>
-      {open && (
-        <div className="sfold-body">
-          <div className="vol-chips">{TRI.map((t) => <button key={t.id} className={'chip' + (cur?.id === t.id ? ' on' : '')} onClick={() => pick(t)}>{t.label}</button>)}</div>
-          {cur && (
-            <>
-              <p className="foot-note">{cur.swim.toLocaleString('fr-BE')}{'\u00a0'}m de natation, {cur.bike}{'\u00a0'}km de vélo, {String(Math.round(cur.run * 10) / 10).replace('.', ',')}{'\u00a0'}km de course.</p>
-              <label className="field">Date du triathlon<input type="date" value={date} min={addDays(setup.start || todayISO(), 21)} onChange={(e) => onChange({ ...goals, ...triGoals(cur, e.target.value, goals) })} /></label>
-              <button className="link small" onClick={clear}>Retirer le triathlon</button>
-            </>
-          )}
-        </div>
-      )}
-    </div>
-  )
-}
-
 // Allures de course et réalisme de l'objectif (étape Niveau et résumé)
 export function RunPaces({ setup, onChange, compact }) {
   const lv = setup.levels?.run || {}
@@ -172,10 +138,10 @@ export function RunPaces({ setup, onChange, compact }) {
         <Tile label="Endurance" value={`${fmtPace(P.E[0])}–${fmtPace(P.E[1])}`} unit={'\u00a0/km'} sub="80 % de tes km" c="#3fbf7f" />
         <Tile label="Seuil" value={fmtPace(P.T[0])} unit={'\u00a0/km'} sub="séances de seuil" c="#f08a24" />
         <Tile label="VMA" value={fmtPace(P.I[0])} unit={'\u00a0/km'} sub="fractionné court" c="#e5484d" />
-        {race ? <Tile label="Allure objectif" value={fmtPace(rc.racePace)} unit={'\u00a0/km'} sub={fmtTime(rc.plannedTime)} c={SPORTS.run.color} />
+        {race ? <Tile label="Allure objectif" value={fmtPace(rc.racePace)} unit={'\u00a0/km'} sub={g.tri ? `${fmtTime(rc.plannedTime)}, après le vélo` : fmtTime(rc.plannedTime)} c={SPORTS.run.color} />
           : <Tile label="Prédiction 10 km" value={fmtTime(raceTime(rc.cur, 10))} sub="avec ta forme actuelle" c={SPORTS.run.color} />}
       </div>
-      {race && (
+      {race && !g.tri && (
         <>
           <Feasibility rc={rc} g={g} W={W} />
           {!compact && <p className="foot-note">Prépa de {W} semaines : volume jusqu'à ~{runPeakKm(+g.km, L)}{'\u00a0'}km/sem, sortie longue jusqu'à ~{runLongKm(+g.km, L)}{'\u00a0'}km, séances à ton allure objectif dans les dernières semaines.</p>}

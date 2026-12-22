@@ -10,7 +10,11 @@ export const sessionsOn = (date, plan = getPlan()) => plan.sessions.filter((s) =
 
 // ---------- Modifier / décaler / supprimer une séance ----------
 // La séance d'origine est gardée dans `orig` pour pouvoir la rétablir.
-const byDate = (a, b) => a.date.localeCompare(b.date) || a.sport.localeCompare(b.sport)
+// Ordre dans la journée ; triathlon et enchaînement : natation, vélo, course
+export const dayOrder = (a, b) => { const o = (a.type === 'race' && b.type === 'race') || a.brick || b.brick ? ['swim', 'bike', 'run', 'gym'] : ['swim', 'run', 'bike', 'gym']; return o.indexOf(a.sport) - o.indexOf(b.sport) }
+const byDate = (a, b) => a.date.localeCompare(b.date) || dayOrder(a, b)
+// L'autre moitié d'un enchaînement vélo + course (même jour)
+export const brickMate = (sessions, s) => (s?.brick ? sessions.find((x) => x.brick && x.id !== s.id && x.date === s.date && x.sport !== s.sport) || null : null)
 const strip = ({ orig, edited, ...s }) => s
 
 export function replaceSession(plan, id, next) {
@@ -20,10 +24,17 @@ export function replaceSession(plan, id, next) {
 export function moveSession(plan, id, date) {
   const s = plan.sessions.find((x) => x.id === id)
   const wk = plan.weeks.find((w) => date >= w.start && date <= w.end)
-  return replaceSession(plan, id, { ...s, date, week: wk?.n || s.week, phase: wk?.phase || s.phase })
+  const go = (p, x) => replaceSession(p, x.id, { ...x, date, week: wk?.n || x.week, phase: wk?.phase || x.phase })
+  // un enchaînement se déplace en entier
+  const mate = brickMate(plan.sessions, s)
+  return go(mate ? go(plan, mate) : plan, s)
 }
 
-export const deleteSession = (plan, id) => ({ ...plan, sessions: plan.sessions.filter((s) => s.id !== id) })
+// supprimer une moitié d'enchaînement : l'autre redevient une séance simple
+export const deleteSession = (plan, id) => {
+  const mate = brickMate(plan.sessions, plan.sessions.find((s) => s.id === id))
+  return { ...plan, sessions: plan.sessions.filter((s) => s.id !== id).map((s) => (s.id === mate?.id ? { ...s, brick: undefined, title: s.title.replace(/^Enchaîné · (\d+) min de course$/, 'Footing $1 min').replace(/^Enchaîné · /, 'Course ') } : s)) }
+}
 
 // ---------- Séance perso ----------
 // Ajoute (ou met à jour) une séance perso ; les séances remplacées sont gardées dans `replaced`
@@ -48,7 +59,10 @@ export function removeCustom(plan, id, restore = true) {
 export function restoreSession(plan, id) {
   const s = plan.sessions.find((x) => x.id === id)
   if (!s?.orig) return plan
-  return { ...plan, sessions: plan.sessions.map((x) => (x.id === id ? { ...s.orig, id } : x)).sort(byDate) }
+  // enchaînement décalé : les deux moitiés reviennent ensemble au jour d'origine
+  const mate = s.orig.date !== s.date ? brickMate(plan.sessions, s) : null
+  const back = (x) => (x.id === id ? { ...s.orig, id } : x.id === mate?.id && mate.orig ? { ...mate.orig, id: mate.id } : x)
+  return { ...plan, sessions: plan.sessions.map(back).sort(byDate) }
 }
 
 // Plan régénéré (après un test, par ex.) : le passé, les séances modifiées et perso restent ;
@@ -66,5 +80,7 @@ export function mergeFuture(old, fresh, from) {
   const keep = old.sessions.filter((s) => s.date < from || s.edited || s.custom)
   const ids = new Set(keep.map((s) => s.id))
   keep.filter((s) => s.custom).forEach((s) => (s.replaced || []).forEach((r) => ids.add(r.id)))
-  return { ...fresh, sessions: [...keep, ...fresh.sessions.filter((s) => s.date >= from && !ids.has(s.id))].sort(byDate) }
+  // le début du plan a pu changer : la semaine d'une séance gardée suit sa date (0 = avant le plan)
+  const wn = (s) => ({ ...s, week: fresh.weeks.find((w) => s.date >= w.start && s.date <= w.end)?.n || 0 })
+  return { ...fresh, sessions: [...keep.map(wn), ...fresh.sessions.filter((s) => s.date >= from && !ids.has(s.id))].sort(byDate) }
 }

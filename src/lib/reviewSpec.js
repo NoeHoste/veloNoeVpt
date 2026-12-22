@@ -28,7 +28,9 @@ export function specFor(s, zones, pz) {
       return { ...b, kind: 'seuil', maxZone: 1, reps: r }
     }
     case 'vo2': case 'vma': case 'cotes': return { ...b, kind: 'vo2', maxZone: 1, reps: reps(4) }
-    case 'allure': { // séance à l'allure de l'épreuve : jugée comme tempo, seuil ou VO2 selon la zone visée
+    case 'allure': { // séance (Ironman à vélo : allure en Z2, jugée comme de l'endurance)
+      if (s.target === 'Z2') return { ...b, kind: 'endu', maxZone: 1, ...cap }
+      // séance à l'allure de l'épreuve : jugée comme tempo, seuil ou VO2 selon la zone visée
       const z = /Z5/.test(s.target) ? 4 : /Z4/.test(s.target) ? 3 : 2
       return { ...b, kind: ['tempo', 'tempo', 'tempo', 'seuil', 'vo2'][z], maxZone: 1, reps: reps(z) }
     }
@@ -38,7 +40,7 @@ export function specFor(s, zones, pz) {
     default:
       if (s.sport === 'run') return { ...b, kind: 'run', ...cap, pace: s.pace || null }
       if (s.type === 'souple') return { ...b, kind: 'endu', maxZone: 1, cad: [88, 102] }
-      if (s.type === 'longue') return { ...b, kind: 'long', maxZone: 1, ...cap, reps: reps(2), cad: [85, 95] }
+      if (s.type === 'longue') return { ...b, kind: 'long', maxZone: 1, ...cap, reps: s.repZ === 1 ? null : reps(s.repZ ?? 2), cad: [85, 95] }
       return { ...b, kind: 'endu', maxZone: 1, ...cap, drills, cad: drills.includes('force') ? [75, 100] : [85, 95] }
   }
 }

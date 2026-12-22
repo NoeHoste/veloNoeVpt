@@ -53,7 +53,7 @@ export function SessionRow({ s, onOpen, showDay }) {
       <span className="srow-main">
         {showDay && <span className="srow-day">{dayLabel(s.date)}</span>}
         <b>{nb(s.title)}</b>
-        <span className="srow-meta">{fmtMin(s.min)}{s.km ? ` · ${fmtKm(s.km, s.sport === 'run' ? 1 : 0)} km` : ''}{s.m ? ` · ${nf(s.m)} m` : ''}{s.carbs ? ` · ${s.carbs} g glucides` : ''}</span>
+        <span className="srow-meta">{s.brick ? 'Enchaînement · ' : ''}{fmtMin(s.min)}{s.km ? ` · ${fmtKm(s.km, s.sport === 'run' ? 1 : 0)} km` : ''}{s.m ? ` · ${nf(s.m)} m` : ''}{s.carbs ? ` · ${s.carbs} g glucides` : ''}</span>
       </span>
       <span className={'srow-st ' + st[1]}>{s.status === 'done' ? '✓' : s.status === 'missed' ? '✕' : s.status === 'partial' ? '◐' : '›'}</span>
     </button>

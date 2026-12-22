@@ -10,6 +10,8 @@ export const SPORTS = {
   swim: { label: 'Natation', color: '#22c3d6', unit: 'm' },
   gym: { label: 'Musculation', short: 'Muscu', color: '#b07cff', unit: '' }
 }
+// Le triathlon regroupe natation, vélo et course (setup.tri) : libellé et couleur seulement
+SPORTS.tri = { label: 'Triathlon', color: '#e2569b', unit: '' }
 export const SPORT_IDS = ['bike', 'run', 'swim', 'gym']
 export const ENDURANCE = ['bike', 'run', 'swim']
 export const sportName = (s) => SPORTS[s]?.short || SPORTS[s]?.label || s
@@ -32,7 +34,7 @@ export const KIND = {
   seuil: { label: 'Seuil', hard: true },
   vo2: { label: 'VO2max', hard: true },
   vma: { label: 'VMA', hard: true },
-  allure: { label: 'Allure course', hard: true },
+  allure: { label: 'Allure objectif', hard: true },
   cotes: { label: 'Côtes', hard: true },
   sprint: { label: 'Sprints', hard: true },
   race: { label: 'Jour J', hard: true, long: true },

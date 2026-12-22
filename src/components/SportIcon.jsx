@@ -29,6 +29,13 @@ const PATHS = {
       <path d="M8 12h8M2 9.5v5M22 9.5v5" />
     </>
   ),
+  tri: (
+    <>
+      <circle className="d" cx="12" cy="7.6" r="4.1" />
+      <circle className="d" cx="7.2" cy="16" r="4.1" />
+      <circle className="d" cx="16.8" cy="16" r="4.1" />
+    </>
+  ),
   other: <circle className="d" cx="12" cy="12" r="5" />
 }
 

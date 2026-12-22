@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { SPORTS, SPORT_IDS, ENDURANCE, WEEKDAYS, WD_SHORT, LEVELS, GYM_SPLITS, GYM_DAYS, FUEL_PRESETS, PHASES, fmtMin, tanaka } from '../data/sports'
-import { getSetup, saveSetup, bottleCfg, availOf, freqOf, spreadDays, prefOf, fuelProducts } from '../lib/setup'
+import { getSetup, saveSetup, bottleCfg, availOf, freqOf, planDays, prefOf, fuelProducts, triSlots } from '../lib/setup'
 import { sweatRate } from '../lib/fueling'
 import { withMeasures } from '../lib/measures'
 import { generatePlan, planRange, weeklyTarget, volumePreview, goalVolume, cssOf } from '../lib/planGen'
-import { goalOf, goalTitle, raceTitle, needsDetails, hasDate, triOf, raceList, vdotOf, levelOfVdot } from '../lib/goals'
-import { GoalBlock, TriPicker, goalMissing, RunPaces } from './GoalPicker'
+import { goalOf, goalTitle, raceTitle, needsDetails, hasDate, raceList, vdotOf, levelOfVdot } from '../lib/goals'
+import { DEFAULT_TRI, TRI_SPORTS, triOn, triFreq, triFormat } from '../lib/tri'
+import { GoalBlock, goalMissing, RunPaces } from './GoalPicker'
+import { TriGoal, TriVolume, TriTimes, triMissing, triSummary } from './TriBlock'
 import SportFold from './SportFold'
 import { evaluateLevels, fmtPace } from '../lib/level'
 import { GOALS, JOBS, getProfile, setProfile } from '../lib/nutrition'
@@ -17,6 +19,9 @@ import SportIcon, { SportLabel } from './SportIcon'
 import PowerSettings from './PowerSettings'
 import Ico from './Icons'
 import Tile from './Tile'
+
+// Jour de la sortie longue à vélo, avec la course enchaînée
+const triLongDay = (s) => triSlots(s).find((x) => x.sport === 'bike' && x.brick)?.day || null
 
 // garde « 69, » le temps de taper la décimale (sinon la virgule disparaît à la frappe)
 const num = (v) => (v === '' ? '' : /^\d+[.,]0*$/.test(String(v)) ? String(v) : +String(v).replace(',', '.'))
@@ -232,10 +237,27 @@ export default function Onboarding({ measures, activities, connected, syncing, o
 
   const has = (x) => s.sports.includes(x)
   const endu = ENDURANCE.filter(has)
+  // Triathlon : natation, vélo et course forment un seul sport avec un seul objectif
+  const tri = triOn(s)
+  const solo = tri ? s.sports.filter((x) => x === 'gym') : s.sports // sports avec leur propre objectif
+  const setTri = (on) => {
+    const gym = has('gym') ? ['gym'] : []
+    // les objectifs séparés d'un ancien triathlon ne reviennent pas quand on le quitte
+    const goals = Object.fromEntries(Object.entries(s.goals || {}).filter(([, g]) => !g?.tri))
+    if (!on) return upd({ tri: { ...s.tri, on: false }, sports: gym, goals })
+    const t = { ...DEFAULT_TRI, ...s.tri, on: true, freqTouched: false }
+    upd({ tri: t, goals, sports: [...TRI_SPORTS, ...gym], freq: { ...triFreq(availOf(s).length || 5, t.format, t.weak), gym: s.freq?.gym || 2 } })
+  }
+  // le nombre de séances proposé suit le format et le point faible tant que l'utilisateur ne l'a pas réglé
+  const updTri = (patch) => {
+    const t = { ...s.tri, ...patch }, n = { ...s, tri: t }, av = availOf(s)
+    if (!t.freqTouched && av.length) n.freq = { ...s.freq, ...triFreq(av.length, t.format, t.weak) }
+    upd({ tri: t, freq: n.freq, days: planDays(n, av, n.freq || {}, s.pref) })
+  }
   const steps = useMemo(() => [
-    editing ? null : 'welcome', 'sports', 'days', has('gym') && 'gym', 'goal',
+    editing ? null : 'welcome', 'sports', ...(tri ? ['goal', 'days', has('gym') && 'gym'] : ['days', has('gym') && 'gym', 'goal']),
     (has('bike') || has('run')) && 'fuel', 'nutri', s.nutrition && 'body', 'strava', 'levels', 'summary'
-  ].filter(Boolean), [s.sports, s.nutrition, editing])
+  ].filter(Boolean), [s.sports, s.nutrition, editing, tri])
   const idx = Math.max(0, steps.indexOf(step))
   // Sport déplié aux étapes Objectifs et Niveau : un seul à la fois (undefined = choix automatique, null = aucun)
   const [openSp, setOpenSp] = useState(undefined)
@@ -268,22 +290,22 @@ export default function Onboarding({ measures, activities, connected, syncing, o
   // jours dispo : un nombre de séances par défaut pour un sport qui vient d'être ajouté, et répartition à jour
   useEffect(() => {
     if (step !== 'days') return
-    const DEF = { bike: 2, run: 3, swim: 2, gym: 2 }, avail = availOf(s)
+    const avail = availOf(s), DEF = { bike: 2, run: 3, swim: 2, gym: 2, ...(tri ? triFreq(avail.length || 5, s.tri.format, s.tri.weak) : {}) }
     const fr = Object.fromEntries(s.sports.map((sp) => [sp, freqOf(s, sp) || DEF[sp]]))
-    const days = spreadDays(s.sports, avail, fr, s.pref)
+    const days = planDays(s, avail, fr, s.pref)
     if (JSON.stringify(fr) !== JSON.stringify(s.freq) || s.sports.some((sp) => (s.days[sp] || []).length !== (days[sp] || []).length)) upd({ avail, freq: fr, days })
-  }, [step, s.sports.join()])
+  }, [step, s.sports.join(), tri])
 
   const valid = {
     sports: s.sports.length > 0,
     days: availOf(s).length > 0 && s.sports.every((sp) => (s.days[sp] || []).length > 0),
     body: p.weight && p.height && p.age,
-    goal: s.sports.every((sp) => !goalMissing(s, sp))
+    goal: !(tri && triMissing(s)) && solo.every((sp) => !goalMissing(s, sp))
   }
   const canNext = valid[step] ?? true
-  const missSp = s.sports.find((sp) => goalMissing(s, sp))
+  const missSp = solo.find((sp) => goalMissing(s, sp))
   // Pourquoi on ne peut pas continuer (affiché au-dessus du bouton, plutôt qu'un bouton grisé muet)
-  const why = { sports: 'Choisis au moins un sport.', days: 'Coche au moins un jour disponible.', body: 'Indique ton poids, ta taille et ton âge.', goal: missSp ? `${SPORTS[missSp].label} : ${goalMissing(s, missSp)}` : '' }[step]
+  const why = { sports: 'Choisis au moins un sport.', days: 'Coche au moins un jour disponible.', body: 'Indique ton poids, ta taille et ton âge.', goal: tri && triMissing(s) ? triMissing(s) : missSp ? `${SPORTS[missSp].label} : ${goalMissing(s, missSp)}` : '' }[step]
 
   const finish = () => {
     const setup = { ...s, done: true, start: s.start || nextMonday(todayISO()) }
@@ -302,10 +324,10 @@ export default function Onboarding({ measures, activities, connected, syncing, o
   if (step === 'overview') {
     const fuelOn = fuelProducts(s).length
     const rows = [
-      ['sports', 'heart', 'Sports', s.sports.map((sp) => SPORTS[sp].short || SPORTS[sp].label).join(', ')],
+      ['sports', 'heart', 'Sports', (tri ? ['tri', ...solo] : s.sports).map((sp) => SPORTS[sp].short || SPORTS[sp].label).join(', ')],
       ['days', 'calendar', 'Disponibilités', `${availOf(s).map((d) => WEEKDAYS[d - 1].slice(0, 3).toLowerCase()).join(', ')} · ${s.sports.map((sp) => `${freqOf(s, sp)} ${(SPORTS[sp].short || SPORTS[sp].label).toLowerCase()}`).join(', ')}`],
       has('gym') && ['gym', 'bolt', 'Muscu', `${GYM_SPLITS[s.gym.split]?.label || ''} · ${fmtMin(s.gym.min || 60)}`],
-      ['goal', 'star', 'Objectifs', s.sports.map((sp) => goalTitle(sp, goalOf(s, sp))).join(' · ')],
+      ['goal', 'star', tri ? 'Objectif' : 'Objectifs', [tri && triSummary(s), ...solo.map((sp) => goalTitle(sp, goalOf(s, sp)))].filter(Boolean).join(' · ')],
       ['levels', 'bolt', 'Niveau, volume et FC', s.sports.map((sp) => `${SPORTS[sp].short || SPORTS[sp].label} ${LEVELS[(s.levels[sp]?.n || 2) - 1].label.toLowerCase()}`).join(' · ')],
       (has('bike') || has('run')) && ['fuel', 'bottle', 'Ravito', fuelOn ? `${fuelOn} produit${fuelOn > 1 ? 's' : ''}` : 'aucun produit'],
       ['nutri', 'bowl', 'Nutrition', s.nutrition ? 'activée' : 'désactivée'],
@@ -334,7 +356,7 @@ export default function Onboarding({ measures, activities, connected, syncing, o
     <div className="onb-hero">
       <img className="onb-logo" src={import.meta.env.BASE_URL + 'icon.svg'} alt="" />
       <h1>Ton plan d'entraînement, sur mesure</h1>
-      <p className="muted">Vélo, course, natation, muscu : réponds à quelques questions et l'app construit un plan semaine par semaine, avec le ravito de chaque séance et, si tu veux, tes objectifs nutrition.</p>
+      <p className="muted">Vélo, course, natation, triathlon, muscu : réponds à quelques questions et l'app construit un plan semaine par semaine, avec le ravito de chaque séance et, si tu veux, tes objectifs nutrition.</p>
       <ul className="onb-list">
         <li>Un calendrier clair de toutes tes séances</li>
         <li>Les glucides à prendre, avec <b>tes</b> produits</li>
@@ -347,13 +369,15 @@ export default function Onboarding({ measures, activities, connected, syncing, o
   if (step === 'sports') body = (
     <>
       <h2>Quels sports veux-tu faire ?</h2>
-      <p className="muted">Choisis-en un ou plusieurs.</p>
+      <p className="muted">{tri ? 'Un seul plan pour la natation, le vélo et la course, enchaînements compris. Tu peux y ajouter de la muscu.' : 'Choisis-en un ou plusieurs.'}</p>
       <div className="choices">
-        {SPORT_IDS.map((sp) => (
+        <Choice on={tri} icon={<SportIcon sport="tri" size={24} />} title="Triathlon" desc="Natation, vélo et course dans un même plan" color={SPORTS.tri.color} onClick={() => setTri(!tri)} />
+        {(tri ? ['gym'] : SPORT_IDS).map((sp) => (
           <Choice key={sp} on={has(sp)} icon={<SportIcon sport={sp} size={24} />} title={SPORTS[sp].label} color={SPORTS[sp].color}
-            onClick={() => upd({ sports: has(sp) ? s.sports.filter((x) => x !== sp) : SPORT_IDS.filter((x) => x === sp || has(x)) })} />
+            onClick={() => upd({ sports: has(sp) ? s.sports.filter((x) => x !== sp) : tri ? [...TRI_SPORTS, 'gym'] : SPORT_IDS.filter((x) => x === sp || has(x)) })} />
         ))}
       </div>
+      {!tri && TRI_SPORTS.every(has) && <p className="tip">Tu fais les trois pour un triathlon ? <button className="link" onClick={() => setTri(true)}>Passe en mode Triathlon</button> : enchaînements, volume partagé et séances à l'allure de l'épreuve.</p>}
     </>
   )
 
@@ -362,8 +386,13 @@ export default function Onboarding({ measures, activities, connected, syncing, o
     const setDays = (av, fr, pf = s.pref || {}) => {
       // jours préférés : seulement parmi les jours dispo, et pas plus que le nombre de séances
       const pref = Object.fromEntries(Object.entries(pf).map(([sp, l]) => [sp, l.filter((d) => av.includes(d))]).filter(([, l]) => l.length))
-      upd({ avail: av, freq: fr, pref, days: spreadDays(s.sports, av, fr, pref) })
+      upd({ avail: av, freq: fr, pref, days: planDays(s, av, fr, pref) })
     }
+    // triathlon : le nombre de séances proposé suit les jours cochés, jusqu'à ce que l'utilisateur le règle
+    const setAvail = (v) => setDays(v, tri && !s.tri.freqTouched && v.length ? { ...fr, ...triFreq(v.length, s.tri.format, s.tri.weak) } : fr)
+    const setFreq = (sp, n) => { if (tri && sp !== 'gym') upd({ tri: { ...s.tri, freqTouched: true } }); setDays(avail, { ...fr, [sp]: n }) }
+    const minOf = (sp) => (tri && (sp === 'bike' || sp === 'run') ? 2 : 1)
+    const brickDay = tri && (s.days.bike || []).length > 1 && (s.days.run || []).length > 1 ? triLongDay(s) : null
 
     // nombre voulu (gardé tel quel) et nombre possible avec les jours cochés
     const fr = Object.fromEntries(s.sports.map((sp) => [sp, s.freq?.[sp] || freqOf(s, sp)]))
@@ -375,12 +404,13 @@ export default function Onboarding({ measures, activities, connected, syncing, o
         <div className="stack">
           <div className="onb-block">
             <div className="onb-block-head"><span>Jours disponibles</span><span className="muted small">{avail.length} j / sem.</span></div>
-            <DayPicker value={avail} onChange={(v) => setDays(v, fr)} />
+            <DayPicker value={avail} onChange={setAvail} />
           </div>
+          {brickDay && <p className="tip">Enchaînement vélo + course le <b>{WEEKDAYS[brickDay - 1].toLowerCase()}</b> : la course du jour se fait juste après la sortie longue à vélo.</p>}
           {s.sports.map((sp) => (
             <div key={sp} className="onb-block">
               <div className="onb-block-head"><SportLabel sport={sp} label={SPORTS[sp].label} />
-                <span className="stepper"><button className="icon-btn" disabled={nOf(sp) <= 1} onClick={() => setDays(avail, { ...fr, [sp]: nOf(sp) - 1 })} aria-label="Une séance de moins">−</button><b>{nOf(sp)}</b><button className="icon-btn" disabled={nOf(sp) >= (avail.length || 7)} onClick={() => setDays(avail, { ...fr, [sp]: nOf(sp) + 1 })} aria-label="Une séance de plus">+</button></span>
+                <span className="stepper"><button className="icon-btn" disabled={nOf(sp) <= minOf(sp)} onClick={() => setFreq(sp, nOf(sp) - 1)} aria-label="Une séance de moins">−</button><b>{nOf(sp)}</b><button className="icon-btn" disabled={nOf(sp) >= (avail.length || 7)} onClick={() => setFreq(sp, nOf(sp) + 1)} aria-label="Une séance de plus">+</button></span>
               </div>
               <p className="foot-note">{(s.days[sp] || []).length ? `${prefOf(s, sp, avail).length ? 'Le' : 'Le plan propose le'} ${s.days[sp].map((d) => WD_SHORT[d - 1]).join(', ')}` : `séance${nOf(sp) > 1 ? 's' : ''} par semaine`}</p>
               {prefOpen[sp] || prefOf(s, sp, avail).length ? (
@@ -396,7 +426,7 @@ export default function Onboarding({ measures, activities, connected, syncing, o
               )}
             </div>
           ))}
-          {overlap.some((l) => l.length >= 3) && <p className="tip">Certains jours cumulent 3 sports : ajoute un jour dispo ou enlève une séance si c'est trop.</p>}
+          {overlap.some((l, i) => l.length - (brickDay === i + 1 ? 1 : 0) >= 3) && <p className="tip">Certains jours cumulent 3 sports : ajoute un jour dispo ou enlève une séance si c'est trop.</p>}
           {avail.length >= 7 && <p className="tip">Aucun jour de repos dans la semaine : le plan mettra des séances faciles, mais un jour off aide à progresser.</p>}
         </div>
       </>
@@ -424,19 +454,19 @@ export default function Onboarding({ measures, activities, connected, syncing, o
 
   if (step === 'goal') body = (
     <>
-      <h2>Tes objectifs</h2>
-      <p className="muted">{s.sports.length > 1 ? 'Un objectif par sport. Touche un sport pour le changer.' : 'Il décide des séances, du volume et de l\'affûtage.'}</p>
+      <h2>{tri ? 'Ton triathlon' : 'Tes objectifs'}</h2>
+      <p className="muted">{tri ? 'Le format et la date décident de tout : volume, enchaînements, allures et affûtage.' : s.sports.length > 1 ? 'Un objectif par sport. Touche un sport pour le changer.' : 'Il décide des séances, du volume et de l\'affûtage.'}</p>
       <div className="stack">
-        {['swim', 'bike', 'run'].every(has) && <TriPicker setup={s} onChange={(goals) => { upd({ goals }); setOpenSp(null) }} />}
-        {s.sports.map((sp, i) => {
-          const g = goalOf(s, sp), open = openSp === undefined ? sp === (missSp || (triOf(s) ? null : s.sports[0])) : openSp === sp
+        {tri && <TriGoal setup={s} onChange={updTri} />}
+        {solo.map((sp, i) => {
+          const g = goalOf(s, sp), open = openSp === undefined ? sp === (missSp || (tri ? null : s.sports[0])) : openSp === sp
           return (
             <SportFold key={sp} sport={sp} solo={s.sports.length === 1} open={open} onToggle={() => setOpenSp(open ? null : sp)}
               warn={!open && goalMissing(s, sp)} summary={goalTitle(sp, g) + (hasDate(sp, g) && g.date ? ` · ${ddmm(g.date)}` : '')}>
               <GoalBlock setup={s} sport={sp} onChange={(n) => {
                 upd({ goals: { ...s.goals, [sp]: n } })
                 // rien à préciser : on passe au sport suivant ; sinon ce sport reste ouvert pendant la saisie
-                setOpenSp(n.type !== g.type && !needsDetails(sp, n.type) ? s.sports[i + 1] || null : sp)
+                setOpenSp(n.type !== g.type && !needsDetails(sp, n.type) ? solo[i + 1] || null : sp)
               }} />
             </SportFold>
           )
@@ -446,7 +476,7 @@ export default function Onboarding({ measures, activities, connected, syncing, o
       {range.race ? (
         <p className="muted small">Le plan se termine le jour de {new Set(raceList(s, range.start).map((r) => r.date)).size > 1 ? 'ta dernière épreuve' : 'ton épreuve'} : {raceTitle(range.race.sport, range.race.goal)}, le {ddmm(range.race.date)}.</p>
       ) : (
-        <div className="field-row"><span>Durée</span><Seg value={s.goal.weeks} onChange={(v) => upd({ goal: { ...s.goal, weeks: v } })} options={[[8, '8 sem.'], [12, '12 sem.'], [16, '16 sem.']]} /></div>
+        <div className="field-row"><span>Durée</span><Seg value={s.goal.weeks} onChange={(v) => upd({ goal: { ...s.goal, weeks: v } })} options={(tri ? [12, 16, 24] : [8, 12, 16]).map((n) => [n, `${n} sem.`])} /></div>
       )}
       <div className="field-row"><span>Début</span>
         <Seg value={s.start || nextMonday(todayISO())} onChange={(v) => upd({ start: v })} options={[[mondayOf(todayISO()), 'Cette semaine'], [nextMonday(todayISO()) === todayISO() ? addDays(todayISO(), 7) : nextMonday(todayISO()), 'Lundi prochain']]} />
@@ -557,10 +587,11 @@ export default function Onboarding({ measures, activities, connected, syncing, o
       <h2>Ton niveau</h2>
       <p className="muted">{evalRes ? `Évalué sur tes ${evalRes.count} activités des 12 dernières semaines. Tu peux ajuster.` : 'Sans Strava, indique ton niveau dans chaque sport.'}</p>
       <div className="stack">
+        {tri && <TriVolume setup={s} onChange={updTri} />}
         {s.sports.map((sp) => {
           const lv = s.levels[sp] || { n: 2 }
           const open = openSp === undefined ? sp === s.sports[0] : openSp === sp
-          const t = sp !== 'gym' && weeklyTarget(s, sp)
+          const t = sp !== 'gym' && !tri && weeklyTarget(s, sp)
           const ev = evalRes?.levels?.[sp]
           return (
             <SportFold key={sp} sport={sp} solo={s.sports.length === 1} open={open} onToggle={() => setOpenSp(open ? null : sp)} badge={ev && <span className="badge">Strava</span>}
@@ -586,7 +617,7 @@ export default function Onboarding({ measures, activities, connected, syncing, o
               }} />}
               {sp === 'run' && lv.fromChrono && !lv.manual && <p className="foot-note">Niveau réglé sur « {LEVELS[lv.n - 1].label} » d'après ton chrono. Tu peux le changer au-dessus.</p>}
               {sp === 'swim' && <CssField lv={lv} onChange={(css) => upd({ levels: { ...s.levels, swim: { ...lv, css } } })} />}
-              {sp !== 'gym' && <VolumePicker setup={s} sport={sp} onChange={(patch) => upd({ levels: { ...s.levels, [sp]: { ...lv, ...patch } } })} />}
+              {sp !== 'gym' && !tri && <VolumePicker setup={s} sport={sp} onChange={(patch) => upd({ levels: { ...s.levels, [sp]: { ...lv, ...patch } } })} />}
             </SportFold>
           )
         })}
@@ -629,8 +660,14 @@ export default function Onboarding({ measures, activities, connected, syncing, o
         <h2>Ton plan est prêt</h2>
         <p className="muted">{plan.weeks.length} semaines, du {ddmm(plan.start)} au {ddmm(plan.end)}.</p>
         <div className="onb-block">
-          <div className="onb-block-head"><span>Tes objectifs</span></div>
-          {s.sports.map((sp) => {
+          <div className="onb-block-head"><span>{tri ? 'Ton objectif' : 'Tes objectifs'}</span></div>
+          {tri && (
+            <div className="sum-row">
+              <SportLabel sport="tri" label="Triathlon" />
+              <span className="goal-line"><b>{triSummary(s)}</b><small>{triFormat(s).swim.toLocaleString('fr-BE')}{'\u00a0'}m · {triFormat(s).bike}{'\u00a0'}km · {String(Math.round(triFormat(s).run * 10) / 10).replace('.', ',')}{'\u00a0'}km</small></span>
+            </div>
+          )}
+          {solo.map((sp) => {
             const g = goalOf(s, sp)
             return (
               <div key={sp} className="sum-row">
@@ -641,7 +678,8 @@ export default function Onboarding({ measures, activities, connected, syncing, o
           })}
           <button className="link small" onClick={() => toStep('levels')}>Changer un niveau</button>
         </div>
-        {has('run') && goalOf(s, 'run').type === 'race' && <div className="onb-block" style={{ '--c': SPORTS.run.color }}><RunPaces setup={s} compact onChange={() => {}} /></div>}
+        {tri && <TriTimes setup={s} />}
+        {!tri && has('run') && goalOf(s, 'run').type === 'race' && <div className="onb-block" style={{ '--c': SPORTS.run.color }}><RunPaces setup={s} compact onChange={() => {}} /></div>}
         <div className="phase-strip">
           {plan.weeks.map((w) => <i key={w.n} className={'ph-' + w.phase.normalize('NFD').replace(/[̀-ͯ]/g, '')} title={`S${w.n} · ${w.phase}`} style={{ height: `${30 + w.load * 30}px` }} />)}
         </div>
@@ -676,7 +714,7 @@ export default function Onboarding({ measures, activities, connected, syncing, o
         <div className="onb-foot">
           {step === 'overview' ? <>
             <button className="btn ghost" onClick={cancelEdit}>Annuler</button>
-            <button className="btn wide" disabled={!s.sports.length || !s.sports.every((sp) => !goalMissing(s, sp))} onClick={finish}>Valider</button>
+            <button className="btn wide" disabled={!s.sports.length || !valid.goal || !valid.days} onClick={finish}>Valider</button>
           </> : <>{!canNext && why && <p className="onb-why">{why}</p>}<button className="btn wide" disabled={!canNext} onClick={() => toStep('overview')}>OK</button></>}
         </div>
       ) : (

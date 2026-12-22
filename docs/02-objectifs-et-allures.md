@@ -37,13 +37,7 @@ Chaque sport a **son propre objectif** (`setup.goals[sport]`). C'est lui qui dé
 
 ### Triathlon
 
-`TRI` : S (750 m / 20 km / 5 km), M (1 500 / 40 / 10), 70.3 (1 900 / 90 / 21,1), Ironman (3 800 / 180 / 42,2). Proposé si natation, vélo et course sont choisis : `triGoals` remplit les 3 objectifs avec la même date et `tri` = le format.
-
-- Le Jour J garde les 3 épreuves, dans l'ordre natation, vélo, course (`dayOrder`).
-- Le temps de la course à pied est allongé après le vélo (`TRI_SLOW`, valeurs approchées) : +4 % (S), +5 % (M), +8 % (70.3), +12 % (Ironman).
-- La charge en glucides compte la durée totale des épreuves du jour.
-- Changer le type, la distance ou la date d'un sport le sort du triathlon.
-- Limite : pas de séances enchaînées vélo + course (« brick ») dans le plan.
+Le triathlon est un sport à part entière (`setup.tri`), avec son propre générateur : voir [10-triathlon.md](10-triathlon.md). `goalOf` en déduit les objectifs de natation, vélo et course. Le temps de course est allongé après le vélo (`TRI_SLOW`), et la charge en glucides compte la durée totale des épreuves du jour.
 
 ### Épreuves datées et durée du plan
 

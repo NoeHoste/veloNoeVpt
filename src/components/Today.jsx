@@ -48,7 +48,7 @@ function HeroSession({ s, onOpen, group, zones, pzones, all }) {
   return (
     <div className={'hero-s ' + (done ? 'done' : '')} style={{ '--c': sp.color }}>
       <button className="hero-s-main" onClick={() => onOpen(s)}>
-        <div className="hero-s-top"><SportLabel sport={s.sport} label={sp.label} />{done ? <span className="status ok">✓ Fait</span> : s.sport !== 'gym' && <span className="hero-kind">{KIND[s.type]?.label}</span>}</div>
+        <div className="hero-s-top"><SportLabel sport={s.sport} label={sp.label} />{done ? <span className="status ok">✓ Fait</span> : s.sport !== 'gym' && <span className="hero-kind">{s.brick ? (s.sport === 'bike' ? 'Enchaînement 1/2' : 'Enchaînement 2/2') : KIND[s.type]?.label}</span>}</div>
         <div className="hero-s-title">{nb(s.title)}</div>
         <div className="hero-s-kpis">
           <div><b>{fmtMin(s.min)}</b><small>durée</small></div>

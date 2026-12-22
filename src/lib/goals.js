@@ -4,6 +4,7 @@
 import { addDays, diffDays, todayISO } from './dates'
 import { ENDURANCE } from '../data/sports'
 import { fmtPace } from './level'
+import { TRI, TRI_TAPER, triOn, triGoalOf, triPeak, triShares } from './tri'
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v))
 
@@ -28,7 +29,7 @@ export const GOAL_TYPES = {
     { id: 'health', label: 'Être en forme', desc: 'Rouler souvent, peu d\'intensité' }
   ],
   swim: [
-    { id: 'distance', label: 'Nager une distance', desc: 'Triathlon, eau libre, X m d\'affilée' },
+    { id: 'distance', label: 'Nager une distance', desc: 'Eau libre, traversée, X m d\'affilée' },
     { id: 'technique', label: 'Mieux nager', desc: 'Glisse et respiration d\'abord' },
     { id: 'speed', label: 'Nager plus vite', desc: 'Seuil et séries rapides' },
     { id: 'health', label: 'Être en forme', desc: 'Nager souvent, sans pression' }
@@ -45,22 +46,11 @@ export const needsDetails = (sport, type) => (sport === 'run' && type === 'race'
 // Trail : course avec au moins 15 m de D+ par km
 export const isTrail = (g) => !!g && +g.elev > 0 && +g.km > 0 && g.elev / g.km >= 15
 
-// Triathlon : un format remplit d'un coup les objectifs natation, vélo et course (même date)
-export const TRI = [
-  { id: 'S', label: 'S', long: 'Triathlon S', swim: 750, bike: 20, run: 5 },
-  { id: 'M', label: 'M (olympique)', long: 'Triathlon M', swim: 1500, bike: 40, run: 10 },
-  { id: 'L', label: '70.3', long: 'Half Ironman', swim: 1900, bike: 90, run: 21.0975 },
-  { id: 'XL', label: 'Ironman', long: 'Ironman', swim: 3800, bike: 180, run: 42.195 }
-]
-export const triGoals = (t, date, goals = {}) => ({
-  swim: { type: 'distance', m: t.swim, date, name: `${t.long} · natation`, tri: t.id },
-  bike: { type: 'event', km: t.bike, elev: goals.bike?.tri ? goals.bike.elev : undefined, date, name: `${t.long} · vélo`, tri: t.id },
-  run: { type: 'race', km: t.run, date, name: `${t.long} · course`, tri: t.id, time: goals.run?.tri === t.id ? goals.run.time : undefined }
-})
-const TRI_SLOW = { S: 1.04, M: 1.05, L: 1.08, XL: 1.12 }
+// Triathlon (setup.tri, lib/tri.js) : la course à pied après le vélo est plus lente qu'à froid
+const TRI_SLOW = { XS: 1.03, S: 1.04, M: 1.05, L: 1.08, XL: 1.12 }
 // Nom d'une épreuve : le triathlon entier plutôt que sa partie natation, vélo ou course
-export const raceTitle = (sport, g) => TRI.find((t) => t.id === g?.tri)?.long || goalTitle(sport, g)
-// Format de triathlon en cours si les 3 objectifs viennent du même format
+export const raceTitle = (sport, g) => g?.event || TRI.find((t) => t.id === g?.tri)?.long || goalTitle(sport, g)
+// Ancien raccourci triathlon (3 objectifs séparés avec le même format) : sert à passer au mode triathlon
 export const triOf = (setup) => {
   const id = setup.goals?.swim?.tri
   return id && setup.goals?.bike?.tri === id && setup.goals?.run?.tri === id ? TRI.find((t) => t.id === id) || null : null
@@ -69,7 +59,7 @@ export const DEFAULT_GOALS = { run: { type: 'progress' }, bike: { type: 'enduran
 
 // Objectifs qui ont une date (épreuve) : le plan se termine le jour de la plus lointaine
 export const hasDate = (sport, g) => !!g && ((sport === 'run' && g.type === 'race') || (sport === 'bike' && g.type === 'event') || (sport === 'swim' && g.type === 'distance' && g.date))
-export const goalOf = (setup, sport) => ({ ...DEFAULT_GOALS[sport], ...(setup.goals?.[sport] || {}) })
+export const goalOf = (setup, sport) => (sport !== 'gym' && triOn(setup) ? triGoalOf(setup, sport) : { ...DEFAULT_GOALS[sport], ...(setup.goals?.[sport] || {}) })
 
 // Anciens réglages (un seul objectif global) → objectifs par sport
 export function migrateGoals(s) {
@@ -112,6 +102,7 @@ export function planGoalType(setup, from) {
 export function taperWeeks(race, setup) {
   if (!race) return 1
   const g = race.goal
+  if (g.tri && TRI_TAPER[g.tri]) return TRI_TAPER[g.tri]
   if (race.sport === 'run') return g.km >= 30 ? 3 : g.km >= 15 ? 2 : 1
   if (race.sport === 'bike') return bikeEventMin(g, setup?.levels?.bike) >= 240 ? 2 : 1
   return 1
@@ -234,11 +225,14 @@ export function runContext(setup, W) {
   const g = goalOf(setup, 'run')
   const cur = currentVdot(lv)
   const gain = gainPerWeek(cur.vd) * Math.max(1, W - 1)
-  const peakKm = g.type === 'race' && +g.km > 0 ? runPeakFor(lv, +g.km, L, cur.vd) : null
+  const tri = triOn(setup)
+  // triathlon : le vélo et la natation entretiennent aussi l'endurance, le volume de course compte pour ~1,5 ×
+  const triKm = () => { const E = runPaces(cur.vd).E; return triPeak(setup).min * triShares(setup).run * 60 / ((E[0] + E[1]) / 2) * 1.5 }
+  const peakKm = tri ? triKm() : g.type === 'race' && +g.km > 0 ? runPeakFor(lv, +g.km, L, cur.vd) : null
   const vf = peakKm ? runVolumeFactor(+g.km, peakKm) : 1
   // trail : 100 m de D+ coûtent à peu près 1 km de plat ; triathlon : course plus lente après le vélo
   const eq = isTrail(g) ? +g.km + g.elev / 100 : +g.km
-  const slow = vf * (TRI_SLOW[g.tri] || 1)
+  const slow = vf * (TRI_SLOW[g.tri] || 1) * (g.aim === 'finish' ? 1.03 : 1)
   const rt = (vd) => raceTime(vd, eq) * slow
   let target = null, planned = null, feas = null, raceVd = null
   if (g.type === 'race' && +g.km > 0) {
@@ -247,7 +241,7 @@ export function runContext(setup, W) {
     const reach = cur.vd + gain
     // raceVd : forme visée le jour J (l'objectif, ou ce qui est atteignable) ; planned : forme
     // d'entraînement, jamais en dessous de la forme actuelle (un objectif « facile » ne ralentit pas les allures)
-    raceVd = want ? Math.min(want, reach) : cur.vd + gain * 0.6
+    raceVd = want ? Math.min(want, reach) : cur.vd + gain * (g.aim === 'finish' ? 0.3 : 0.6)
     planned = Math.max(cur.vd, raceVd)
     target = want
     const need = want ? want - cur.vd : 0
@@ -324,5 +318,5 @@ export function gymRx(goal, phase) {
 // Jours avant l'épreuve principale (pour le compte à rebours)
 export function nextRace(setup, today = todayISO()) {
   const r = raceList(setup, addDays(today, -1))[0]
-  return r ? { ...r, days: diffDays(today, r.date), title: raceTitle(r.sport, r.goal) } : null
+  return r ? { ...r, days: diffDays(today, r.date), title: raceTitle(r.sport, r.goal), ...(r.goal.tri ? { sport: 'tri' } : {}) } : null
 }

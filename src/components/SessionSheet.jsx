@@ -2,8 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import Ico from './Icons'
 import { SPORTS, KIND, ZONE_COLORS, PHASES, GYM_SPLITS, GYM_DAYS, fmtMin, nb, zoneLabel, zoneRange, zonesOf } from '../data/sports'
 import { dayLong, dayLabel, ddmm, fmtKm, fmtDur, addDays, diffDays, mondayOf } from '../lib/stats'
-import { rebuildSession, EDIT_TYPES } from '../lib/planGen'
-import { replaceSession, moveSession, deleteSession, restoreSession, removeCustom } from '../lib/planStore'
+import { rebuildSession, editTypes } from '../lib/planGen'
+import { replaceSession, moveSession, deleteSession, restoreSession, removeCustom, brickMate } from '../lib/planStore'
 import { CustomForm } from './CustomSession'
 import Fuel from './Fuel'
 import TestResult from './TestResult'
@@ -73,7 +73,7 @@ function EditPanel({ s, plan, setup, onPlan, onDone }) {
       ) : (
         <>
           <div className="muted small">Type d'intensité</div>
-          <div className="edit-chips">{EDIT_TYPES[s.sport].map((t) => <button key={t} className={'chip ' + (type === t ? 'on' : '')} onClick={() => setType(t)}>{KIND[t].label}</button>)}</div>
+          <div className="edit-chips">{editTypes(s.sport, setup).map((t) => <button key={t} className={'chip ' + (type === t ? 'on' : '')} onClick={() => setType(t)}>{KIND[t].label}</button>)}</div>
           <label className="field-row"><span>Distance</span>
             <span className="edit-dist"><input inputMode="decimal" value={dist} onChange={(e) => setDist(e.target.value.replace(/[^0-9.,]/g, ''))} /> {swim ? 'm' : 'km'}</span>
           </label>
@@ -98,8 +98,9 @@ function MovePanel({ s, plan, onPlan, onDone }) {
   const [date, setDate] = useState(s.date)
   const mon = mondayOf(s.date)
   const week = Array.from({ length: 7 }, (_, i) => addDays(mon, i)).filter((x) => x >= plan.start && x <= plan.end)
-  const others = plan.sessions.filter((x) => x.date === date && x.id !== s.id)
+  const others = plan.sessions.filter((x) => x.date === date && x.id !== s.id && x.id !== brickMate(plan.sessions, s)?.id)
   const clash = others.find((x) => x.sport === s.sport)
+  const mate = brickMate(plan.sessions, s)
   const hardNear = (s.hard || s.long) && plan.sessions.some((x) => x.id !== s.id && (x.hard || x.long) && x.sport !== 'gym' && Math.abs(diffDays(x.date, date)) === 1)
   return (
     <div className="ss-edit">
@@ -107,6 +108,7 @@ function MovePanel({ s, plan, onPlan, onDone }) {
       <div className="edit-chips">{week.map((x) => <button key={x} className={'chip ' + (date === x ? 'on' : '')} onClick={() => setDate(x)}>{dayLabel(x)}</button>)}</div>
       <label className="field-row"><span>Autre date</span><input type="date" value={date} min={plan.start} max={plan.end} onChange={(e) => e.target.value && setDate(e.target.value)} /></label>
       {others.length > 0 && <p className="muted small">Ce jour-là : {others.map((x) => `${SPORTS[x.sport].short || SPORTS[x.sport].label} (${x.title})`).join(', ')}.</p>}
+      {mate && <p className="muted small">Enchaînement : {SPORTS[mate.sport].label.toLowerCase()} et {SPORTS[s.sport].label.toLowerCase()} bougent ensemble.</p>}
       {clash && <p className="alert warn">Il y a déjà une séance de {SPORTS[s.sport].label.toLowerCase()} ce jour-là.</p>}
       {hardNear && <p className="alert warn">Une autre séance dure ou longue tombe la veille ou le lendemain : garde au moins un jour facile entre les deux si tu peux.</p>}
       <div className="edit-btns">
@@ -127,8 +129,11 @@ export default function SessionSheet({ session: s, siblings = [], onSwitch, zone
   const z = zoneNum(s.target)
   const st = STATUS[s.status]
   const isGym = s.sport === 'gym'
+  const mate = brickMate(plan?.sessions || [], s)
   // Vélo aux watts : zones de puissance ; sinon zones FC (pas de zones chiffrées en natation)
   const zones = s.sport === 'bike' && pzones ? pzones : zonesOf(hrZones, s.sport)
+  // allure d'épreuve à vélo : cible précise en watts quand on s'entraîne à la puissance
+  const watts = (x) => (x.pw && zones === pzones && +settings?.ftp ? `${Math.round(settings.ftp * x.pw[0] / 5) * 5}–${Math.round(settings.ftp * x.pw[1] / 5) * 5}\u00a0W` : null)
   const range = (t) => (s.sport === 'swim' ? null : zoneRange(t, zones))
 
   return (
@@ -168,6 +173,13 @@ export default function SessionSheet({ session: s, siblings = [], onSwitch, zone
       )}
 
       {s.warn && <p className="alert warn">{s.warn}</p>}
+      {mate && (
+        <button className="srow" onClick={() => onSwitch(mate)}>
+          <span className="srow-icon"><SportIcon sport={mate.sport} size={20} color={SPORTS[mate.sport].color} /></span>
+          <span className="srow-main"><span className="srow-day" style={{ textTransform: 'none' }}>{s.sport === 'bike' ? 'Enchaînement : puis tout de suite' : 'Enchaînement : juste après'}</span><b>{nb(mate.title)}</b><span className="srow-meta">{fmtMin(mate.min)}</span></span>
+          <span className="srow-st">›</span>
+        </button>
+      )}
 
       {!isGym ? (
         <div className="ss-sec">
@@ -178,7 +190,7 @@ export default function SessionSheet({ session: s, siblings = [], onSwitch, zone
               const n = zoneNum(x.zone)
               return (
                 <li key={i} style={{ '--z': ZONE_COLORS[n - 1] }}>
-                  <div className="ss-step-top"><b>{x.label}</b><span>{x.min ? fmtMin(x.min) : x.dist ? `${x.dist} m` : ''} · <em>{x.zone}</em>{x.pace ? <span className="ss-pace"> · {paceRange(x.pace)}</span> : x.swimPace ? <span className="ss-pace"> · {fmtPace(x.swimPace[0])}–{fmtPace(x.swimPace[1])}{'\u00a0'}/100{'\u00a0'}m</span> : !(s.custom && s.hr) && !x.noHr && range(x.zone) && <span className="muted"> · {range(x.zone)}</span>}</span></div>
+                  <div className="ss-step-top"><b>{x.label}</b><span>{x.min ? `${fmtMin(x.min)} · ` : x.dist ? `${x.dist} m · ` : ''}<em>{x.min === 0 ? 'transition' : x.zone}</em>{x.pace ? <span className="ss-pace"> · {paceRange(x.pace)}</span> : x.swimPace ? <span className="ss-pace"> · {fmtPace(x.swimPace[0])}–{fmtPace(x.swimPace[1])}{'\u00a0'}/100{'\u00a0'}m</span> : !(s.custom && s.hr) && !x.noHr && x.min !== 0 && (watts(x) || range(x.zone)) && <span className="muted"> · {watts(x) || range(x.zone)}</span>}</span></div>
                   {x.note && <div className="muted small">{x.note}</div>}
                 </li>
               )
@@ -233,7 +245,7 @@ export default function SessionSheet({ session: s, siblings = [], onSwitch, zone
           {mode === 'del' && (
             <div className="ss-edit">
               <h4>Supprimer cette séance ?</h4>
-              <p className="muted small">{s.replaced?.length ? `Elle disparaît du plan et ${s.replaced.length > 1 ? 'les séances qu\'elle remplaçait reviennent' : 'la séance qu\'elle remplaçait revient'}.` : 'Elle disparaît du plan (les autres séances ne bougent pas).'}</p>
+              <p className="muted small">{s.replaced?.length ? `Elle disparaît du plan et ${s.replaced.length > 1 ? 'les séances qu\'elle remplaçait reviennent' : 'la séance qu\'elle remplaçait revient'}.` : mate ? 'Elle disparaît du plan ; l\'autre moitié de l\'enchaînement reste, en séance simple.' : 'Elle disparaît du plan (les autres séances ne bougent pas).'}</p>
               <div className="edit-btns">
                 <button className="btn ghost" onClick={() => setMode(null)}>Annuler</button>
                 <button className="btn danger" onClick={() => onPlan(s.custom ? removeCustom(plan, s.id) : deleteSession(plan, s.id), 'close')}>Supprimer</button>

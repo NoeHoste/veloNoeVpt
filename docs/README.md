@@ -13,6 +13,7 @@ Comment « Mon plan sport » personnalise tout à l'utilisateur : du niveau mesu
 | 7 | [Nutrition du jour](07-nutrition-du-jour.md) | calories (Mifflin-St Jeor, MET, kJ), objectif, protéines, glucides, lipides, eau du jour, poids |
 | 8 | [Repas et portions](08-repas-et-portions.md) | répartition par repas, idées de repas, lecture d'une phrase, calcul des portions, journal |
 | 9 | [Suivi et review](09-suivi-et-review.md) | statut des séances, ce que chaque séance attend, note /10, activités hors plan |
+| 10 | [Triathlon](10-triathlon.md) | formats, volume partagé, semaine type, enchaînements, séances à l'allure de l'épreuve, dernière semaine, jour J |
 
 ## Le chemin des données en une image
 

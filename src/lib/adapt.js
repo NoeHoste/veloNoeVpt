@@ -40,7 +40,7 @@ export function adaptWeek(plan, stats, setup, activities, today = todayISO()) {
   if (factor < 1) {
     wk.sessions.filter(touchable).forEach((s) => {
       const orig = plan.sessions.find((x) => x.id === s.id)
-      p = replaceSession(p, s.id, { ...rebuildSession(orig, { min: r5(orig.min * factor) }, setup, plan), adapt: true })
+      p = replaceSession(p, s.id, { ...rebuildSession(orig, { min: Math.min(orig.min, r5(orig.min * factor)) }, setup, plan), adapt: true })
       ids.push(s.id)
     })
   }
