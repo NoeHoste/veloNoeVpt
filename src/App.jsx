@@ -176,7 +176,7 @@ export default function App() {
         <CustomSheet date={custom.date} plan={plan} setup={setup} zones={stats.zones} onClose={() => setCustom(null)}
           onSave={(p, id) => { storePlan(p); setPlanState(p); setCustom(null); setSheet({ id, ids: p.sessions.filter((x) => x.date === p.sessions.find((y) => y.id === id).date).map((x) => x.id) }) }} />
       )}
-      {open && <ActivityDetail activity={open} onClose={() => setOpen(null)} excluded={excluded} setExcluded={setExcluded} zones={stats.zones} pzones={stats.pzones} activities={activities} />}
+      {open && <ActivityDetail activity={open} onClose={() => setOpen(null)} excluded={excluded} setExcluded={setExcluded} zones={stats.zones} pzones={stats.pzones} sessions={stats.sessions} activities={activities} />}
 
       <nav className="tabs">
         {tabs.map(([k, l]) => (

@@ -1,4 +1,4 @@
-// Moteur de review de séance (identique dans les deux apps).
+// Moteur de review de séance (dérivé de planV-lo, a divergé : blocs alignés sur le plan, note plafonnée par le contenu).
 // 1) binStreams : réduit les streams Strava en tranches de 5 s de temps en mouvement (mis en cache)
 // 2) reviewSession : compare la séance réalisée à la séance prévue (ou l'analyse si elle n'était pas prévue)
 //    et produit une note /10, ce qui a été travaillé, les points forts, les axes de progrès.
@@ -118,99 +118,162 @@ function segments(series, test, gapBins, minBins) {
 const slice = (arr, a, b) => arr.slice(Math.max(0, a), Math.min(arr.length, b + 1))
 const nz = (a) => a.filter((x) => x > 0)
 
-// Détection des blocs d'effort (puissance si capteur, sinon FC)
-// pz : zones de puissance (vélo aux watts) → les blocs sont jugés en watts au lieu de la FC
-// Course à blocs avec allure cible (reps.pace = [rapide, lent] en s/km) : blocs détectés sur la vitesse,
-// jugés à l'allure (la FC est en retard de 30 à 90 s sur des blocs courts)
+// ---------- Blocs d'effort ----------
+// 1) on repère les efforts continus au-dessus d'un seuil lié à la cible (watts, allure ou FC),
+// 2) on les aligne, dans l'ordre, sur les blocs prévus (reps.list, durées en s) : un effort trop court ou isolé ne compte pas,
+// 3) chaque bloc est jugé sur son intensité moyenne, pas sur chaque instant (dehors, la puissance varie sans arrêt).
 const fmtPace = (s) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`
-function findPaceReps(B, reps) {
-  const repBins = Math.round(reps.dur / BIN)
-  const V = roll(B.V), moving = V.filter((x) => x > 4)
-  if (moving.length < 10) return null
-  const [fast, slow] = reps.pace
-  // seuil calé sur l'allure visée : un bloc est ce qui va à moins de 10 % de l'allure lente de la cible
-  // (les récups trottinées sont bien plus lentes) ; plus robuste que la distribution des vitesses
-  const thr = 3600 / (slow * 1.1)
-  let segs = segments(V, (x) => x >= thr, 6, Math.max(3, Math.round(repBins * 0.5)))
-  if (segs.length > reps.n) segs = [...segs].sort((x, y) => mean(slice(V, y.a, y.b)) - mean(slice(V, x.a, x.b))).slice(0, reps.n).sort((x, y) => x.a - y.a)
-  const vHi = 3600 / (fast * 0.97), vLo = 3600 / (slow * 1.03) // bande ± 3 %
-  const list = segs.map((s) => {
-    const vs = nz(slice(B.V, s.a, s.b)), hrs = nz(slice(B.H, s.a, s.b + 6))
-    const pace = vs.length ? Math.round(3600 / mean(vs)) : null
-    const dev = !pace ? 1 : pace < fast ? (fast - pace) / fast : pace > slow ? (pace - slow) / slow : 0
-    return {
-      a: s.a, b: s.b, dur: sum(slice(B.D, s.a, s.b)), pace, dev,
-      hr: hrs.length ? Math.round(mean(hrs)) : null, hrMax: hrs.length ? Math.max(...hrs) : null,
-      // note du bloc : ± 3 % → 1 ; ± 6 % → 0,7 ; sinon 0,4 (lue comme une part « dans la cible »)
-      inZone: dev <= 0.03 ? 1 : dev <= 0.06 ? 0.7 * 0.7 : 0.4 * 0.7,
-      above: vs.length ? vs.filter((v) => v > vHi).length / vs.length : 0,
-      below: vs.length ? vs.filter((v) => v < vLo).length / vs.length : 0,
-      w: null, cad: B.has.cad ? Math.round(mean(nz(slice(B.C, s.a, s.b)))) : null
-    }
+
+// Moyenne glissante centrée sur k tranches
+const smooth = (arr, k) => {
+  const h = Math.floor(k / 2), P = [0]
+  arr.forEach((v) => P.push(P[P.length - 1] + (v || 0)))
+  return arr.map((_, i) => { const a = Math.max(0, i - h), b = Math.min(arr.length, i + h + 1); return (P[b] - P[a]) / (b - a) })
+}
+
+// Pics de FC : seul moyen de compter des efforts courts (côtes, 30 s à 2 min) sans puissance ni allure
+function hrPeaks(H, minGap, rise) {
+  const S = smooth(H, 3), out = []
+  let lo = S[0], hi = -1, at = 0, up = false
+  S.forEach((h, i) => {
+    if (!h) return
+    if (!up) { if (h < lo) lo = h; if (h >= lo + rise) { up = true; hi = h; at = i } }
+    else if (h > hi) { hi = h; at = i }
+    else if (h <= hi - rise) { if (!out.length || at - out[out.length - 1] >= minGap) out.push(at); up = false; lo = h }
   })
-  return { mode: 'v', list, lo: fast, hi: slow, unit: '/km' }
+  if (up && (!out.length || at - out[out.length - 1] >= minGap)) out.push(at)
+  return out
+}
+
+// Aligne les efforts trouvés sur les blocs prévus, dans l'ordre, pour garder le plus de travail utile
+function alignReps(segs, plan, chain) {
+  const n = segs.length, m = plan.length
+  const best = Array.from({ length: n + 1 }, () => Array(m + 1).fill(0)), from = Array.from({ length: n + 1 }, () => Array(m + 1).fill(null))
+  for (let i = 1; i <= n; i++) for (let j = 1; j <= m; j++) {
+    best[i][j] = best[i - 1][j]; from[i][j] = 'seg'
+    if (best[i][j - 1] > best[i][j]) { best[i][j] = best[i][j - 1]; from[i][j] = 'rep' }
+    const s = segs[i - 1]
+    let want = 0
+    for (let k = 1; k <= j; k++) { // k > 1 : blocs enchaînés sans récup
+      want += plan[j - k]
+      const r = s.dur / want
+      if (r < (k > 1 ? 0.85 : 0.5)) break
+      const credit = clamp(r / 0.9) * (k > 1 ? chain : 1) * clamp((1.8 * want) / s.dur, 0.3)
+      const v = best[i - 1][j - k] + credit * (0.4 + 0.6 * s.q) * want
+      if (v > best[i][j] + 1e-9) { best[i][j] = v; from[i][j] = { k, credit } }
+    }
+  }
+  const out = []
+  for (let i = n, j = m; i > 0 && j > 0;) {
+    const f = from[i][j]
+    if (f === 'seg') i--
+    else if (f === 'rep') j--
+    else { out.unshift({ ...segs[i - 1], k: f.k, credit: f.credit, plan: sum(plan.slice(j - f.k, j)) }); i--; j -= f.k }
+  }
+  return out
 }
 
 function findReps(B, zones, reps, pz) {
-  if (reps.pace && B.has.v && !B.has.w && !B.summary) { const r = findPaceReps(B, reps); if (r) return r }
-  const repBins = Math.round(reps.dur / BIN)
-  let segs, mode
-  if (B.has.w) {
-    mode = 'w'
-    const W30 = roll(B.W)
-    const moving = W30.filter((x) => x > 30)
-    const thr = Math.max(otsu(moving), median(moving) * 1.08)
-    segs = segments(W30, (x) => x >= thr, 6, Math.max(4, Math.round(repBins * 0.5)))
-  } else if (B.has.hr) {
-    mode = 'hr'
-    const thr = reps.zone >= 4 ? zones[3].bpmLo : zones[reps.zone].bpmLo - 2
-    segs = segments(B.H, (x) => x >= thr, 9, Math.max(9, Math.round(repBins * 0.4)))
-  } else return { mode: null, list: [] }
-  if (segs.length > reps.n) {
-    const score = (s) => sum(slice(mode === 'w' ? B.W : B.H, s.a, s.b))
-    segs = [...segs].sort((x, y) => score(y) - score(x)).slice(0, reps.n).sort((x, y) => x.a - y.a)
-  }
-  const lagBins = 12 // la FC met ~1 min à monter
-  if (mode === 'w' && pz) {
-    const zi = Math.min(reps.zone, 4)
-    const lo = pz[zi].bpmLo, hi = zi >= 4 ? null : pz[zi].bpmHi - 1
-    const list = segs.map((s) => {
-      const ws = slice(B.W, s.a, s.b), hrs = nz(slice(B.H, Math.min(s.a + lagBins, s.b), s.b + 6))
-      return {
-        a: s.a, b: s.b, dur: sum(slice(B.D, s.a, s.b)),
-        hr: hrs.length ? Math.round(mean(hrs)) : null, hrMax: hrs.length ? Math.max(...hrs) : null,
-        inZone: ws.filter((w) => w >= lo && (hi == null || w <= hi)).length / ws.length,
-        above: hi == null ? 0 : ws.filter((w) => w > hi).length / ws.length,
-        w: Math.round(mean(ws)),
-        cad: B.has.cad ? Math.round(mean(nz(slice(B.C, s.a, s.b)))) : null
-      }
-    })
-    return { mode, list, lo, hi, unit: 'W' }
-  }
-  const list = segs.map((s) => {
-    const dur = sum(slice(B.D, s.a, s.b)) + (mode === 'hr' ? 45 : 0)
-    const hrA = mode === 'w' ? Math.min(s.a + lagBins, s.b) : s.a
-    const hrs = nz(slice(B.H, hrA, mode === 'w' ? s.b + 6 : s.b))
-    const lo = reps.hrLo ?? zones[Math.min(reps.zone, 4)].bpmLo
-    const hi = reps.hrHi ?? (reps.zone >= 4 ? 250 : zones[reps.zone].bpmHi - 1)
-    return {
-      a: s.a, b: s.b, dur,
-      hr: hrs.length ? Math.round(mean(hrs)) : null,
-      hrMax: hrs.length ? Math.max(...hrs) : null,
-      inZone: hrs.length ? hrs.filter((h) => h >= lo && h <= hi).length / hrs.length : null,
-      above: hrs.length ? hrs.filter((h) => h > hi).length / hrs.length : null,
-      w: B.has.w ? Math.round(mean(slice(B.W, s.a, s.b))) : null,
+  const plan = reps.list?.length ? reps.list : Array(reps.n).fill(reps.dur)
+  const total = sum(plan), dMin = Math.min(...plan), dMax = Math.max(...plan), dAvg = total / plan.length, rec = reps.rec || 180
+  const empty = { mode: null, list: [], n: plan.length, done: 0, v: 0, segs: 0 }
+  if (B.summary) return empty
+  const zi = Math.min(reps.zone, 4)
+  let mode, unit, lo, hi, X, thr, k = clamp(Math.round(dMin / 8 / BIN), 3, 18), segs
+  if (reps.mix) k = Math.max(k, 13) // 30/30, over-under : on lisse sur un cycle entier
+  let gap = clamp(Math.round(dMin * 0.08 / BIN), 2, 18)
+  gap = Math.min(gap, Math.max(2, Math.floor((rec * 0.4) / BIN)))
+  if (reps.pace && B.has.v) {
+    mode = 'v'; unit = '/km'; [lo, hi] = reps.pace
+    X = smooth(B.V, k)
+    // seuil à mi-chemin entre l'allure visée et l'allure facile, au plus 12 % plus lent que la cible
+    thr = 3600 / Math.min(hi * 1.12, reps.easy > hi ? (hi + reps.easy) / 2 : Infinity)
+  } else if (B.has.w) {
+    mode = 'w'; X = smooth(B.W, k)
+    if (pz) {
+      unit = 'W'; lo = reps.mix ? Math.round(pz[3].bpmLo * 0.88) : pz[zi].bpmLo; hi = zi >= 4 || reps.mix ? null : pz[zi].bpmHi - 1
+      thr = Math.max(lo * (zi >= 3 ? 0.86 : 0.93), pz[1].bpmLo * 1.2)
+    } else {
+      // capteur mais zones cardio : le seuil vient de la sortie elle-même, l'intensité est jugée à la FC
+      unit = 'bpm'
+      const moving = X.filter((x) => x > 30)
+      if (moving.length < 10) return empty
+      thr = Math.max(otsu(moving), mean(moving.filter((x) => x < otsu(moving))) * 1.12)
+    }
+  } else if (B.has.hr) { mode = 'hr'; unit = 'bpm' } else return empty
+  if (unit === 'bpm') { lo = reps.hrLo ?? zones[reps.mix ? Math.min(zi, 3) : zi].bpmLo; hi = reps.hrHi ?? (zi >= 4 || reps.mix ? null : zones[zi].bpmHi - 1) }
+  const peaks = mode === 'hr' && dAvg < 150 && !reps.mix
+  if (peaks) {
+    const half = Math.max(1, Math.round(dAvg / BIN / 2))
+    segs = hrPeaks(B.H, Math.round((dAvg + rec) * 0.55 / BIN), dAvg < 60 ? 4 : 6).filter((i) => B.H[i] >= zones[1].bpmLo).map((i) => ({ a: Math.max(0, i - 2 * half), b: i }))
+  } else if (mode === 'hr') {
+    // la FC met ~1 min à monter : seuil un peu sous la cible
+    thr = zi >= 4 || reps.mix ? zones[3].bpmLo - (reps.mix ? 6 : 2) : lo - 4
+    segs = segments(B.H, (x) => x >= thr, Math.max(gap, 4), Math.max(6, Math.round((dMin * 0.5 - 60) / BIN)))
+  } else segs = segments(X, (x) => x >= thr, gap, Math.max(3, Math.round((dMin * 0.5) / BIN)))
+
+  const lag = 12
+  segs = segs.map((s) => {
+    const raw = sum(slice(B.D, s.a, s.b)), long = raw > 150
+    const hrs = nz(slice(B.H, mode === 'hr' ? s.a : long ? Math.min(s.a + lag, s.b) : s.a, mode === 'hr' ? s.b : s.b + 6))
+    // intensité mesurée sur la meilleure fenêtre de la durée prévue : le footing collé au bloc ne la dilue pas
+    const bw = mode !== 'hr' && raw > dMax ? bestWindow(slice(mode === 'v' ? B.V : B.W, s.a, s.b), dMax) : null
+    const [wa, wb] = bw ? [s.a + bw.a, s.a + bw.b] : [s.a, s.b]
+    const vs = nz(slice(B.V, wa, wb)), ws = B.has.w ? slice(B.W, wa, wb) : null
+    const o = {
+      a: s.a, b: s.b, dur: peaks ? dAvg : raw + (mode === 'hr' ? (zi >= 4 ? 60 : 45) : 0),
+      hr: hrs.length ? Math.round(mean(hrs)) : null, hrMax: hrs.length ? Math.max(...hrs) : null,
+      w: ws ? Math.round(mean(ws)) : null, pace: mode === 'v' && vs.length ? Math.round(3600 / mean(vs)) : null,
       cad: B.has.cad ? Math.round(mean(nz(slice(B.C, s.a, s.b)))) : null
     }
+    // écart à la cible : < 0 trop facile, > 0 trop dur ; q = qualité du bloc (0 à 1)
+    let dev = 0, q = 1
+    if (unit === '/km') {
+      dev = !o.pace ? -1 : o.pace > hi ? -(o.pace - hi) / hi : o.pace < lo ? (lo - o.pace) / lo : 0
+      q = dev < 0 ? clamp(1 - (-dev - 0.03) / 0.07) : clamp(1 - Math.max(0, dev - 0.03) * 6, 0.4)
+    } else if (unit === 'W') {
+      dev = o.w < lo ? (o.w - lo) / lo : hi && o.w > hi ? (o.w - hi) / hi : 0
+      q = dev < 0 ? clamp(1 + (dev + 0.01) * 6) : clamp(1 - Math.max(0, dev - 0.03) * 4, 0.3)
+    } else if (zi >= 4 || peaks) {
+      // effort court ou VO2 : c'est la FC atteinte qui compte
+      const need = dAvg < 60 ? zones[2].bpmLo : dAvg < 150 ? zones[3].bpmLo : lo
+      dev = o.hrMax && o.hrMax < need ? (o.hrMax - need) / need : 0
+      q = clamp(1 + dev * 10, 0.2)
+    } else if (o.hr) {
+      dev = o.hr < lo ? (o.hr - lo) / lo : hi && o.hr > hi + 2 ? (o.hr - hi - 2) / hi : 0
+      q = dev < 0 ? clamp(1 + dev * 12) : clamp(1 - dev * 10, 0.3)
+    }
+    return { ...o, dev, q }
   })
-  return { mode, list, lo: reps.hrLo ?? zones[Math.min(reps.zone, 4)].bpmLo, hi: reps.hrHi ?? (reps.zone >= 4 ? null : zones[reps.zone].bpmHi - 1), unit: 'bpm' }
+  const list = alignReps(segs, plan, zi >= 4 ? 0.6 : 0.85)
+  // Les blocs doivent se suivre : un effort isolé, loin de la série, ne compte qu'à moitié
+  const maxGap = reps.loose ? rec + 2400 : Math.max(rec * 2.5, rec + 300)
+  let runs = []
+  list.forEach((r, i) => { if (i && sum(slice(B.D, list[i - 1].b + 1, r.a - 1)) <= maxGap) runs[runs.length - 1].push(r); else runs.push([r]) })
+  const main = [...runs].sort((x, y) => sum(y.map((r) => r.plan)) - sum(x.map((r) => r.plan)))[0] || []
+  list.forEach((r) => { r.apart = !main.includes(r); if (r.apart) r.credit *= 0.35 })
+  return {
+    mode, unit, lo, hi, peaks, list, n: plan.length, segs: segs.length,
+    count: sum(list.map((r) => r.k)), done: sum(list.map((r) => r.credit * r.plan)) / total,
+    v: sum(list.map((r) => r.credit * r.plan * (0.4 + 0.6 * r.q))) / total
+  }
 }
 
-function countDrills(B, kind) {
+// Efforts soutenus d'une sortie hors plan (≥ 4 min) : de la vraie structure ou de la zone grise ?
+function freeBlocks(B, zones, pz) {
+  const X = pz ? smooth(B.W, 12) : B.H, z = pz || zones
+  if (!X.length) return []
+  return segments(X, (x) => x >= z[2].bpmLo, 6, 48).map((s) => {
+    const hrs = nz(slice(B.H, s.a, s.b))
+    return { dur: sum(slice(B.D, s.a, s.b)), w: B.has.w ? Math.round(mean(slice(B.W, s.a, s.b))) : null, hr: hrs.length ? Math.round(mean(hrs)) : null }
+  })
+}
+
+function countDrills(B, kind, ftp) {
   if (kind === 'sprints') {
     if (!B.has.w) return null
     const np = Math.pow(mean(roll(B.W).map((x) => x ** 4)), 0.25)
-    const thr = Math.max(np * 1.9, 450)
+    const thr = Math.max(np * 1.9, ftp ? ftp * 1.5 : 350) // relatif au niveau, pas une valeur fixe
     return segments(B.W, (x) => x >= thr, 2, 1).length
   }
   if (!B.has.cad) return null
@@ -260,6 +323,7 @@ const STEADY = ['recup', 'endu', 'long', 'testB']
 const HARD = ['tempo', 'seuil', 'vo2', 'test']
 
 function verdictOf(s, planned) {
+  if (s == null) return 'Pas encore notée'
   if (!planned) return s >= 8 ? 'Très bonne séance' : s >= 6.5 ? 'Séance utile' : s >= 5 ? 'Séance correcte, à mieux cibler' : 'Séance peu utile pour ta progression'
   return s >= 9 ? 'Séance parfaitement respectée' : s >= 7.5 ? 'Très bonne séance, plan respecté' : s >= 6 ? 'Séance correcte, quelques écarts' : s >= 4 ? 'Séance partiellement respectée' : 'Loin de la séance prévue'
 }
@@ -302,11 +366,13 @@ export function reviewSession(spec, ctx) {
   const outdoor = acts.some((a) => !a.trainer)
   const good = [], improve = [], next = [], progress = [], data = []
   const parts = {}
+  const caps = [] // plafonds de la note : le contenu passe avant la durée
   const kind = spec?.kind === 'rest' ? null : spec?.kind
   const z = pz || zones
 
+  const ftp = pz ? pz[3].bpmLo / 0.91 : 0
   const drills = {
-    sprints: !isRun && realBins.length ? countDrills(B, 'sprints') : null,
+    sprints: !isRun && realBins.length ? countDrills(B, 'sprints', ftp) : null,
     velo: !isRun && realBins.length ? countDrills(B, 'velo') : null,
     force: !isRun && realBins.length ? countDrills(B, 'force') : null
   }
@@ -315,27 +381,31 @@ export function reviewSession(spec, ctx) {
   if (planned && spec.min) {
     const r = m.dur / (spec.min * 60)
     const easy = ['recup', 'endu'].includes(kind) && spec.min <= 75
-    let d = r >= 0.9 ? (r <= 1.2 ? 1 : clamp(1 - (r - 1.2) * (easy ? 1.5 : 0.8), 0.5)) : clamp((r - 0.4) / 0.5)
+    let d = r >= 0.9 ? (r <= 1.2 ? 1 : clamp(1 - (r - 1.2) * (easy ? 1.5 : 0.8), 0.2)) : clamp((r - 0.4) / 0.5)
+    let full = r
     let note = `${fmtSecs(m.dur)} pour ${fmtSecs(spec.min * 60)} prévues (${Math.round(r * 100)} %)`
     if (spec.km && kmDone > 0) {
       const rk = kmDone / spec.km
+      full = Math.max(r, Math.min(rk, 1)) // distance faite plus vite que prévu : pas une séance écourtée
       d = (d + (rk >= 0.9 ? 1 : clamp((rk - 0.4) / 0.5))) / 2
       note += ` · ${nf(kmDone)} km / ${spec.km}`
     }
     parts.duration = { v: d, note }
+    caps.push(full < 0.9 ? (full / 0.9) * 10 : r > 1.5 ? Math.max(5, 10 - (r - 1.5) * (easy ? 4 : 3.5)) : 10)
     if (r >= 0.9 && r <= 1.2) good.push('Durée respectée.')
     else if (r < 0.9) improve.push(`Séance écourtée (${Math.round(r * 100)} % du temps prévu). Si c'était la fatigue ou la météo, c'était le bon choix ; sinon, garde de la marge pour finir.`)
     else improve.push(`${Math.round((r - 1) * 100)} % de plus que prévu : ${easy ? 'sur une séance facile, rallonger retarde la récupération.' : 'pas grave, mais la progression vient de la régularité, pas des rallonges.'}`)
   }
 
   // --- Intensité
-  const hasHr = B.has.hr
-  const hasI = hasHr || !!pz // de quoi juger l'intensité : FC ou puissance
+  const hasHr = B.has.hr && !B.summary
+  const hasI = !B.summary && (hasHr || !!pz || !!(spec?.reps?.pace && B.has.v)) // de quoi juger l'intensité : FC, puissance ou allure des blocs
   let I = null, repInfo = null
   const shareAbove = (zi) => sum(m.share.slice(zi))
   if (planned && !hasI && ctx.rpe) {
     I = STEADY.includes(kind) || kind === 'run' ? (ctx.rpe <= 4 ? 1 : ctx.rpe === 5 ? 0.7 : 0.4) : (ctx.rpe >= 7 ? 1 : 0.6)
-    parts.intensity = { v: I, note: `Évaluée au ressenti (RPE ${ctx.rpe}) : pas de FC` }
+    parts.intensity = { v: I, note: `Évaluée au ressenti (RPE ${ctx.rpe}) : pas de données détaillées` }
+    caps.push(8) // un ressenti ne prouve pas que la séance a été suivie
   } else if (planned && hasI) {
     let base = 1, baseNote = ''
     const allowed = spec.maxZone ?? 1
@@ -343,27 +413,36 @@ export function reviewSession(spec, ctx) {
     // séances avec blocs : le temps des blocs n'est pas compté comme « trop dur »
     if (spec.reps) {
       repInfo = findReps(B, zones, spec.reps, pz)
-      const repSecs = sum(repInfo.list.map((r) => r.dur))
-      above = Math.max(0, above - repSecs / Math.max(1, m.dur))
+      // hors blocs : on retire les blocs eux-mêmes (et la minute qui suit, où la FC redescend)
+      const inRep = new Set(), S = pz ? smooth(B.W, 12) : B.H
+      repInfo.list.forEach((r) => { for (let i = r.a - 3; i <= r.b + (pz ? 6 : 15); i++) inRep.add(i) })
+      above = sum(B.D.map((d, i) => (!inRep.has(i) && S[i] && zoneOf(S[i], z) > allowed ? d : 0))) / Math.max(1, m.dur)
     }
     if (kind === 'free') { base = 1; baseNote = 'Sortie au feeling' }
     else if (kind === 'run') {
+      // temps passé trop haut, pas la FC moyenne : moitié à fond, moitié marche n'est pas un footing facile
       const cap = spec.capHr
-      base = !cap || !m.avgHr || m.avgHr <= cap ? 1 : clamp(1 - (m.avgHr - cap) * 0.06)
-      // allure facile respectée (vallonné, chaleur) : la FC seule ne pénalise pas
-      const vAvg = mean(nz(B.V)), paceAvg = vAvg > 0 ? 3600 / vAvg : 0
-      if (spec.pace && paceAvg && base < 1 && paceAvg >= spec.pace[0] * 0.97) { base = Math.max(base, 0.9); good.push(`Allure moyenne ${fmtPace(paceAvg)} /km, dans l'allure facile : la FC haute vient sans doute du terrain ou de la chaleur.`) }
-      baseNote = `FC moy. ${Math.round(m.avgHr || 0)} bpm${cap ? ` (cible < ${cap})` : ''}`
-      if (cap && m.avgHr) (m.avgHr <= cap ? good : improve).push(m.avgHr <= cap ? `FC moyenne ${Math.round(m.avgHr)} bpm, sous ${cap} : allure facile respectée.` : `FC moyenne ${Math.round(m.avgHr)} bpm, au-dessus de ${cap} : ralentis ou ajoute des pauses marchées.`)
+      const out = new Set()
+      repInfo?.list.forEach((r) => { for (let i = r.a; i <= r.b + 15; i++) out.add(i) })
+      const rest = B.H.map((h, i) => (h && !out.has(i) ? i : -1)).filter((i) => i >= 0)
+      const over = cap ? rest.filter((i) => B.H[i] > cap) : []
+      const po = rest.length ? over.length / rest.length : 0
+      base = clamp(1 - Math.max(0, po - 0.1) * 2.5)
+      // allure facile respectée pendant ces moments (vallonné, chaleur) : la FC seule ne pénalise pas
+      const vOver = mean(over.map((i) => B.V[i]).filter((v) => v > 0)), pOver = vOver > 0 ? 3600 / vOver : 0
+      const away = spec.reps ? ' hors blocs' : ''
+      if (base < 0.9 && spec.pace && pOver && pOver >= spec.pace[0] * 0.97) { base = 0.9; good.push(`FC haute mais allure facile respectée (${fmtPace(pOver)}\u00a0/km) : sans doute le terrain ou la chaleur.`) }
+      else if (cap && hasHr) (po <= 0.1 ? good : improve).push(po <= 0.1 ? `Allure facile respectée : ${pct(1 - po)} du temps${away} sous ${cap} bpm.` : `${pct(po)} du temps${away} au-dessus de ${cap} bpm : ralentis, ou ajoute des pauses marchées.`)
+      baseNote = hasHr ? `${pct(1 - po)} du temps${away} sous ${cap} bpm` : 'Allure seulement : pas de FC'
     } else {
-      const tol = kind === 'recup' ? 0.1 : 0.08
-      base = clamp(1 - Math.max(0, above - tol) * (kind === 'recup' ? 3 : 4))
+      const tol = (kind === 'recup' ? 0.1 : 0.08) + (pz && outdoor ? 0.05 : 0) + (spec.sprints ? (spec.sprints * 75) / Math.max(1, m.dur) : 0)
+      base = clamp(1 - Math.max(0, above - tol) * 2.5)
       const zname = z[allowed].id
       baseNote = `${pct(1 - above)} du temps ${spec.reps ? 'hors blocs ' : ''}en ${allowed === 0 ? 'Z1' : 'Z1–' + zname}`
       if (above <= tol) good.push(`Intensité maîtrisée : ${pct(1 - above)} du temps${spec.reps ? ' hors blocs' : ''} en ${allowed === 0 ? 'Z1' : 'Z1–' + zname}.`)
-      else improve.push(`${pct(above)} du temps${spec.reps ? ' hors blocs' : ''} au-dessus de ${zname} (objectif < ${pct(tol)}). ${kind === 'recup' ? 'Une récup doit rester vraiment facile : tout petit braquet, même en côte.' : 'Dans les bosses : petit braquet, et accepte de monter lentement.'}`)
+      else improve.push(`${pct(above)} du temps${spec.reps ? ' hors blocs' : ''} au-dessus de ${zname} (objectif < ${pct(tol)}). ${kind === 'recup' ? 'Une récup doit rester vraiment facile : tout petit braquet, même en côte.' : isRun ? 'Ralentis, trottine ou marche : ce sont les blocs qui font progresser.' : 'Dans les bosses : petit braquet, et accepte de monter lentement.'}`)
       const cap = pz ? spec.capW : hasHr ? spec.capHr : null, unit = pz ? 'W' : 'bpm'
-      if (cap && !spec.reps) {
+      if (cap && !spec.reps && !spec.sprints) {
         const series = pz ? roll(B.W) : B.H
         const secsOver = sum(series.map((h, i) => (h > cap ? B.D[i] : 0)))
         if (secsOver > 120) { base -= Math.min(0.25, secsOver / 2400); improve.push(`${fmtSecs(secsOver)} au-dessus de ${cap} ${unit} (plafond de la séance).`) }
@@ -380,49 +459,47 @@ export function reviewSession(spec, ctx) {
         else improve.push(`Puissance moyenne ${Math.round(m.avgW)} W pour une cible de ${lo}–${hi} W.`)
       }
     }
+    // Endurance vraiment trop facile : ça ne fait pas de mal, mais ce n'est plus de l'endurance
+    if (['endu', 'long', 'run'].includes(kind) && spec.maxZone !== 0 && !spec.easy) {
+      const x = pz ? m.avgW : hasHr ? m.avgHr : null
+      if (x && x < z[1].bpmLo * (pz ? 0.75 : 0.85)) { base = Math.min(base, 0.6); improve.push(`Très facile (${Math.round(x)} ${pz ? 'W' : 'bpm'} en moyenne) : ça compte comme de la récupération. Vise le bas de la Z2.`) }
+    }
     base = clamp(base)
     I = base
     // Blocs (tempo, seuil, VO2max)
     if (spec.reps && repInfo) {
-      const { n, dur } = spec.reps
-      const L = repInfo.list
-      const cnt = Math.min(L.length, n) / n
-      const durS = L.length ? mean(L.slice(0, n).map((r) => clamp(r.dur / (dur * 0.85)))) : 0
-      const zs = L.filter((r) => r.inZone != null)
-      let zoneS = null
-      const byPace = repInfo.unit === '/km'
-      const rl = (v) => (byPace ? fmtPace(v) : v)
-      const hitRep = (r) => (byPace ? r.dev <= 0.03 || (r.pace && r.pace < repInfo.lo) : repInfo.unit === 'W' ? r.w >= repInfo.lo * 0.97 : r.hrMax >= repInfo.lo)
-      if (zs.length) zoneS = spec.reps.zone >= 4 && !byPace ? zs.filter(hitRep).length / zs.length : mean(zs.map((r) => clamp(r.inZone / 0.7)))
-      const rep = zoneS == null ? 0.6 * cnt + 0.4 * durS : 0.4 * cnt + 0.25 * durS + 0.35 * zoneS
-      I = 0.65 * rep + 0.35 * base
-      parts.reps = { v: rep, note: `${L.length} bloc${L.length > 1 ? 's' : ''} détecté${L.length > 1 ? 's' : ''} pour ${n} prévus${repInfo.mode === 'hr' ? ' (détection par FC)' : repInfo.unit === 'W' ? ' (jugés en watts)' : byPace ? ' (jugés à l\'allure)' : ''}` }
-      if (!L.length) improve.push(`Aucun bloc de ${fmtRep(dur)} détecté : ${B.summary ? 'analyse détaillée indisponible (connexion Strava ou données manquantes).' : 'les blocs étaient-ils assez intenses et continus ?'}`)
+      const { n, list: L, unit: u } = repInfo, dur = spec.reps.dur
+      const cnt = Math.min(n, repInfo.count || 0), s = (x) => (x > 1 ? 's' : ''), byPace = u === '/km'
+      const goal = byPace ? `${fmtPace(repInfo.lo)}–${fmtPace(repInfo.hi)}\u00a0/km` : repInfo.hi ? `${repInfo.lo}–${repInfo.hi}\u00a0${u}` : `${repInfo.lo}\u00a0${u} ou plus`
+      const how = repInfo.peaks ? ' (comptés sur les pics de FC)' : repInfo.mode === 'hr' ? ' (détection par FC)' : u === 'W' ? ' (jugés en watts)' : byPace ? ' (jugés à l\'allure)' : ''
+      parts.reps = { v: repInfo.v, note: `${cnt} bloc${s(cnt)} sur ${n}${how}` }
+      // Sortie longue avec blocs : l'endurance reste l'essentiel, le plafond est plus haut
+      const low = spec.kind === 'long' || spec.kind === 'run' ? 6 : 3
+      caps.push(low + (10 - low) * Math.pow(repInfo.v, 1.4))
+      if (!L.length) improve.push(`Aucun bloc de ${fmtRep(dur)} trouvé : c'est le cœur de la séance. Les efforts étaient-ils assez intenses et continus ?`)
       else {
-        if (L.length >= n) good.push(`${n} blocs sur ${n} réalisés.`)
-        else improve.push(`${L.length} bloc${L.length > 1 ? 's' : ''} sur ${n} : ${n - L.length} manquant${n - L.length > 1 ? 's' : ''} (ou pas assez marqué${n - L.length > 1 ? 's' : ''} pour être détecté${n - L.length > 1 ? 's' : ''}).`)
-        const short = L.filter((r) => r.dur < dur * 0.8)
-        if (short.length) improve.push(`${short.length} bloc${short.length > 1 ? 's' : ''} plus court${short.length > 1 ? 's' : ''} que ${fmtRep(dur)}.`)
-        const u = repInfo.unit
-        if (byPace) {
-          const ok = L.filter((r) => r.dev <= 0.03).length, fastN = L.filter((r) => r.pace && r.pace < repInfo.lo * 0.97).length, slowN = L.filter((r) => r.pace && r.pace > repInfo.hi * 1.03).length
-          if (ok === L.length) good.push(`Tous les blocs à l'allure prévue (${rl(repInfo.lo)}–${rl(repInfo.hi)} /km).`)
-          else if (fastN > slowN) improve.push(`${fastN} bloc${fastN > 1 ? 's' : ''} plus rapide${fastN > 1 ? 's' : ''} que ${rl(repInfo.lo)} /km : trop vite ne rend pas plus fort, ça fatigue plus. Tiens l'allure prévue.`)
-          else improve.push(`${ok}/${L.length} blocs à l'allure prévue (${rl(repInfo.lo)}–${rl(repInfo.hi)} /km) : ${slowN} trop lent${slowN > 1 ? 's' : ''}. Fatigue, chaleur ou terrain ? Sinon monte d'un cran.`)
-        } else if (spec.reps.zone >= 4) {
-          const hit = L.filter((r) => (u === 'W' ? r.w : r.hrMax) && hitRep(r)).length
-          if (u === 'W') {
-            if (hit === L.length) good.push(`Toutes les répétitions à ${repInfo.lo} W ou plus : la zone VO2max a bien été touchée.`)
-            else improve.push(`${hit}/${L.length} répétitions à ${repInfo.lo} W ou plus : vise un peu plus haut, régulier du début à la fin.`)
-          } else if (hit === L.length) good.push(`FC ≥ ${repInfo.lo} bpm atteinte sur toutes les répétitions : la zone VO2max a bien été touchée.`)
-          else improve.push(`FC ≥ ${repInfo.lo} bpm atteinte sur ${hit}/${L.length} répétitions : pars un peu plus fort, régulier, assis.`)
-        } else if (zs.length) {
-          const inZ = mean(zs.map((r) => r.inZone)), ab = mean(zs.map((r) => r.above || 0))
-          if (inZ >= 0.65) good.push(`${pct(inZ)} du temps des blocs dans la cible ${repInfo.lo}–${repInfo.hi} ${u}.`)
-          else if (ab > 0.25) improve.push(`Blocs trop intenses : ${pct(ab)} du temps au-dessus de ${repInfo.hi} ${u}. ${u === 'W' ? 'Pars un cran plus bas et tiens la puissance jusqu\'au bout.' : 'Pars plus prudemment, la FC monte en retard.'}`)
-          else improve.push(`Seulement ${pct(inZ)} du temps des blocs dans ${repInfo.lo}–${repInfo.hi} ${u} : un peu trop facile, monte d'un cran.`)
-        }
-        data.push(['Blocs', L.map((r, i) => `#${i + 1} ${fmtRep(r.dur)}${r.pace ? ` · ${fmtPace(r.pace)} /km` : ''}${r.w ? ` · ${r.w} W` : ''}${r.hr ? ` · ${r.hr} bpm` : ''}${r.hrMax && spec.reps.zone >= 4 ? ` (max ${r.hrMax})` : ''}`).join('\n')])
+        if (cnt >= n) good.push(`${n} bloc${s(n)} sur ${n} réalisé${s(n)}.`)
+        else improve.push(`${cnt} bloc${s(cnt)} sur ${n} : il en manque ${n - cnt} (ou trop court${s(n - cnt)}, ou pas assez intense${s(n - cnt)}).`)
+        const short = L.filter((r) => r.dur < r.plan * 0.8).length, apart = L.filter((r) => r.apart).length, joined = L.some((r) => r.k > 1)
+        if (short) improve.push(`${short} bloc${s(short)} plus court${s(short)} que prévu.`)
+        if (apart) improve.push(`${apart} effort${s(apart)} loin de la série : ça compte beaucoup moins qu'un bloc fait à la suite des autres.`)
+        if (joined) improve.push('Blocs enchaînés sans vraie récup : garde les pauses prévues, elles permettent de tenir l\'intensité.')
+        if (cnt >= n && repInfo.segs > n + 1 && !repInfo.peaks) improve.push(`${repInfo.segs - n} efforts de plus que prévu : garde-les pour la prochaine séance.`)
+        const easyN = L.filter((r) => r.dev < -0.03).length, hardN = L.filter((r) => r.dev > 0.03).length
+        if (!easyN && !hardN) good.push(repInfo.peaks ? 'Intensité atteinte sur tous les efforts repérés.' : `Intensité des blocs dans la cible (${goal}).`)
+        else if (easyN >= hardN) improve.push(`${easyN} bloc${s(easyN)} trop facile${s(easyN)} pour la cible (${goal}). Fatigue, chaleur ou terrain ? Sinon monte d'un cran.`)
+        else improve.push(`${hardN} bloc${s(hardN)} trop dur${s(hardN)} pour la cible (${goal}) : pars un cran plus bas et tiens jusqu'au bout.`)
+        data.push(['Blocs', L.map((r, i) => `#${i + 1}${repInfo.peaks ? '' : ' ' + fmtRep(r.dur)}${r.pace ? ` · ${fmtPace(r.pace)} /km` : ''}${r.w ? ` · ${r.w} W` : ''}${r.hr ? ` · ${r.hr} bpm` : ''}${r.hrMax && spec.reps.zone >= 4 ? ` (max ${r.hrMax})` : ''}`).join('\n')])
+      }
+    }
+    // Sprints à fond : comptés au capteur de puissance
+    if (spec.sprints) {
+      if (drills.sprints == null) next.push('Sprints non vérifiables sans capteur de puissance : la note porte sur le reste de la séance.')
+      else {
+        const n = Math.min(drills.sprints, spec.sprints), v = n / spec.sprints
+        parts.reps = { v, note: `${n} sprint${n > 1 ? 's' : ''} sur ${spec.sprints}` }
+        caps.push(3 + 7 * Math.pow(clamp(v / 0.9), 1.4));
+        (v >= 0.9 ? good : improve).push(`${n} sprint${n > 1 ? 's' : ''} sur ${spec.sprints} détecté${n > 1 ? 's' : ''}.`)
       }
     }
     // Test 20/30 min
@@ -434,10 +511,10 @@ export function reviewSession(spec, ctx) {
         const hrs = nz(slice(B.H, bw.a, bw.b))
         const wins = B.has.w ? slice(B.W, bw.a, bw.b) : null
         const avgHrT = Math.round(mean(hrs))
-        const hard = avgHrT >= z[3].bpmLo - 3
+        const hard = (hrs.length > 0 && avgHrT >= zones[3].bpmLo - 3) || (!!pz && !!wins && mean(wins) >= ftp * 0.95)
         I = hard ? 1 : 0.6
-        parts.test = { v: I, note: `Meilleur effort de ${Math.round(spec.testDur / 60)} min : ${wins ? Math.round(mean(wins)) + ' W · ' : ''}${avgHrT} bpm` }
-        if (spec.testDur >= 1800) {
+        parts.test = { v: I, note: `Meilleur effort de ${Math.round(spec.testDur / 60)} min : ${[wins && Math.round(mean(wins)) + ' W', hrs.length && avgHrT + ' bpm'].filter(Boolean).join(' · ')}` }
+        if (spec.testDur >= 1800 && hrs.length) {
           const last20 = nz(slice(B.H, bw.b - Math.round(1200 / BIN) + 1, bw.b))
           const fcs = Math.round(mean(last20))
           data.push(['FCS estimée', `${fcs} bpm (FC moy. des 20 dernières min)`])
@@ -456,7 +533,7 @@ export function reviewSession(spec, ctx) {
           else if (ratio < 0.95) improve.push(`Départ trop rapide : le dernier tiers est ${Math.round((1 - ratio) * 100)} % sous le premier. La prochaine fois, pars 5 % plus bas et accélère à la fin.`)
           else improve.push(`Dernier tiers ${Math.round((ratio - 1) * 100)} % au-dessus du premier : tu avais de la marge, pars un peu plus fort.`)
         }
-        if (!hard) improve.push(`FC moyenne de ${avgHrT} bpm sur le test : effort sans doute pas maximal (fatigue ? motivation ?).`)
+        if (!hard && hrs.length) improve.push(`FC moyenne de ${avgHrT} bpm sur le test : effort sans doute pas maximal (fatigue ? motivation ?).`)
         if (ctx.prev?.testW && wins) progress.push(`Puissance du test : ${Math.round(mean(wins))} W contre ${ctx.prev.testW} W le ${ddmm(ctx.prev.date)} (${mean(wins) >= ctx.prev.testW ? '+' : ''}${Math.round((mean(wins) / ctx.prev.testW - 1) * 100)} %).`)
       }
     }
@@ -475,14 +552,15 @@ export function reviewSession(spec, ctx) {
       } else { I *= 0.7; improve.push(`Seulement ${fmtSecs(secs)} autour de ${t} bpm : il faut ~20 min stables pour que le test soit comparable.`) }
     }
     parts.intensity = { v: I, note: (baseNote || 'FC') + (pz ? ' (zones de puissance)' : '') }
+    if (kind !== 'free') caps.push(spec.reps ? 6 + 4 * I : 3 + 7 * I)
   } else if (planned && !hasI) {
     parts.intensity = null
-    improve.push('Pas de fréquence cardiaque : intensité non vérifiable. Note ton ressenti (RPE) ci-dessous.')
+    improve.push(B.summary ? 'Pas encore de données détaillées : la note arrive dès qu\'elles sont chargées. Sinon, note ton ressenti (RPE) ci-dessous.' : 'Pas de fréquence cardiaque : intensité non vérifiable. Note ton ressenti (RPE) ci-dessous.')
   }
 
   // --- Exécution
   const ex = []
-  if (!isRun && m.avgCad) {
+  if (!isRun && m.avgCad && spec?.cad !== false && !B.summary) {
     const [lo, hi] = spec?.cad || [80, 100]
     const c = m.avgCad
     ex.push(c >= lo && c <= hi ? 1 : Math.abs(c - (c < lo ? lo : hi)) <= 5 ? 0.7 : 0.4)
@@ -502,13 +580,13 @@ export function reviewSession(spec, ctx) {
     ex.push(m.vi <= 1.1 ? 1 : m.vi <= 1.2 ? 0.75 : 0.5)
     if (m.vi > 1.2) improve.push(`Effort irrégulier (indice de variabilité ${nf(m.vi, 2)}) : lisse les relances et les bosses.`)
   }
-  if (repInfo?.mode === 'w' && repInfo.list.length >= 2) {
+  if (repInfo?.mode === 'w' && repInfo.list.length >= 2 && !spec.reps.list) {
     const L = repInfo.list, f = L[L.length - 1].w / L[0].w
     ex.push(f >= 0.95 ? 1 : f >= 0.9 ? 0.75 : 0.5)
     if (f >= 0.95) good.push(`Blocs réguliers : le dernier à ${Math.round(f * 100)} % du premier.`)
     else improve.push(`Le dernier bloc est ${Math.round((1 - f) * 100)} % sous le premier : commence un peu plus prudemment.`)
   }
-  for (const d of spec?.drills || []) {
+  for (const d of spec?.sprints ? [] : spec?.drills || []) {
     const n = drills[d]
     if (n == null) continue
     const need = d === 'sprints' ? 4 : 5
@@ -563,16 +641,23 @@ export function reviewSession(spec, ctx) {
   // --- Note
   let score
   if (planned) {
-    const W = [['duration', 0.3], ['intensity', 0.5], ['execution', 0.2]]
+    // Séance avec blocs : les blocs font la moitié de la note
+    // (un tiers en sortie longue, où l'endurance compte autant)
+    const W = parts.reps && (kind === 'long' || kind === 'run') ? [['duration', 0.25], ['reps', 0.3], ['intensity', 0.3], ['execution', 0.15]] : parts.reps ? [['duration', 0.15], ['reps', 0.5], ['intensity', 0.2], ['execution', 0.15]] : [['duration', 0.3], ['intensity', 0.5], ['execution', 0.2]]
     let s = 0, wt = 0
     for (const [k, w] of W) if (parts[k]) { s += parts[k].v * w; wt += w }
-    score = wt ? (s / wt) * 10 : 5
+    score = wt ? Math.min((s / wt) * 10, ...caps) : 5
+    // Une séance facile ressentie comme dure n'était pas facile
+    if ((STEADY.includes(kind) || kind === 'run') && ctx.rpe >= 7) score = Math.max(1, score - (ctx.rpe - 6) * 0.5)
+    score = Math.max(1, score)
+    // Pas de fausse note : épreuve, ou rien pour juger l'intensité
+    if (kind === 'free' || !parts.intensity) score = null
   } else {
     let s = 7.5
     const z3 = m.share[2]
     if (ctx.sport === 'other') s = 7.5
     else if (hasI && !isRun) {
-      const blocks = inferred === 'tempo' && !B.summary ? findReps(B, zones, { n: 12, dur: 300, zone: 2 }, pz).list.filter((r) => r.dur >= 240) : []
+      const blocks = inferred === 'tempo' && !B.summary ? freeBlocks(B, zones, pz) : []
       if (blocks.length >= 2) {
         label = `Sortie avec ${blocks.length} blocs tempo`
         good.push(`${blocks.length} blocs structurés détectés (${blocks.map((r) => fmtRep(r.dur)).join(', ')}) : du vrai travail de tempo, pas de la zone grise.`)
@@ -588,9 +673,9 @@ export function reviewSession(spec, ctx) {
       else { s -= 2; improve.push('C\'était un jour de repos : le repos fait partie de l\'entraînement, c\'est là que le corps assimile.') }
     }
     if (ctx.extraOnPlanned && !isRun && ctx.sport !== 'other') next.push('Activité en plus de la séance du jour : compte-la dans ta fatigue.')
-    score = clamp(s, 2, 9.5)
+    score = B.summary && ctx.sport !== 'other' ? null : clamp(s, 2, 9.5)
   }
-  score = Math.round(score * 2) / 2
+  if (score != null) score = Math.round(score * 2) / 2
 
   // --- Prochaine fois / récup
   const effKind = kind || inferred
@@ -609,7 +694,7 @@ export function reviewSession(spec, ctx) {
   if (m.avgCad && !isRun) data.push(['Cadence moyenne', `${Math.round(m.avgCad)} rpm`])
 
   return {
-    planned, score, verdict: verdictOf(score, planned), label, kind: effKind, kindLabel: KIND_LABEL[effKind] || 'Séance',
+    planned, score, verdict: kind === 'free' ? 'Épreuve terminée, bravo' : verdictOf(score, planned), label, kind: effKind, kindLabel: KIND_LABEL[effKind] || 'Séance',
     summary: `${fmtSecs(m.dur)}${kmDone ? ` · ${nf(kmDone)} km` : ''}${elev > 50 ? ` · ${Math.round(elev)} m D+` : ''}`,
     parts, share: m.share, worked: ctx.sport === 'other' ? [[label, fmtSecs(m.dur), ctx.otherWhy || 'Activité complémentaire au vélo.']] : workedList(m, { ...drills, elev }),
     good, improve, progress, next, data, limited: B.summary

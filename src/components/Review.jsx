@@ -16,8 +16,8 @@ function putBins(id, b) {
 }
 
 const PART_LABEL = { duration: 'Durée', intensity: 'Intensité', reps: 'Blocs', test: 'Test', execution: 'Exécution' }
-const scoreColor = (s) => (s >= 8 ? '#3fbf7f' : s >= 6 ? '#e6c229' : s >= 4 ? '#f08a24' : '#e5484d')
-const fmtScore = (s) => String(s).replace('.', ',')
+const scoreColor = (s) => (s == null ? 'var(--muted)' : s >= 8 ? '#3fbf7f' : s >= 6 ? '#e6c229' : s >= 4 ? '#f08a24' : '#e5484d')
+const fmtScore = (s) => (s == null ? '—' : String(s).replace('.', ','))
 
 // Calcule la review d'un groupe d'activités (charge les streams si besoin)
 export function useReview(group, zones, all, streams) {
@@ -113,7 +113,7 @@ export function ReviewCard({ group, zones, all, streams, defaultOpen = false }) 
   return (
     <div className={'review ' + (open ? 'open' : '')}>
       <button className="rv-head" onClick={() => setOpen(!open)} aria-expanded={open}>
-        <div className="rv-score" style={{ '--c': scoreColor(r.score) }}><b>{fmtScore(r.score)}</b><small>/10</small></div>
+        <div className="rv-score" style={{ '--c': scoreColor(r.score) }}><b>{fmtScore(r.score)}</b>{r.score != null && <small>/10</small>}</div>
         <div className="rv-info">
           <div className="rv-tag">{r.planned ? 'Séance prévue' : 'Hors plan'} · {r.label}</div>
           <div className="rv-verdict">{r.verdict}</div>
@@ -132,7 +132,7 @@ function ReviewSheet({ title, r, loading, rpe, setRpe, onClose }) {
   return (
     <Sheet onClose={onClose} className="rv-sheet" label="Review de la séance">
       <div className="rv-sheet-head">
-        <div className="rv-score big" style={{ '--c': scoreColor(r.score) }}><b>{fmtScore(r.score)}</b><small>/10</small></div>
+        <div className="rv-score big" style={{ '--c': scoreColor(r.score) }}><b>{fmtScore(r.score)}</b>{r.score != null && <small>/10</small>}</div>
         <div className="rv-info">
           <div className="rv-tag">{title || (r.planned ? 'Séance prévue' : 'Hors plan')} · {r.label}</div>
           <div className="rv-verdict">{r.verdict}</div>
@@ -153,7 +153,7 @@ export function ReviewButton({ group, zones, all, title, className = '' }) {
   return (
     <>
       <button className={'rv-btn ' + className} onClick={(e) => { e.stopPropagation(); setOpen(true) }}>
-        <span className="rv-btn-score" style={{ '--c': scoreColor(r.score) }}>{fmtScore(r.score)}<small>/10</small></span>
+        <span className="rv-btn-score" style={{ '--c': scoreColor(r.score) }}>{fmtScore(r.score)}{r.score != null && <small>/10</small>}</span>
         <span className="rv-btn-txt"><b>{title || 'Voir la review'}</b><small>{r.verdict}</small></span>
         <span className="rv-btn-chev">›</span>
       </button>

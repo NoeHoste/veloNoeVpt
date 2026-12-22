@@ -73,7 +73,7 @@ export default function Today({ wellness, stats, plan, setup, activities, exclud
   const todays = stats.sessions.filter((s) => s.date === t)
   const next = stats.sessions.find((s) => s.date > t)
   const w = stats.curWeek
-  const groups = useMemo(() => groupsForDate(t, activities, excluded, stats.zones, stats.pzones), [t, activities, excluded, stats.zones, stats.pzones])
+  const groups = useMemo(() => groupsForDate(t, activities, excluded, stats.zones, stats.pzones, stats.sessions), [t, activities, excluded, stats.zones, stats.pzones, stats.sessions])
   const others = groups.filter((g) => !g.key.includes(':plan:'))
   const open = (s) => onOpen(s, todays.includes(s) ? todays : null)
 

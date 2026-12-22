@@ -54,23 +54,22 @@ Les séances changées gardent leur version d'origine (`orig`, `adapt: true`) ; 
 | seuil | seuil | blocs en Z4 (blocs ≥ 20 min : FC ≤ début Z4 + 5) |
 | vo2, vma, côtes | vo2 | blocs qui touchent Z5 |
 | allure | tempo / seuil / vo2 selon la zone visée | blocs |
-| endurance vélo | endu | Z1–Z2, plafond = début Z3 + 5 bpm, cadence 85–95 (75–100 si force), exercices (sprints, vélocité, force) |
+| endurance vélo | endu | Z1–Z2, plafond = début Z3 + 5 bpm, cadence 80–100 (75–100 si force), exercices (vélocité, force) |
+| sprints vélo | endu | nombre de sprints (capteur de puissance), reste facile |
 | souple vélo | endu | Z1–Z2, cadence 88–102 |
-| longue vélo | long | Z1–Z2, plafond, cadence 85–95, blocs tempo éventuels |
+| longue vélo | long | Z1–Z2, plafond, cadence 80–100 (70–100 en montée), blocs éventuels |
 | récup vélo | recup | Z1 seulement |
-| course facile | run | FC moyenne < plafond (début Z3 + 5 ; récup : début Z2 + 5) |
-| Jour J | free | au feeling |
+| course facile, longue | run | temps au-dessus du plafond (début Z3 + 5 ; récup : début Z2 + 5), blocs de la sortie longue (tempo, allure de course) |
+| Jour J | free | pas de note |
 | séance perso | idem selon son type | plafond = haut de sa plage de FC + 3 |
 
 **Vélo aux watts** (`basis: 'power'` + FTP) : plafond `capW = début Z3 puissance + 10 W` à la place de la FC, et blocs jugés en watts.
 
-`groupsForDate` regroupe les activités du jour : une séance vélo ou course prévue + les activités du même sport → groupe « prévu » ; le reste → « hors plan » (avec un drapeau jour de repos ou activité en plus).
+`groupsForDate` regroupe les activités du jour : une séance vélo ou course prévue + les activités du même sport → groupe « prévu » ; une séance faite la veille ou le lendemain (`doneOn`, calculé par `computeStats`) est jugée comme prévue ; le reste → « hors plan » (avec un drapeau jour de repos ou activité en plus).
 
 ---
 
-### Course : blocs jugés à l'allure
-
-Pour une séance de course à blocs avec allure cible (`reps.pace`, sauf `cotes`), si la vitesse est disponible (`findPaceReps`) : un bloc est une période à moins de 10 % de l'allure lente de la cible ; chaque bloc est noté selon l'écart à sa plage (± 3 % → 1 ; ± 6 % → 0,7 ; sinon 0,4). La review dit combien de blocs étaient trop rapides ou trop lents. Footing : si la FC dépasse le plafond mais que l'allure moyenne reste dans l'allure facile, la note d'intensité garde au moins 0,9 (terrain ou chaleur).
+`specFor` décrit aussi les blocs : durée de chacun (`list`, lue dans « 6-8-12-8-6 min » pour une pyramide), récup (`rec`), effort alterné (`mix`), écart libre entre les blocs (`loose` : montées, sorties longues). Les séances de force (« 55 rpm ») n'ont pas de note de cadence.
 
 ### Séances de test
 
@@ -78,41 +77,57 @@ Pour une séance de course à blocs avec allure cible (`reps.pace`, sauf `cotes`
 
 ## 9.3 Préparation des données (`binStreams`)
 
-Les streams Strava sont réduits en **tranches de 5 s de temps en mouvement** (FC, puissance, vitesse, cadence moyennes). Arrêts et trous > 30 s ignorés. Sans streams, des tranches fictives sont faites à partir du résumé (FC et puissance moyennes) et l'analyse est marquée « limitée ».
+Les streams Strava sont réduits en **tranches de 5 s de temps en mouvement** (FC, puissance, vitesse, cadence moyennes). Arrêts et trous > 30 s ignorés. Sans streams, seul le résumé est affiché : **pas de note** (« — ») tant que les données détaillées ne sont pas là, sauf si l'utilisateur donne son ressenti (RPE), et alors 8 au plus.
 
 ---
 
 ## 9.4 Note d'une séance prévue
 
-```
-note /10 = 10 × (0,3 × durée + 0,5 × intensité + 0,2 × exécution) ÷ (somme des poids disponibles)
-```
+Moyenne pondérée des parties mesurables, puis **plafonds** : le contenu passe avant la durée. Arrondie au demi-point.
 
-arrondie au demi-point. Une partie sans données (pas de cadence, pas de FC…) est simplement retirée du calcul.
+| | Durée | Blocs | Intensité (hors blocs) | Exécution |
+|---|---|---|---|---|
+| Séance régulière | 30 % | | 50 % | 20 % |
+| Séance à blocs | 15 % | 50 % | 20 % | 15 % |
+| Sortie longue avec blocs | 25 % | 30 % | 30 % | 15 % |
 
-### Durée (30 %)
+La note ne dépasse jamais le plus bas de ces plafonds :
+
+- **blocs** : `3 + 7 × blocs^1,4` (aucun bloc → 3 ; 1 sur 3 → ~4,5 ; 2 sur 3 → ~7). Sortie longue : part de 6 au lieu de 3 ;
+- **intensité** : `3 + 7 × intensité` (`6 + 4 × intensité` hors blocs) ;
+- **durée** : séance écourtée → `10 × r ÷ 0,9` ; au-delà de 150 % → −3,5 par 100 % en trop (−4 sur une séance facile courte), minimum 5.
+
+Pas de note : épreuve (Jour J), ou rien pour juger l'intensité. Séance facile avec un RPE ≥ 7 : −0,5 par point au-dessus de 6.
+
+### Durée
 
 Ratio `r = durée faite ÷ durée prévue` :
 
 - 90–120 % → 1 ;
-- au-delà de 120 % → baisse de 0,8 par 100 % en trop (**1,5** sur une séance facile ≤ 1 h 15 : rallonger retarde la récup), minimum 0,5 ;
+- au-delà de 120 % → baisse de 0,8 par 100 % en trop (**1,5** sur une séance facile ≤ 1 h 15 : rallonger retarde la récup), minimum 0,2 ;
 - sous 90 % → `(r − 0,4) ÷ 0,5` (0 à 40 %).
 
 Si une distance est prévue, moyenne avec le même calcul sur les km.
 
-### Intensité (50 %)
+### Intensité
 
-- **Séances régulières** (endurance, récup, longue) : part du temps **au-dessus de la zone autorisée**, hors blocs. Tolérance 8 % (10 % en récup), puis −4 par point au-delà (−3 en récup). Plafond FC/W dépassé plus de 2 min : jusqu'à −0,25.
-- **Course facile** : FC moyenne sous le plafond → 1, sinon −0,06 par bpm au-dessus.
-- **Séances à blocs** : détection des blocs (`findReps`) :
-  - avec capteur de puissance : puissance lissée 30 s, seuil effort/repos trouvé par la **méthode d'Otsu** (au moins médiane × 1,08) ;
-  - sinon FC au-dessus du bas de la zone visée (− 2 bpm), en tenant compte du retard de la FC (~1 min) ;
-  - on garde les n blocs les plus intenses.
-  - Score des blocs = 0,4 × nombre trouvé/prévu + 0,25 × durée (vs 85 % de la durée prévue) + 0,35 × temps dans la zone (Z5 : bloc réussi si la FC max ou la puissance atteint le bas de Z5).
-  - Intensité = 0,65 × blocs + 0,35 × reste de la séance.
-- **Sans FC** : au ressenti (RPE) si l'utilisateur le donne.
+- **Séances régulières et hors blocs** : part du temps **au-dessus de la zone autorisée**. Tolérance 8 % (10 % en récup, +5 % aux watts dehors), puis −2,5 par point au-delà. Plafond FC/W dépassé plus de 2 min : jusqu'à −0,25.
+- **Course facile** : part du temps au-dessus du plafond, tolérance 10 %, puis −2,5 par point (la FC moyenne cachait une séance moitié à fond, moitié marchée). Si l'allure pendant ces moments reste facile (terrain, chaleur) : 0,9.
+- **Endurance vraiment trop facile** (FC moyenne sous 85 % du début de Z2, ou 75 % en watts) : 0,6 au plus.
+- **Sans FC ni puissance** : au ressenti (RPE) si l'utilisateur le donne.
 
-### Exécution (20 %)
+### Blocs (`findReps`)
+
+1. **Repérer** les efforts continus au-dessus d'un seuil lié à la cible, sur un signal lissé selon la durée des blocs (un cycle entier pour les efforts alternés) :
+   - allure (course) : à mi-chemin entre l'allure visée et l'allure facile, au plus 12 % plus lent que la cible ;
+   - watts : 93 % du bas de la zone (86 % en Z4–Z5) ; avec capteur mais zones cardio : seuil d'Otsu, intensité jugée à la FC ;
+   - FC : 4 bpm sous la cible (retard d'environ 1 min compté) ; blocs de moins de 2 min 30 : **pics de FC** comptés (`hrPeaks`).
+2. **Aligner** ces efforts, dans l'ordre, sur les blocs prévus (`alignReps`). Un effort de moins de 50 % de la durée prévue ne compte pas ; complet à 90 %. Blocs enchaînés sans récup : × 0,85 (× 0,6 en VO2). Effort loin de la série (plus de 2,5 récups ou récup + 5 min ; + 40 min en montée ou en sortie longue) : × 0,35.
+3. **Juger** chaque bloc sur son **intensité moyenne** (meilleure fenêtre de la durée prévue), pas à chaque instant : dans la cible → 1, puis baisse avec l'écart, plus vite s'il est trop facile que trop dur. VO2 et efforts courts à la FC : FC max atteinte.
+
+Score = somme (part faite × (0,4 + 0,6 × qualité)), pondérée par la durée des blocs. **Sprints** : nombre trouvé ÷ prévu.
+
+### Exécution
 
 Moyenne de ce qui est mesurable :
 
@@ -120,7 +135,7 @@ Moyenne de ce qui est mesurable :
 - **dérive cardiaque** (sorties régulières ≥ 50 min) : rapport puissance/FC (ou vitesse/FC sur le plat) entre 1re et 2e moitié ; < 5 % → 1, < 8 % → 0,7, sinon 0,4 ;
 - **indice de variabilité** NP/puissance moyenne en extérieur : ≤ 1,1 → 1, ≤ 1,2 → 0,75, sinon 0,5 ;
 - **régularité des blocs** (watts) : dernier bloc ≥ 95 % du premier → 1, ≥ 90 % → 0,75, sinon 0,5 ;
-- **exercices** détectés : sprints (puissance > max(1,9 × NP, 450 W)), vélocité (≥ 102 rpm), force (35–66 rpm sous charge).
+- **exercices** détectés : vélocité (≥ 102 rpm), force (35–66 rpm sous charge). Les sprints (puissance > max(1,9 × NP, 1,5 × FTP)) comptent dans les blocs.
 
 ### Verdict
 
@@ -139,7 +154,7 @@ Note de départ 7,5 puis :
 - exécution : `+ (moyenne − 0,7) × 3` ;
 - **jour de repos** : sortie courte et facile −0,5, sinon −2.
 
-Bornée entre 2 et 9,5.
+Bornée entre 2 et 9,5. Pas de note sans données détaillées.
 
 ---
 

@@ -139,7 +139,7 @@ function zoneDistribution(hr, zones) {
 // Moyenne glissante sur 30 points (≈ 30 s) : la puissance brute saute trop pour les zones
 const smooth30 = (arr) => { let s = 0; return arr.map((v, i) => { s += v || 0; if (i >= 30) s -= arr[i - 30] || 0; return s / Math.min(i + 1, 30) }) }
 
-export function ActivityDetail({ activity, onClose, excluded, setExcluded, zones: allZones, pzones, activities = [] }) {
+export function ActivityDetail({ activity, onClose, excluded, setExcluded, zones: allZones, pzones, sessions, activities = [] }) {
   const hrZones = zonesOf(allZones, sportOf(activity))
   const [sDone, setSDone] = useState(false)
   const [detail, setDetail] = useState(() => load('detail.' + activity.id, null))
@@ -199,7 +199,7 @@ export function ActivityDetail({ activity, onClose, excluded, setExcluded, zones
       {detail?.description && <p className="desc">{detail.description}</p>}
       {coords && <RouteMap coords={coords} />}
       {(() => {
-        const g = groupForActivity(activity, activities, excluded, hrZones, pzones)
+        const g = groupForActivity(activity, activities, excluded, allZones, pzones, sessions)
         return g && sDone ? <div className="rv-wrap"><h4>Review de la séance</h4><ReviewCard group={g} zones={hrZones} all={activities} streams={streams ? { [activity.id]: streams } : null} defaultOpen /></div> : null
       })()}
       <details className="ss-sec fold">
